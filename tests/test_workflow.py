@@ -195,3 +195,20 @@ def test_client_install_restores_files_after_partial_failure(tmp_path,monkeypatc
 def test_github_credentials_rejected(prefix):
     from wen_ai_workspace.sync.engine import sensitive_text
     assert sensitive_text(prefix+'SyntheticCredential1234567890')
+
+
+def test_devin_inherited_cursor_http_gets_explicit_user_bridge(tmp_path,monkeypatch):
+    from wen_ai_workspace.clients import install
+    import subprocess
+    home=tmp_path/'home';home.mkdir();app=tmp_path/'app';app.mkdir()
+    monkeypatch.setattr(Path,'home',staticmethod(lambda:home))
+    monkeypatch.setenv('APPDATA',str(app));monkeypatch.delenv('CODEX_HOME',raising=False)
+    monkeypatch.setattr(install.shutil,'which',lambda name:'devin')
+    calls=[]
+    def run(command,**kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command,0,b'Server: wen_kb\n URL: https://39.105.127.172/mcp',b'')
+    monkeypatch.setattr(install.subprocess,'run',run)
+    data=catalog('https://39.105.127.172','中国旅游集团',{'finance':'finance'})
+    install.configure(argparse.Namespace(repo=None,company='中国旅游集团',replace_legacy=False),data)
+    assert any(c[1:5]==['mcp','add','--scope','user'] and c[-1]=='bridge' for c in calls)

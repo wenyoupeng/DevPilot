@@ -25,7 +25,7 @@ def catalog(origin,company,projects):
 MCP仅提供7个知识操作工具；分析由本地客户端完成。网页AI与日报周报继续使用后台接口。
 
 下载本页接入工具，在本地终端执行 `python wen-kb-client.py install --company "{company}"`。安装会先备份配置，只维护本工具的规则块。重启客户端后执行 `python wen-kb-client.py check --repo "当前代码仓库路径"`。'''},
-      {'id':'clients','title':'客户端安装与验证','body':'''**Codex**：用户级 `.codex/AGENTS.md` 和 `config.toml` 中的 `wen_kb`。若存在AGENTS.override.md或项目规则覆盖，需核对实际加载结果。
+      {'id':'clients','title':'客户端安装与验证','body':'''**Codex**：用户级 `.codex/AGENTS.md` 和 `config.toml` 中的 `wen_kb`。已验证Codex CLI 0.163.0；旧版如报模型不支持，先升级官方CLI。若存在AGENTS.override.md或项目规则覆盖，需核对实际加载结果。
 
 **Devin**：Windows `%APPDATA%/devin/AGENTS.md`，MCP配置沿用其用户配置。安装器会配置对应的wen_kb服务，其他服务保持原样。
 
