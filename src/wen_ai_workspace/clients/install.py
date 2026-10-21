@@ -145,7 +145,8 @@ def _configure(args,data):
         if probe.returncode==0:
             existing=probe.stdout.decode('utf-8',errors='replace')
             if ORIGIN+'/mcp' not in existing and not ('wen-kb-client.py' in existing and 'bridge' in existing):raise ValueError('已有不同的Devin wen_kb配置，未覆盖；请核对后调整')
-        else:
+        # An inherited Cursor HTTP definition is not a verified Devin credential transport.
+        if probe.returncode!=0 or not ('wen-kb-client.py' in existing and 'bridge' in existing):
             result=subprocess.run([executable,'mcp','add','--scope','user','wen_kb','--',sys.executable,str(helper),'bridge'],capture_output=True)
             if result.returncode:raise ValueError('Devin MCP配置未更新，已保留备份，请查看平台接入指南')
     if os.name=='nt':
