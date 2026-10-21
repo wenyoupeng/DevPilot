@@ -27,6 +27,7 @@
 | `GET ai/jobs` | 本人近期任务及 worker 状态 |
 | `GET ai/result?id=` | 本人任务结果，增加 `provider`、`attempts`、`confidence` 和引用摘录 |
 | `GET ai/conversations` | 本人近期会话 |
+| `POST ai/conversations/title` | 本人会话重命名，`{id, title}`，名称1–60字符，沿用CSRF与所有者校验 |
 | `GET ai/history?id=` | 本人会话历史，最近100条任务 |
 | `POST ai/cancel` | `{id: job_id}`，取消排队或执行中的任务 |
 | `GET ai/events?id=` | SSE；支持 `Last-Event-ID`，或无敏感信息的 `after` 游标 |

@@ -5,6 +5,8 @@ import tempfile
 import threading
 import time
 import uvicorn
+import json
+import secrets
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='wen-ui-preview-') as folder:
@@ -14,6 +16,26 @@ if __name__=='__main__':
             KB_PUBLIC_ORIGIN='http://127.0.0.1:18766')
         from wen_ai_workspace.api import server
         server.store.create_user('qa_admin','Local-QA-Only-2026','admin')
+        # Disposable, synthetic long-title/list/history fixtures for viewport QA.
+        (root/'notes'/'示例排障.md').write_text('# 示例排障\n\n先核对输入，再检查处理链路。\n',encoding='utf-8')
+        jobs=server.ai_jobs();now=time.time()
+        titles=['接口返回金额与账单不一致的核对方法','服务响应慢时，如何区分连接池与下游超时','整理本周项目推进与待办事项','对账差异排查：按批次核对来源数据','AI开发规范与代码评审清单','这是一个特别长的会话标题用于检查列表是否正确单行省略并且不会把日期挤乱或撑破左侧栏']
+        with jobs.db() as db:
+            for index in range(27):
+                ident=secrets.token_hex(16);stamp=now-index*3600 if index<8 else now-(index-6)*86400
+                db.execute('INSERT INTO conversations VALUES(?,?,?,?,?)',(ident,'qa_admin',titles[index%len(titles)],stamp,stamp))
+                for turn in range(12 if index==0 else 1):
+                    answer={'provider':'qa-synthetic','model':'preview','markdown':
+                        '## 先明确核对范围\n\n这是一份**界面验证资料**，不代表真实业务结论。先固定账单日期、批次与唯一流水号，再逐步缩小差异。\n\n'
+                        '### 建议的核对顺序\n\n1. 核对输入口径与时间范围。\n2. 按唯一流水号逐笔核对。\n3. 记录差异与待确认事项。\n\n'
+                        '> 资料不足时，不把推测作为已确认的原因。\n\n| 项目 | 检查内容 |\n| --- | --- |\n| 输入 | 范围与批次 |\n| 处理 | 中间环节与输出 |\n\n'
+                        '```sql\nSELECT batch_id, COUNT(*)\nFROM example_records\nGROUP BY batch_id;\n```\n\n未核实的HTML始终当文本：<img src=x onerror=alert(1)>',
+                        'citations':[{'path':'示例排障.md','start_line':1,'end_line':3,'sha256':'preview-version','excerpt':'先核对输入，再检查处理链路。'}],
+                        'sources':[],'missing_information':['需要现场日志与本期记录'],
+                        'confidence':{'level':'medium','label':'中','meaning':'证据充分程度，不代表答案正确概率','reasons':['这是虚构的页面验证来源']},
+                        'draft':False,'saved':False,'notice':'界面验证，不是真实业务结论。','attempts':[]}
+                    db.execute("INSERT INTO jobs(id,owner,kind,question,start_date,end_date,work_notes,status,created,started,finished,result,conversation_id) VALUES(?,?,'ask',?,'','','','done',?,?,?,?,?)",
+                        (secrets.token_hex(16),'qa_admin','第'+str(turn+1)+'轮：接口金额出现差异，应该从哪些环节开始核对？',stamp,stamp,stamp,json.dumps(answer,ensure_ascii=False),ident))
         def worker():
             jobs=server.ai_jobs()
             while True:

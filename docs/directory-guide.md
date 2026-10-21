@@ -34,6 +34,7 @@
 | [config/ai-settings.example.json](../config/ai-settings.example.json) | 无秘密的主备模型与重试设置示例。 |
 | [docs/architecture.md](../docs/architecture.md) | 执行逻辑和接口。 |
 | [docs/directory-guide.md](../docs/directory-guide.md) | 自动维护的逐目录与逐文件用途说明。 |
+| [docs/frontend-design.md](../docs/frontend-design.md) | 记录固定版本设计skill、工作台视觉规范与交互验收要求。 |
 | [docs/operations.md](../docs/operations.md) | 部署与运维。 |
 | [docs/security.md](../docs/security.md) | 安全边界。 |
 | [docs/verification.md](../docs/verification.md) | 验证记录。 |
@@ -91,6 +92,7 @@
 | [src/wen_ai_workspace/web/app.js](../src/wen_ai_workspace/web/app.js) | 管理台导航、账号、知识库与工具交互。 |
 | [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
 | [src/wen_ai_workspace/web/style.css](../src/wen_ai_workspace/web/style.css) | 管理台与会话页面的响应式样式。 |
+| [src/wen_ai_workspace/web/ui.js](../src/wen_ai_workspace/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |
 | [tests/test_admin.py](../tests/test_admin.py) | 验证 admin 的行为和异常边界。 |
 | [tests/test_ai.py](../tests/test_ai.py) | 验证 ai 的行为和异常边界。 |
 | [tests/test_export.py](../tests/test_export.py) | 验证 export 的行为和异常边界。 |

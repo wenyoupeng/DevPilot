@@ -12,6 +12,7 @@
 - [部署、回滚和日常使用](docs/operations.md)
 - [安全边界](docs/security.md)
 - [验证记录](docs/verification.md)
+- [工作台设计与交互](docs/frontend-design.md)
 
 ## 目录
 

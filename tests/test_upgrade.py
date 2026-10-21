@@ -110,6 +110,31 @@ def test_legacy_job_migration_visible_without_merging_users(tmp_path):
     assert migrated.conversations('bobby')==[]
 
 
+def test_conversation_rename_is_private_and_bounded(tmp_path):
+    jobs=Jobs(tmp_path/'queue');created=task(jobs)
+    renamed=jobs.rename('alice',created['conversation_id'],'  排障笔记\n  连接池  ')
+    assert renamed['title']=='排障笔记 连接池'
+    with pytest.raises(ValueError):jobs.rename('bobby',created['conversation_id'],'越权标题')
+    for title in ['',None,'x'*61,'bad\x00title','\u200b','spoof\u202etitle']:
+        with pytest.raises(ValueError):jobs.rename('alice',created['conversation_id'],title)
+    assert jobs.history('alice',created['conversation_id'])['title']=='排障笔记 连接池'
+
+
+@pytest.mark.asyncio
+async def test_rename_http_csrf_owner_and_new_asset(accounts):
+    server,_,_=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
+        login_response=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':login_response.json()['csrf']}
+        created=(await client.post('/api/admin/ai/jobs',headers=headers,json={'kind':'ask','question':'x'})).json()
+        payload={'id':created['conversation_id'],'title':'新的会话名称'}
+        assert (await client.post('/api/admin/ai/conversations/title',json=payload,headers={'Origin':ORIGIN})).status_code==403
+        assert (await client.post('/api/admin/ai/conversations/title',json=payload,headers=headers)).json()['title']=='新的会话名称'
+        assert (await client.get('/admin/ui.js')).status_code==200
+        await client.post('/api/admin/logout',headers=headers,json={});admin=await login(client)
+        headers['X-CSRF-Token']=admin.json()['csrf']
+        assert (await client.post('/api/admin/ai/conversations/title',json=payload,headers=headers)).status_code==400
+
+
 @pytest.mark.parametrize('message,code,retryable',[
     ('UsageLimitExceeded','quota_exhausted',False),('insufficient_quota','quota_exhausted',False),
     ('429 rate_limit','rate_limited',True),('401 unauthorized','auth_failed',False),
