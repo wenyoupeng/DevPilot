@@ -18,6 +18,16 @@
 
 现有证书、Caddy配置及其证书专用代理保持原样。无需变更防火墙、SSH、密码登录或 sudo 策略。
 
+## 用户选用的完整管理员授权
+
+2026-10-21，所有者明确选择让 `agentops` 获得完整服务器免密 sudo，替代最初禁止免密 sudo 的要求。
+
+一次性入口是 `ops/linux/grant-agentops-sudo.sh`，必须先独立校验 SHA256 并复制到 root 私有临时目录，再由现有管理员执行。脚本仅创建受管理的 `/etc/sudoers.d/90-agentops-workspace-admin`，内容为 `agentops ALL=(ALL:ALL) NOPASSWD: ALL`，安装权限为 root:root、0440。已有非本项目管理的同名策略会拒绝覆盖；安装前后运行 visudo，失败时恢复原配置。
+
+安装后由新的 SSH 会话执行 `sudo -n id -u` 验证，预期输出0。此后在用户授权的工作范围内，部署、安装和服务管理可直接完成，无需管理员重复粘贴命令。发布仍保留白名单、SHA256检查和回滚机制。
+
+该授权等于授予整个账号管理员能力，SSH私钥持有者均可使用。撤销时由管理员删除上述单个策略文件并执行 `visudo -c`，不改动其他 sudoers 配置。
+
 ## 备份与回滚
 
 版本备份位于 `/var/backups/wen-ai-workspace-时间/`，仅root可读。自动回滚通过 SQLite backup API 恢复数据库，保留固定文件所有者与 ACL；不能用普通复制随意替换共享数据库。生产升级前后记录版本与验证结果。

@@ -39,6 +39,7 @@
 | [docs/verification.md](../docs/verification.md) | 验证记录。 |
 | [ops/linux/Caddyfile](../ops/linux/Caddyfile) | 可信 IP HTTPS 反向代理示例。 |
 | [ops/linux/fix-certificate-network.sh](../ops/linux/fix-certificate-network.sh) | 为证书续期配置专用代理，不修改全局联网方式。 |
+| [ops/linux/grant-agentops-sudo.sh](../ops/linux/grant-agentops-sudo.sh) | 按所有者明确选择安装完整免密sudo，校验策略并在失败时回滚。 |
 | [ops/linux/install-server-cron.py](../ops/linux/install-server-cron.py) | 只更新当前用户的知识库同步计划，保留其他定时任务。 |
 | [ops/linux/install-server.sh](../ops/linux/install-server.sh) | 安装独立知识库仓库并运行首次同步。 |
 | [ops/linux/kb-ai.service](../ops/linux/kb-ai.service) | 隔离 AI worker，并挂载两种 CLI 的最小必要登录状态。 |
@@ -66,6 +67,7 @@
 | [scripts/provider_probe.py](../scripts/provider_probe.py) | 显式调用真实模型，验证CLI登录、协议和文本增量。 |
 | [scripts/smoke_takeover.py](../scripts/smoke_takeover.py) | 注入额度故障后验证真实Devin查询、追问和日报。 |
 | [scripts/verify_ai_public.py](../scripts/verify_ai_public.py) | 使用本机私有环境凭据验证公网AI工具，不打印授权头。 |
+| [scripts/verify_chat_public.py](../scripts/verify_chat_public.py) | 在生产验证账号登录、SSE正文增量、持续追问与请求幂等。 |
 | [scripts/verify_public.py](../scripts/verify_public.py) | 验证公网TLS、MCP工具和认证，保持凭据不输出。 |
 | [src/wen_ai_workspace/__init__.py](../src/wen_ai_workspace/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/ai/__init__.py](../src/wen_ai_workspace/ai/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
