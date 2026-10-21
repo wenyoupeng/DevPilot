@@ -7,6 +7,11 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 GUIDE=ROOT/'docs/directory-guide.md'
 PURPOSE={
+ 'src/wen_ai_workspace/clients/catalog.py':'客户端接入页面、下载规则与版本的唯一内容来源。',
+ 'src/wen_ai_workspace/clients/install.py':'独立本地安装器、公司项目检查与不落盘凭据的HTTPS桥接。',
+ 'src/wen_ai_workspace/knowledge/tenants.py':'公司授权、固定写入结构、预览收据与幂等提交。',
+ 'src/wen_ai_workspace/knowledge/search.py':'按公司隔离的SQLite全文索引、中文切词与有来源的排序结果。',
+ 'src/wen_ai_workspace/web/connection.js':'接入指南、版本规则下载及公司项目权限管理界面。',
  'src/wen_ai_workspace/web/ui.js':'提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。',
  'docs/frontend-design.md':'记录固定版本设计skill、工作台视觉规范与交互验收要求。',
  'ops/linux/grant-agentops-sudo.sh':'按所有者明确选择安装完整免密sudo，校验策略并在失败时回滚。',

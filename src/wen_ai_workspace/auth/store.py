@@ -69,7 +69,14 @@ class AuthStore:
                     at REAL NOT NULL, ip TEXT NOT NULL, username TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_at ON events(at);
                 CREATE INDEX IF NOT EXISTS failures_ip ON login_failures(ip,at);
+                CREATE TABLE IF NOT EXISTS companies(name TEXT PRIMARY KEY, projects TEXT NOT NULL DEFAULT '{}');
+                CREATE TABLE IF NOT EXISTS company_members(username TEXT NOT NULL, company TEXT NOT NULL REFERENCES companies(name), PRIMARY KEY(username,company));
+                CREATE TABLE IF NOT EXISTS company_migrations(id INTEGER PRIMARY KEY);
             ''')
+            db.execute("INSERT OR IGNORE INTO companies(name,projects) VALUES(?,?)",('中国旅游集团',json.dumps({'tmc33':'TMC3.0','TMC3.0':'TMC3.0','Docking':'Docking','currencyapi':'currencyapi','finance':'finance'})))
+            if not db.execute('SELECT 1 FROM company_migrations WHERE id=1').fetchone():
+                db.execute("INSERT OR IGNORE INTO company_members SELECT username,? FROM users",('中国旅游集团',))
+                db.execute('INSERT INTO company_migrations VALUES(1)')
         self.path.chmod(0o600)
 
     @contextlib.contextmanager
@@ -134,9 +141,57 @@ class AuthStore:
             try:
                 cursor = db.execute('INSERT INTO users(username,password,role,created) VALUES(?,?,?,?)',
                                     (username, encoded, role, time.time()))
+                db.execute('INSERT INTO company_members VALUES(?,?)',(username,'中国旅游集团'))
             except sqlite3.IntegrityError:
                 raise ValueError('账号已存在') from None
         return cursor.lastrowid
+
+    def companies(self, username=None):
+        with self.db() as db:
+            rows=db.execute('SELECT name,projects FROM companies ORDER BY name').fetchall() if username is None else db.execute('SELECT c.name,c.projects FROM companies c JOIN company_members m ON m.company=c.name WHERE m.username=? ORDER BY c.name',(username,)).fetchall()
+        return [{'name':r['name'],'projects':json.loads(r['projects'])} for r in rows]
+
+    def company(self, username, name):
+        from wen_ai_workspace.knowledge.tenants import segment
+        segment(name)
+        with self.db() as db:
+            row=db.execute('SELECT c.projects FROM companies c JOIN company_members m ON m.company=c.name JOIN users u ON u.username=m.username WHERE m.username=? AND m.company=? AND u.enabled=1',(username,name)).fetchone()
+        if not row:raise ValueError('无权访问此公司知识库')
+        return {'name':name,'projects':json.loads(row['projects'])}
+
+    def configure_company(self, actor, name, projects):
+        from wen_ai_workspace.knowledge.tenants import segment
+        segment(name)
+        if name in {'项目','共享知识','模板','MCP收件箱'}:raise ValueError('公司名称不能使用保留目录名')
+        if not isinstance(projects,dict) or len(projects)>100:raise ValueError('项目映射需要对象，最多100项')
+        for alias,project in projects.items():segment(alias);segment(project)
+        folded={}
+        for alias,project in projects.items():
+            prior=folded.setdefault(alias.casefold(),project)
+            if prior!=project:raise ValueError('项目别名大小写冲突')
+        values={}
+        for project in projects.values():
+            prior=values.setdefault(project.casefold(),project)
+            if prior!=project:raise ValueError('项目名称大小写冲突')
+        with self.db() as db:
+            for row in db.execute('SELECT name FROM companies'):
+                if row[0]!=name and row[0].casefold()==name.casefold():raise ValueError('公司名称大小写冲突')
+            if not db.execute('SELECT 1 FROM companies WHERE name=?',(name,)).fetchone() and db.execute('SELECT count(*) FROM companies').fetchone()[0]>=20:raise ValueError('公司数量已达上限')
+            db.execute('INSERT INTO companies VALUES(?,?) ON CONFLICT(name) DO UPDATE SET projects=excluded.projects',(name,json.dumps(projects,ensure_ascii=False)))
+            db.execute('INSERT OR IGNORE INTO company_members VALUES(?,?)',(actor,name))
+
+    def company_membership(self, username, company, enabled):
+        from wen_ai_workspace.knowledge.tenants import segment
+        segment(company)
+        if not isinstance(username,str) or not re.fullmatch('[a-z0-9_.-]{3,48}',username):raise ValueError('无效账号')
+        if not isinstance(enabled,bool):raise ValueError('无效权限状态')
+        with self.db() as db:
+            if not db.execute('SELECT 1 FROM companies WHERE name=?',(company,)).fetchone() or not db.execute('SELECT 1 FROM users WHERE username=?',(username,)).fetchone():raise ValueError('账号或公司不存在')
+            if enabled:db.execute('INSERT OR IGNORE INTO company_members VALUES(?,?)',(username,company))
+            else:
+                admin=db.execute("SELECT 1 FROM users WHERE username=? AND role='admin'",(username,)).fetchone()
+                if admin and db.execute('SELECT count(*) FROM company_members WHERE username=?',(username,)).fetchone()[0]<=1:raise ValueError('管理员至少保留一个公司入口，避免管理锁定')
+                db.execute('DELETE FROM company_members WHERE username=? AND company=?',(username,company))
 
     def verify_password(self, username, password, ip='unknown'):
         username = username.strip().lower()[:100] if isinstance(username, str) else ''

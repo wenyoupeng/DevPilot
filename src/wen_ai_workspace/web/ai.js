@@ -3,7 +3,7 @@ let disposeAI=()=>{};
 
 async function renderAI(root){
  disposeAI();
- const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor;
+ const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor+'-'+currentCompany;
  let alive=true,stream=null,conversation='',activeJob=null,pending=null,revision=0,following=true,submitting=false;
  let conversations=[],kind='ask';const dialogs=new Set();
  const valid=()=>alive&&session?.user?.username===actor&&currentView==='ai';
@@ -131,13 +131,12 @@ async function renderAI(root){
   const actions=el('div','answer-actions');actions.append(iconButton('copy','复制回答',async()=>{await navigator.clipboard.writeText(a.markdown);toast('回答已复制');}));if(isAdmin)actions.append(button('预览保存',()=>saveAnswer(job,box),'text-button'));box.append(actions);
  }
  async function saveAnswer(job,box){
-  const a=job.result,path='MCP收件箱/AI草稿/'+job.job_id+'.md',content=a.markdown+'\n\n## 生成与证据\n引擎：'+(a.provider||'codex')+' / '+a.model+'\n生成时间：'+a.generated_at+'\n证据等级：'+(a.confidence?.label||'旧记录未评级')+'\n\n'+(a.citations||[]).map(c=>c.path+'：'+c.start_line+'-'+c.end_line+'；SHA256 '+c.sha256).join('\n')+'\n\n## 用户提供的记录（未经独立核实）\n'+(job.work_notes||'无')+'\n\n> AI草稿，请人工复核。\n';
-  const preview=await callTool('kb_preview_save',{path,content});if(!valid())return;const section=el('div','save-preview');section.append(el('h4','','保存预览'),el('pre','note',preview.diff||JSON.stringify(preview,null,2)),button('确认保存新文档',async()=>{if(!confirm('确认将本次回答作为新文档保存到共享知识库？'))return;await api('tool',{name:'kb_save',arguments:{path,content},confirmed:true});section.remove();toast('已提交知识库收件箱');},'primary'));box.append(section);scrollBottom(true);
+  const d=dialog('整理为知识后预览'),form=el('form'),path=el('input'),content=el('textarea'),message=el('p','error');path.placeholder='项目/项目名/故障案例/BUG-日期-编号-标题.md';path.setAttribute('aria-label','目标知识路径');path.required=true;content.value=job.result.markdown;content.rows=12;content.setAttribute('aria-label','待审核知识正文');content.required=true;const preview=el('button','primary','校验并预览');preview.type='submit';form.append(el('p','guide','AI回答与报告不能直接当作已验证故障案例。请按客户端接入中的格式补齐元数据、确认根因与实际验证证据；不会自动保存。'),path,content,message,preview);d.append(form);form.onsubmit=async e=>{e.preventDefault();preview.disabled=true;try{const target=path.value,text=content.value,result=await callTool('kb_preview_save',{path:target,content:text});if(!valid())return;d.close();const section=el('div','save-preview');section.append(el('h4','','保存预览'),el('pre','note',result.diff),button('确认保存此预览',async()=>{await api('tool',{name:'kb_save',arguments:{path:target,content:text,preview_id:result.preview_id},confirmed:true});section.remove();toast('已提交收件箱，尚未推送Git');},'primary'));box.append(section);scrollBottom(true);}catch(err){message.textContent=err.message;}finally{preview.disabled=false;}};d.showModal();path.focus();
  }
  function appendQuestion(job){const row=el('div','chat-question'),bubble=el('div','question-bubble');if(job.kind!=='ask')bubble.append(el('span','question-caption',(job.kind==='daily'?'日报':'周报')+' / '+job.start_date+' 至 '+job.end_date));bubble.append(document.createTextNode(job.question||job.work_notes||'整理本期工作记录'));row.append(bubble);transcript.append(row);}
  function watch(job,box){
   if(!valid())return;stream?.close();let reconnectFailures=0,probing=false;activeJob=job.job_id;setBusy();let text='';box.replaceChildren();answerLabel(box);const progress=el('div','stream-progress'),label=el('span','','正在连接');label.setAttribute('role','status');progress.append(el('span','dot'),label);const draft=el('pre','draft-text');box.append(progress,draft,el('p','stream-caption','生成中的草稿，引用待校验。'));
-  const source=new EventSource('/api/admin/ai/events?id='+encodeURIComponent(job.job_id));stream=source;
+  const source=new EventSource('/api/admin/ai/events?id='+encodeURIComponent(job.job_id)+'&knowledge_path='+encodeURIComponent(currentCompany));stream=source;
   source.onopen=()=>{reconnectFailures=0;};
   const on=(name,fn)=>source.addEventListener(name,event=>{if(valid()&&stream===source)fn(event);});
   on('snapshot',event=>{const x=JSON.parse(event.data);reconnectFailures=0;text=x.text||'';draft.textContent=text;label.textContent=statusText(x.status);scrollBottom();});

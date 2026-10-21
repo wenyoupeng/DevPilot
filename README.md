@@ -12,6 +12,7 @@
 - [部署、回滚和日常使用](docs/operations.md)
 - [安全边界](docs/security.md)
 - [验证记录](docs/verification.md)
+- [统一工作流与客户端接入](docs/unified-workflow.md)
 - [工作台设计与交互](docs/frontend-design.md)
 
 ## 目录
@@ -19,6 +20,7 @@
 | 路径 | 用途 |
 | --- | --- |
 | `src/wen_ai_workspace/api` | MCP、后台 HTTP 和 SSE 接口 |
+| `src/wen_ai_workspace/clients` | 接入说明、版本化规则和保留既有配置的安装器 |
 | `src/wen_ai_workspace/auth` | SQLite 账号、密码和权限 |
 | `src/wen_ai_workspace/knowledge` | 安全文档读写、收件箱导入和镜像 |
 | `src/wen_ai_workspace/ai` | AI 执行、来源校验、重试与转交 |

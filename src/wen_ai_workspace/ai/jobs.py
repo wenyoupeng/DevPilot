@@ -45,6 +45,9 @@ class Jobs:
             """)
             if 'deleted_at' not in {row[1] for row in db.execute('PRAGMA table_info(conversations)')}:
                 db.execute('ALTER TABLE conversations ADD COLUMN deleted_at REAL')
+            for table in ['jobs','conversations']:
+                if 'company' not in {row[1] for row in db.execute('PRAGMA table_info('+table+')')}:
+                    db.execute("ALTER TABLE "+table+" ADD COLUMN company TEXT NOT NULL DEFAULT '中国旅游集团'")
             db.execute("INSERT OR IGNORE INTO conversations(id,owner,title,created,updated) "
                        "SELECT id,owner,substr(CASE WHEN question='' THEN kind ELSE question END,1,100),created,COALESCE(finished,created) "
                        "FROM jobs WHERE conversation_id=''")
@@ -92,7 +95,7 @@ class Jobs:
         expected={(1,7 if directory else 6,undefined),(2,perm,uid),(4,perm,undefined),(16,perm,undefined),(32,0,undefined)}
         if entries!=expected:raise ValueError('Unexpected queue ACL principals or permissions')
 
-    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id=''):
+    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团'):
         if not isinstance(owner, str) or not re.fullmatch('[a-z0-9_.-]{3,48}', owner):
             raise ValueError('需要有效的登录账号')
         if kind not in {'ask', 'daily', 'weekly'}:
@@ -115,6 +118,8 @@ class Jobs:
             start_date = end_date = ''
         if not isinstance(conversation_id,str) or (conversation_id and not re.fullmatch('[a-f0-9]{32}',conversation_id)): raise ValueError('无效会话编号')
         if not isinstance(request_id,str) or (request_id and not re.fullmatch('[a-zA-Z0-9_-]{8,80}',request_id)): raise ValueError('无效请求编号')
+        from wen_ai_workspace.knowledge.tenants import segment
+        segment(company)
         now, job_id = time.time(), secrets.token_hex(16)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -122,14 +127,15 @@ class Jobs:
             if request_id:
                 old=db.execute('SELECT id,conversation_id,status FROM jobs WHERE owner=? AND request_id=?',(owner,request_id)).fetchone()
                 if old:
-                    self._conversation(db,owner,old['conversation_id'])
+                    self._conversation(db,owner,old['conversation_id'],company)
                     return {'job_id':old['id'],'conversation_id':old['conversation_id'],'status':old['status'],'model':MODEL}
             if conversation_id:
-                self._conversation(db,owner,conversation_id)
+                self._conversation(db,owner,conversation_id,company)
                 if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')",(conversation_id,)).fetchone(): raise ValueError('本会话仍有待处理任务')
             else:
                 conversation_id=secrets.token_hex(16)
                 db.execute('INSERT INTO conversations(id,owner,title,created,updated) VALUES(?,?,?,?,?)',(conversation_id,owner,(question or kind)[:100],now,now))
+                db.execute('UPDATE conversations SET company=? WHERE id=?',(company,conversation_id))
             context=[]
             for row in reversed(db.execute("SELECT question,work_notes,result FROM jobs WHERE conversation_id=? AND owner=? AND status='done' ORDER BY created DESC LIMIT 12",(conversation_id,owner)).fetchall()):
                 answer=json.loads(row['result'] or '{}')
@@ -152,18 +158,19 @@ class Jobs:
                 raise ValueError('你的待处理任务已达到上限，请等待完成')
             db.execute('INSERT INTO jobs(id,owner,kind,question,start_date,end_date,work_notes,status,created) '
                        "VALUES(?,?,?,?,?,?,?,'queued',?)", (job_id, owner, kind, question, start_date, end_date, work_notes, now))
+            db.execute('UPDATE jobs SET company=? WHERE id=?',(company,job_id))
             db.execute('UPDATE jobs SET conversation_id=?,request_id=?,context=?,config=? WHERE id=?',
                        (conversation_id,request_id,json.dumps(context,ensure_ascii=False),json.dumps(selected_config),job_id))
             db.execute('UPDATE conversations SET updated=? WHERE id=?',(now,conversation_id))
         return {'conversation_id':conversation_id, 'job_id': job_id, 'status': 'queued', 'model': selected_config['codex_model'],
                 'next_step': '使用 kb_ai_result 查询结果；生成内容是草稿，不会自动保存或推送 Git'}
 
-    def result(self, owner, job_id, admin=False):
+    def result(self, owner, job_id, admin=False, company=None):
         if not isinstance(job_id, str) or not re.fullmatch('[a-f0-9]{32}', job_id):
             raise ValueError('无效任务编号')
         with self.db() as db:
             row = db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone()
-            if row and row['owner']==owner:self._conversation(db,owner,row['conversation_id'])
+            if row and row['owner']==owner:self._conversation(db,owner,row['conversation_id'],company)
         if not row or row['owner'] != owner:
             raise ValueError('任务不存在或无权访问')
         data = dict(row)
@@ -176,10 +183,10 @@ class Jobs:
         if data['result']: data['model']=data['result'].get('model',data['model'])
         return data
 
-    def listing(self, owner, admin=False):
+    def listing(self, owner, admin=False, company='中国旅游集团'):
         with self.db() as db:
             query = 'SELECT id AS job_id,owner,kind,question,start_date,end_date,status,created,finished FROM jobs '
-            rows = db.execute(query + 'WHERE owner=? AND conversation_id IN (SELECT id FROM conversations WHERE deleted_at IS NULL) ORDER BY created DESC LIMIT 50', (owner,)).fetchall()
+            rows = db.execute(query + 'WHERE owner=? AND company=? AND conversation_id IN (SELECT id FROM conversations WHERE deleted_at IS NULL) ORDER BY created DESC LIMIT 50', (owner,company)).fetchall()
         return [dict(row) for row in rows]
 
     def claim(self):
@@ -227,48 +234,48 @@ class Jobs:
         db.execute('DELETE FROM conversations WHERE updated<? AND id NOT IN (SELECT conversation_id FROM jobs)',(cutoff,))
 
     @staticmethod
-    def _conversation(db, owner, ident):
+    def _conversation(db, owner, ident, company=None):
         if not isinstance(ident,str) or not re.fullmatch('[a-f0-9]{32}',ident):
             raise ValueError('无效会话编号')
         row=db.execute('SELECT * FROM conversations WHERE id=? AND owner=? AND deleted_at IS NULL',(ident,owner)).fetchone()
-        if not row: raise ValueError('会话不存在或无权访问')
+        if not row or (company is not None and row['company']!=company): raise ValueError('会话不存在或无权访问')
         return dict(row)
 
-    def conversations(self, owner):
+    def conversations(self, owner, company='中国旅游集团'):
         with self.db() as db:
             self._cleanup(db,time.time())
-            return [dict(r) for r in db.execute('SELECT * FROM conversations WHERE owner=? AND deleted_at IS NULL ORDER BY updated DESC LIMIT 100',(owner,))]
+            return [dict(r) for r in db.execute('SELECT * FROM conversations WHERE owner=? AND company=? AND deleted_at IS NULL ORDER BY updated DESC LIMIT 100',(owner,company))]
 
-    def history(self, owner, ident):
+    def history(self, owner, ident, company=None):
         with self.db() as db:
-            info=self._conversation(db,owner,ident)
+            info=self._conversation(db,owner,ident,company)
             rows=db.execute('SELECT id FROM jobs WHERE conversation_id=? AND owner=? ORDER BY created DESC LIMIT 100',(ident,owner)).fetchall()
         info['messages']=[self.result(owner,r['id']) for r in reversed(rows)]
         return info
 
-    def rename(self, owner, ident, title):
+    def rename(self, owner, ident, title, company=None):
         if not isinstance(title,str):raise ValueError('请输入会话名称')
         title=' '.join(title.split())
         if not 1<=len(title)<=60 or any(unicodedata.category(char).startswith("C") for char in title):
             raise ValueError('会话名称需要1–60个可见字符')
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            self._conversation(db,owner,ident)
+            self._conversation(db,owner,ident,company)
             db.execute('UPDATE conversations SET title=? WHERE id=? AND owner=?',(title,ident,owner))
         return {'id':ident,'title':title}
 
-    def cancel(self, owner, ident):
-        self.result(owner,ident)
+    def cancel(self, owner, ident, company=None):
+        self.result(owner,ident,company=company)
         with self.db() as db:
             changed=db.execute("UPDATE jobs SET status='cancelled',finished=?,draft_text='' WHERE id=? AND owner=? AND status IN ('queued','running')",(time.time(),ident,owner))
             if changed.rowcount:
                 db.execute('INSERT INTO events(job_id,kind,payload,at) VALUES(?,?,?,?)',(ident,'cancelled','{}',time.time()))
         return {'ok':True}
 
-    def delete_conversation(self, owner, ident):
+    def delete_conversation(self, owner, ident, company=None):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            self._conversation(db,owner,ident)
+            self._conversation(db,owner,ident,company)
             if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')",(ident,)).fetchone():
                 raise ValueError('请先停止此会话中正在生成的回答，再删除会话')
             db.execute('UPDATE conversations SET deleted_at=? WHERE id=? AND owner=?',(time.time(),ident,owner))

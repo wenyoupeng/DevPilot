@@ -19,6 +19,17 @@ class SyncError(Exception):
 ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
 
 
+def sensitive_text(text):
+    """Reject common live credentials without logging the matching value."""
+    patterns=[r'-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----',
+              r'\b(?:sk-proj-|gh[pousr]_|github_pat_|LTAI)[A-Za-z0-9_-]{16,}',
+              r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',
+              r'\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}',
+              r'https?://[^\s/:@]+:[^\s/@]+@',r'https?://[^\s/]+/s/[a-f0-9]{24,}',
+              r'(?i)\b(?:password|api[_-]?key|(?:access|refresh|id|api)[_-]?token|token|(?:client[_-]?)?secret|private[_-]?key|credentials?|aws[_-]?secret[_-]?access[_-]?key|authorization)\s*["\']?\s*[:=]\s*["\']?(?:(?:Bearer|Basic)\s+)?(?!<|\$|\[|REDACTED|example|placeholder)[A-Za-z0-9+/_.=-]{12,}']
+    return any(re.search(pattern,text) for pattern in patterns)
+
+
 def git(repo, *args, check=True, input_data=None):
     try:
         proc = subprocess.run(
@@ -36,6 +47,9 @@ def git(repo, *args, check=True, input_data=None):
 
 
 def navigation(repo):
+    # The new project-spec/case layout owns its homepage; never resurrect deleted legacy navigation.
+    if not (repo/'中国旅游集团'/'知识导航.md').exists() and (repo/'中国旅游集团'/'00-知识库首页.md').exists():
+        return
     files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
     organization = repo / "中国旅游集团"
     is_junction = getattr(organization, "is_junction", lambda: False)
@@ -141,12 +155,6 @@ def check_secrets(repo, tree=None):
         if Path(name).suffix.casefold() in binary_exts:
             continue
         objects.setdefault(oid, []).append(name)
-    patterns = [
-        re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----"),
-        re.compile(rb"\b(?:LTAI[A-Za-z0-9]{16,}|AKIA[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{24,})\b"),
-        re.compile(rb"https?://[^\s/:@]+:[^\s/@]+@", re.I),
-        re.compile(rb"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b"),
-    ]
     if not objects:
         return
     sizes = git(repo, "cat-file", "--batch-check", input_data=b"\n".join(objects) + b"\n").stdout
@@ -171,7 +179,7 @@ def check_secrets(repo, tree=None):
         offset = end + 1 + size + 1
         if b"\0" in data:
             continue
-        if any(pattern.search(data) for pattern in patterns):
+        if sensitive_text(data.decode('utf-8',errors='replace')):
             raise SyncError("Potential credential detected; review locally: " + names[0])
 
 

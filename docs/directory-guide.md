@@ -18,6 +18,7 @@
 | `src/wen_ai_workspace/ai/` | 推理、重试接管、任务队列与证据校验。 |
 | `src/wen_ai_workspace/api/` | MCP、后台 HTTP 与登录验证的 SSE 接口。 |
 | `src/wen_ai_workspace/auth/` | SQLite 账号与授权。 |
+| `src/wen_ai_workspace/clients/` | 对应模块的实现与资源。 |
 | `src/wen_ai_workspace/knowledge/` | 受限文档读写和镜像桥接。 |
 | `src/wen_ai_workspace/sync/` | 独立 Git 知识库协作同步。 |
 | `src/wen_ai_workspace/web/` | 随包分发的静态前端。 |
@@ -37,6 +38,7 @@
 | [docs/frontend-design.md](../docs/frontend-design.md) | 记录固定版本设计skill、工作台视觉规范与交互验收要求。 |
 | [docs/operations.md](../docs/operations.md) | 部署与运维。 |
 | [docs/security.md](../docs/security.md) | 安全边界。 |
+| [docs/unified-workflow.md](../docs/unified-workflow.md) | 统一知识库工作流与客户端接入。 |
 | [docs/verification.md](../docs/verification.md) | 验证记录。 |
 | [ops/linux/Caddyfile](../ops/linux/Caddyfile) | 可信 IP HTTPS 反向代理示例。 |
 | [ops/linux/fix-certificate-network.sh](../ops/linux/fix-certificate-network.sh) | 为证书续期配置专用代理，不修改全局联网方式。 |
@@ -82,14 +84,20 @@
 | [src/wen_ai_workspace/api/stream.py](../src/wen_ai_workspace/api/stream.py) | 发送可撤销、可恢复且仅本人可见的流式事件。 |
 | [src/wen_ai_workspace/auth/__init__.py](../src/wen_ai_workspace/auth/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/auth/store.py](../src/wen_ai_workspace/auth/store.py) | 存储密码哈希、账号、会话及操作审计，立即执行停用和撤销。 |
+| [src/wen_ai_workspace/clients/__init__.py](../src/wen_ai_workspace/clients/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/wen_ai_workspace/clients/catalog.py](../src/wen_ai_workspace/clients/catalog.py) | 客户端接入页面、下载规则与版本的唯一内容来源。 |
+| [src/wen_ai_workspace/clients/install.py](../src/wen_ai_workspace/clients/install.py) | 独立本地安装器、公司项目检查与不落盘凭据的HTTPS桥接。 |
 | [src/wen_ai_workspace/knowledge/__init__.py](../src/wen_ai_workspace/knowledge/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/knowledge/core.py](../src/wen_ai_workspace/knowledge/core.py) | 限制知识库路径和读写范围，防止链接穿越和覆盖原文。 |
 | [src/wen_ai_workspace/knowledge/export.py](../src/wen_ai_workspace/knowledge/export.py) | 导入已确认收件箱并导出供公共服务读取的只读镜像。 |
+| [src/wen_ai_workspace/knowledge/search.py](../src/wen_ai_workspace/knowledge/search.py) | 按公司隔离的SQLite全文索引、中文切词与有来源的排序结果。 |
 | [src/wen_ai_workspace/knowledge/status.py](../src/wen_ai_workspace/knowledge/status.py) | 生成不联网拉取的Git状态快照。 |
+| [src/wen_ai_workspace/knowledge/tenants.py](../src/wen_ai_workspace/knowledge/tenants.py) | 公司授权、固定写入结构、预览收据与幂等提交。 |
 | [src/wen_ai_workspace/sync/__init__.py](../src/wen_ai_workspace/sync/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/sync/engine.py](../src/wen_ai_workspace/sync/engine.py) | 检查敏感资料、处理Git同步和冲突，保留原始知识文档。 |
 | [src/wen_ai_workspace/web/ai.js](../src/wen_ai_workspace/web/ai.js) | 持续问答、真实 SSE、证据来源和模型设置界面。 |
 | [src/wen_ai_workspace/web/app.js](../src/wen_ai_workspace/web/app.js) | 管理台导航、账号、知识库与工具交互。 |
+| [src/wen_ai_workspace/web/connection.js](../src/wen_ai_workspace/web/connection.js) | 接入指南、版本规则下载及公司项目权限管理界面。 |
 | [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
 | [src/wen_ai_workspace/web/style.css](../src/wen_ai_workspace/web/style.css) | 管理台与会话页面的响应式样式。 |
 | [src/wen_ai_workspace/web/ui.js](../src/wen_ai_workspace/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |
@@ -100,3 +108,4 @@
 | [tests/test_kb.py](../tests/test_kb.py) | 验证 kb 的行为和异常边界。 |
 | [tests/test_sync_integration.py](../tests/test_sync_integration.py) | 验证 sync / integration 的行为和异常边界。 |
 | [tests/test_upgrade.py](../tests/test_upgrade.py) | 验证 upgrade 的行为和异常边界。 |
+| [tests/test_workflow.py](../tests/test_workflow.py) | 验证 workflow 的行为和异常边界。 |

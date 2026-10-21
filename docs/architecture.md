@@ -38,9 +38,17 @@ SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback�
 
 每账号最多2条 SSE 连接，全局16条，每条最长5分钟；每15秒心跳，检查登录撤销。每任务最多保留2048条事件，游标过期时用当前草稿快照恢复。
 
-## MCP 兼容
+## MCP 与公司隔离
 
-现有10个工具保留。`kb_ai_ask` 和 `kb_ai_report` 增加可选会话与请求编号；客户端继续用 `kb_ai_result` 获取异步结果。页面 SSE 与 MCP Streamable HTTP 是不同用途的连接。
+公开工具恰好7个：`kb_list`、`kb_search`、`kb_read`、`kb_preview_save`、`kb_save`、`kb_propose_update`、`kb_sync_status`。网页问答与日报周报使用独立HTTP接口，AI工具不再暴露到MCP。
+
+客户端明确传递 `knowledge_path`；服务器重新检查账号的公司成员关系。HTTP使用URL编码的 `X-Knowledge-Path`，SSE通过查询参数 `knowledge_path` 选择公司。目录、全文索引、收件箱、同步状态与AI会话均按公司隔离；项目别名由管理员登记。
+
+本地SQLite FTS5对中文字符、双字词和英文标识符建索引，先按项目/类型筛选，再进行有界相关性排序。搜索返回原文行号、摘录、SHA256和匹配原因；分数不是答案置信度。客户端必须读取原文验证适用条件。
+
+写入先校验注册项目、固定目录、元数据、章节与常见秘密；随机预览编号绑定账号、公司、路径、内容与原文版本，15分钟有效，每账号每公司最多30个未提交预览。编号不是人类同意证明。用户明确同意后才提交同一份内容；重复提交同一编号返回同一结果。修改建议独立入待审稿，原文不覆盖。导入器再次验证信封及格式，镜像全量扫描完成后才清理已删除文件及空目录。
+
+平台接入说明、三客户端规则与下载使用 `clients/catalog.py` 单一版本化来源，安装器独立可下载。详见 [统一工作流与接入](unified-workflow.md)。
 
 ## SQLite
 
