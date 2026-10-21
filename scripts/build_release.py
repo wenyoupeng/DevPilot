@@ -11,7 +11,7 @@ OUT=ROOT/'.release'
 def build():
     OUT.mkdir(exist_ok=True)
     files={}
-    for source in (ROOT/'src/wen_ai_workspace').rglob('*'):
+    for source in sorted((ROOT/'src/wen_ai_workspace').rglob('*'),key=lambda path:path.as_posix()):
         if not source.is_file() or '__pycache__' in source.parts or source.suffix not in {'.py','.html','.css','.js'}:continue
         relative=source.relative_to(ROOT/'src').as_posix()
         files[relative]=source.read_text(encoding='utf-8').encode('utf-8')
