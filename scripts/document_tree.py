@@ -7,6 +7,8 @@ import subprocess
 ROOT=Path(__file__).resolve().parents[1]
 GUIDE=ROOT/'docs/directory-guide.md'
 PURPOSE={
+ 'src/wen_ai_workspace/web/ui.js':'提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。',
+ 'docs/frontend-design.md':'记录固定版本设计skill、工作台视觉规范与交互验收要求。',
  'ops/linux/grant-agentops-sudo.sh':'按所有者明确选择安装完整免密sudo，校验策略并在失败时回滚。',
  'scripts/verify_chat_public.py':'在生产验证账号登录、SSE正文增量、持续追问与请求幂等。',
  'src/wen_ai_workspace/api/server.py':'注册10个MCP工具、校验连接身份并装配后台服务。',

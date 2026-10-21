@@ -72,7 +72,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'style.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'style.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -154,6 +154,8 @@ class AdminWeb:
                 return JSONResponse({'conversations':self.jobs().conversations(user['username'])})
             if action == 'ai/history' and not post:
                 return JSONResponse(self.jobs().history(user['username'],request.query_params.get('id','')))
+            if action == 'ai/conversations/title' and post:
+                return JSONResponse(self.jobs().rename(user['username'],body.get('id',''),body.get('title')))
             if action == 'ai/cancel' and post:
                 return JSONResponse(self.jobs().cancel(user['username'],body.get('id')))
             if action == 'ai/settings' and admin:

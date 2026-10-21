@@ -11,6 +11,7 @@ import sqlite3
 import stat
 import struct
 import time
+import unicodedata
 
 MODEL = 'gpt-6-luna'
 
@@ -237,6 +238,16 @@ class Jobs:
             rows=db.execute('SELECT id FROM jobs WHERE conversation_id=? AND owner=? ORDER BY created DESC LIMIT 100',(ident,owner)).fetchall()
         info['messages']=[self.result(owner,r['id']) for r in reversed(rows)]
         return info
+
+    def rename(self, owner, ident, title):
+        if not isinstance(title,str):raise ValueError('请输入会话名称')
+        title=' '.join(title.split())
+        if not 1<=len(title)<=60 or any(unicodedata.category(char).startswith("C") for char in title):
+            raise ValueError('会话名称需要1–60个可见字符')
+        with self.db() as db:
+            self._conversation(db,owner,ident)
+            db.execute('UPDATE conversations SET title=? WHERE id=? AND owner=?',(title,ident,owner))
+        return {'id':ident,'title':title}
 
     def cancel(self, owner, ident):
         self.result(owner,ident)

@@ -1,61 +1,176 @@
 'use strict';
 let disposeAI=()=>{};
+
 async function renderAI(root){
- disposeAI();let stream=null,alive=true,conversation='',activeJob=null,pending=null;
- const storageKey='wen-chat-'+session.user.username;
- disposeAI=()=>{alive=false;stream?.close();};
- const layout=el('div','chat-layout'),side=card('我的会话'),main=el('div'),transcript=card('持续问答'),composer=card('提问与报告');
- const list=el('div','chat-list'),status=el('p','muted','正在检查服务…'),error=el('p','error');
- side.append(button('+ 新会话',()=>openConversation(''),'primary'),el('p','muted','仅本人可见 · 保留30天'),list);transcript.append(el('p','empty','提出问题，或选择会话继续。'));
- const form=el('form'),kind=el('select');[['ask','知识库问答'],['daily','日报草稿'],['weekly','周报草稿']].forEach(([value,text])=>{const o=el('option','',text);o.value=value;kind.append(o);});
- const question=el('textarea');question.maxLength=2000;question.placeholder='输入问题，也可以接着上一轮追问…';question.setAttribute('aria-label','问题');question.required=true;
- const dates=el('div','form-grid'),start=el('input'),end=el('input');start.type=end.type='date';start.setAttribute('aria-label','开始日期');end.setAttribute('aria-label','结束日期');const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());start.value=end.value=today;
- const l1=el('label','','开始日期'),l2=el('label','','结束日期');l1.append(start);l2.append(end);dates.append(l1,l2);dates.hidden=true;
- const notes=el('textarea');notes.maxLength=12000;notes.placeholder='本期实际工作记录：完成事项、结果、问题和下一步计划。';notes.setAttribute('aria-label','工作记录');notes.hidden=true;
- const actions=el('div','actions'),submit=el('button','primary','发送'),stop=button('停止生成',async()=>{if(activeJob)await api('ai/cancel',{id:activeJob});});submit.type='submit';stop.hidden=true;actions.append(submit,stop);form.append(kind,question,dates,notes,error,actions);
- composer.append(form,status,el('p','guide','按语义检索原文 · Codex 优先，失败转交 Devin · 草稿不会自动保存。历史最多12轮／32000字符，超过部分会截断。'));main.append(transcript,composer);layout.append(side,main);root.append(layout);
- kind.onchange=()=>{question.hidden=kind.value!=='ask';question.required=kind.value==='ask';dates.hidden=notes.hidden=kind.value==='ask';};
- function busy(v){submit.disabled=v;stop.hidden=!v;}
- function stateText(v){return {queued:'等待处理',running:'正在生成',done:'完成',failed:'失败',cancelled:'已停止'}[v]||v;}
- async function refreshList(){const data=await api('ai/conversations');if(!alive)return;list.replaceChildren();data.conversations.forEach(c=>{const b=button(c.title,()=>openConversation(c.id),'file-item');if(c.id===conversation)b.classList.add('active-conversation');b.append(el('small','muted',timeText(c.updated)));list.append(b);});}
- function displayError(v){try{const e=JSON.parse(v);return (e.code||'错误')+'：'+e.message+'\n追踪编号：'+(e.job_id||'')+'\n'+(e.attempts||[]).map(a=>a.provider+' / '+a.stage+' / 第'+a.attempt+'次：'+(a.message||a.status)).join('\n');}catch{return v;}}
+ disposeAI();
+ const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor;
+ let alive=true,stream=null,conversation='',activeJob=null,pending=null,revision=0,following=true,submitting=false;
+ let conversations=[],kind='ask';const dialogs=new Set();
+ const valid=()=>alive&&session?.user?.username===actor&&currentView==='ai';
+ disposeAI=()=>{alive=false;stream?.close();dialogs.forEach(d=>d.remove());};
+
+ const announce=el('span','sr-only');announce.setAttribute('role','status');announce.setAttribute('aria-live','polite');root.append(announce);
+ const layout=el('div','chat-layout'),side=el('aside','conversation-panel');side.setAttribute('aria-label','会话列表');
+ const sideHead=el('div','conversation-panel-head'),newChat=button('新会话',()=>openConversation(''),'primary new-conversation');newChat.prepend(icon('plus',16));
+ const searchWrap=el('div','conversation-search'),search=el('input');search.type='search';search.placeholder='搜索会话';search.setAttribute('aria-label','搜索会话');searchWrap.append(icon('search'),search);
+ sideHead.append(el('h2','','我的会话'),newChat,searchWrap);
+ const list=el('div','conversation-list');list.setAttribute('role','list');list.setAttribute('aria-label','按日期分组的会话');
+ const sideFooter=el('div','conversation-panel-footer');sideFooter.append(icon('shield'),el('span','','仅本人可见，保留30天'));side.append(sideHead,list,sideFooter);
+
+ const workspace=el('section','chat-workspace'),toolbar=el('header','chat-toolbar');
+ const toggle=iconButton('menu','展开或收起会话列表',()=>{const open=layout.classList.toggle('sessions-open');toggle.setAttribute('aria-expanded',String(open));});toggle.classList.add('conversation-toggle');toggle.setAttribute('aria-expanded','false');
+ const heading=el('div','chat-heading'),title=el('h2','','新会话'),subtitle=el('p','','从知识库中寻找依据');title.tabIndex=-1;heading.append(title,subtitle);
+ const toolbarActions=el('div','chat-toolbar-actions'),service=el('span','chat-service');service.append(el('span','dot'),el('span','','正在连接'));
+ toolbarActions.append(service,iconButton('plus','开始新会话',()=>openConversation('')));
+ if(isAdmin){const settingsButton=iconButton('settings','AI 引擎设置',()=>openSettings(settingsButton));toolbarActions.append(settingsButton);}toolbar.append(toggle,heading,toolbarActions);
+ const scrollWrap=el('div','chat-scroll-wrap'),transcript=el('div','chat-transcript');transcript.tabIndex=0;transcript.setAttribute('aria-label','对话消息');
+ const latest=button('回到最新',()=>scrollBottom(true),'chat-scroll-latest');latest.prepend(icon('down',14));latest.hidden=true;scrollWrap.append(transcript,latest);
+
+ const composer=el('section','chat-composer'),form=el('form'),error=el('p','error');error.setAttribute('role','alert');
+ const composerBox=el('div','composer-box'),composerTop=el('div','composer-top'),tabs=el('div','composer-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','任务类型');
+ const tabButtons={};for(const [value,label] of [['ask','问答'],['daily','日报'],['weekly','周报']]){const b=button(label,()=>setKind(value));b.setAttribute('aria-pressed',String(value==='ask'));if(value==='ask')b.classList.add('active');tabs.append(b);tabButtons[value]=b;}
+ composerTop.append(tabs,el('span','composer-label','从原文出发，保留每一处依据'));
+ const question=el('textarea');question.maxLength=2000;question.rows=2;question.placeholder='向知识库提问，或继续上一轮思考…';question.required=true;question.setAttribute('aria-label','问题');
+ const dates=el('div','form-grid'),start=el('input'),end=el('input');start.type=end.type='date';start.required=end.required=false;
+ const today=dayKey(Date.now()/1000);start.value=end.value=today;
+ const startLabel=el('label','','开始日期'),endLabel=el('label','','结束日期');startLabel.append(start);endLabel.append(end);dates.append(startLabel,endLabel);dates.hidden=true;
+ const notes=el('textarea');notes.rows=2;notes.maxLength=12000;notes.placeholder='记录本期真实完成的事项、结果与待办…';notes.setAttribute('aria-label','本期实际工作记录');notes.hidden=true;
+ const bottom=el('div','composer-bottom'),sendHint=el('span','composer-hint','Enter 发送，Shift+Enter 换行'),buttons=el('div','composer-buttons');
+ const submit=el('button','primary send-button','发送');submit.type='submit';submit.append(icon('send'));
+ const stop=button('停止',async()=>{const ident=activeJob;if(ident)await api('ai/cancel',{id:ident});},'stop-button');stop.prepend(icon('stop'));stop.hidden=true;
+ buttons.append(stop,submit);bottom.append(sendHint,buttons);composerBox.append(composerTop,dates,question,notes,bottom);form.append(error,composerBox);
+ composer.append(form,el('p','composer-footnote','回答请核对来源。保存至共享知识库前，始终需要你的确认。'));
+ workspace.append(toolbar,scrollWrap,composer);layout.append(side,workspace);root.append(layout);
+
+ function dayKey(stamp){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp*1000));}
+ function displayTitle(value){const clean=String(value||'').replace(/^\s*#{1,6}\s*/, '').replace(/\s+/g,' ').trim();return clean||'未命名会话';}
+ function shortTime(stamp){return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(stamp*1000));}
+ function setBusy(){submit.disabled=!!activeJob||submitting;stop.hidden=!activeJob;}
+ function atBottom(){return transcript.scrollHeight-transcript.clientHeight-transcript.scrollTop<90;}
+ function scrollBottom(force=false){if(!force&&!following)return;requestAnimationFrame(()=>{if(!valid())return;transcript.scrollTop=transcript.scrollHeight;following=true;latest.hidden=true;});}
+ transcript.addEventListener('scroll',()=>{following=atBottom();latest.hidden=following;},{passive:true});
+ function grow(field){const keep=following;field.style.height='auto';field.style.height=Math.min(144,Math.max(51,field.scrollHeight))+'px';if(keep)scrollBottom();}
+ for(const field of [question,notes]){
+  field.addEventListener('input',()=>grow(field));
+  field.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!submit.disabled)form.requestSubmit();}});
+ }
+ function setKind(value){
+  kind=value;Object.entries(tabButtons).forEach(([name,b])=>{b.classList.toggle('active',name===value);b.setAttribute('aria-pressed',String(name===value));});
+  const report=value!=='ask';question.hidden=report;question.required=!report;dates.hidden=notes.hidden=!report;start.required=end.required=report;
+  if(value==='daily')start.value=end.value=today;
+  if(value==='weekly'){const monday=new Date(today+'T00:00:00Z');monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7));start.value=monday.toISOString().slice(0,10);end.value=today;}
+  submit.firstChild.textContent=report?'生成草稿':'发送';(report?notes:question).focus();scrollBottom();
+ }
+ function showWelcome(){
+  const welcome=el('div','chat-welcome');welcome.append(el('div','welcome-sign','文'),el('h2','','从积累中，找到下一步。'),el('p','','查阅排障经验，梳理工作的来龙去脉，或把零散记录整理成一份报告。回答会尽可能给出原文依据。'));
+  const prompts=el('div','welcome-prompts');
+  for(const [symbol,label,description,value] of [
+   ['tools','遇到异常，从哪里开始？','参考已有的接口与数据排障经验','知识库中有哪些接口或数据异常的排查方法？请给出原文依据。'],
+   ['book','把一套方法读明白','理解业务背景，接着问题继续追问','请从知识库中找到对账相关的操作方法，并说明注意事项。'],
+   ['file','整理这一周的工作','从真实记录生成待审核的周报草稿','report']
+  ]){const b=button('',()=>{if(value==='report'){setKind('weekly');notes.focus();}else{setKind('ask');question.value=value;grow(question);question.focus();}},'welcome-prompt');const copy=el('span');copy.append(el('strong','',label),el('small','',description));b.append(icon(symbol),copy);prompts.append(b);}
+  welcome.append(prompts);transcript.append(welcome);
+ }
+ function renderList(){
+  list.replaceChildren();const term=search.value.trim().toLocaleLowerCase();const filtered=conversations.filter(c=>displayTitle(c.title).toLocaleLowerCase().includes(term));let previous='';
+  for(const c of filtered){
+   const days=Math.round((Date.parse(today)-Date.parse(dayKey(c.updated)))/86400000),group=days<=0?'今天':days===1?'昨天':days<7?'最近七天':'更早';
+   if(group!==previous){list.append(el('div','conversation-group',group));previous=group;}
+   const row=el('div','conversation-row'+(c.id===conversation?' selected':''));row.setAttribute('role','listitem');row.dataset.conversation=c.id;
+   const select=button('',()=>openConversation(c.id),'conversation-select');select.title=displayTitle(c.title);select.setAttribute('aria-label',displayTitle(c.title));if(c.id===conversation)select.setAttribute('aria-current','true');
+   select.append(el('span','conversation-title',displayTitle(c.title)),el('span','conversation-meta',shortTime(c.updated)));
+   const rename=iconButton('edit','重命名会话：'+displayTitle(c.title),()=>renameConversation(c,rename));row.append(select,rename);list.append(row);
+  }
+  if(!filtered.length)list.append(el('p','empty',term?'没有找到匹配的会话。':'还没有会话，开始一次提问。'));
+ }
+ async function refreshList(){const data=await api('ai/conversations');if(!valid())return;conversations=data.conversations;renderList();const selected=conversations.find(c=>c.id===conversation);if(selected)title.textContent=displayTitle(selected.title);}
+ search.addEventListener('input',renderList);
+
+ function dialog(titleText,returnFocus){
+  const d=el('dialog','chat-settings-dialog'),head=el('div','dialog-title');head.append(el('h2','',titleText),iconButton('close','关闭',()=>d.close()));d.append(head);dialogs.add(d);document.body.append(d);d.addEventListener('close',()=>{dialogs.delete(d);d.remove();if(valid()&&returnFocus?.isConnected)returnFocus.focus();},{once:true});return d;
+ }
+ function renameConversation(c,trigger){
+  const d=dialog('会话名称',trigger),f=el('form'),label=el('label','','名称'),input=el('input'),message=el('p','error'),save=el('button','primary','保存名称');save.type='submit';input.value=c.title||'';input.maxLength=60;input.required=true;label.append(input);f.append(label,message,save);d.append(f);
+  f.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('ai/conversations/title',{id:c.id,title:input.value});if(!valid())return;d.close();await refreshList();if(!valid())return;const row=Array.from(list.children).find(r=>r.dataset.conversation===c.id);(row?.querySelector('.icon-button')||search).focus();toast('会话名称已更新');}catch(e){message.textContent=e.message;}finally{save.disabled=false;}};d.showModal();input.focus();input.select();
+ }
+ async function openSettings(trigger){
+  const config=await api('ai/settings');if(!valid())return;const d=dialog('AI 引擎设置',trigger),f=el('form');
+  f.append(el('p','guide','选择主引擎与备用引擎。修改仅对新任务生效。'));
+  for(const [name,label] of [['codex_model','Codex 模型'],['devin_model','Devin 备用模型'],['retries','临时故障重试次数（0–2）']]){const l=el('label','',label),input=el('input');input.name=name;input.value=config[name];input.required=true;if(name==='retries'){input.type='number';input.min=0;input.max=2;}l.append(input);f.append(l);}
+  const message=el('p','error'),save=el('button','primary','保存设置');save.type='submit';f.append(message,save);d.append(f);f.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('ai/settings',{codex_model:f.codex_model.value,devin_model:f.devin_model.value,retries:Number(f.retries.value)});d.close();toast('设置已保存，新任务将使用新配置');}catch(e){message.textContent=e.message;}finally{save.disabled=false;}};d.showModal();
+ }
+ function statusText(value){return {queued:'排队中',running:'正在整理回答',done:'已完成',failed:'未完成',cancelled:'已停止'}[value]||value;}
+ function friendlyError(value){try{const x=JSON.parse(value);return (x.code||'错误')+'：'+x.message+'\n追踪编号：'+(x.job_id||'')+'\n'+(x.attempts||[]).map(a=>a.provider+' / '+a.stage+' / 第'+a.attempt+'次：'+(a.message||a.status)).join('\n');}catch{return value;}}
+ function answerLabel(box,text='文序'){const label=el('div','answer-label');label.append(el('span','answer-mark','文'),el('span','',text));box.append(label);}
  function renderAnswer(box,job){
-  box.replaceChildren(el('h3','',job.kind==='ask'?'知识库回答':(job.kind==='daily'?'日报草稿':'周报草稿')));
-  if(job.status!=='done'){box.append(el('pre',job.status==='failed'?'error note':'note',job.status==='failed'?displayError(job.error||'任务失败'):stateText(job.status)));if(job.status==='failed')box.append(button('重新执行本轮',()=>send({kind:job.kind,question:job.question,start_date:job.start_date,end_date:job.end_date,work_notes:job.work_notes},true),'secondary'));return;}
-  const a=job.result;box.append(el('p','muted',(a.provider||'codex')+' · '+a.model+' · '+(a.generated_at||timeText(job.finished))),el('pre','note',a.markdown));
-  if(a.confidence){const c=el('div','evidence-card');c.append(el('strong','','证据置信度：'+a.confidence.label),el('p','muted',a.confidence.meaning));a.confidence.reasons.forEach(r=>c.append(el('p','',r)));box.append(c);}
-  if(a.missing_information?.length){box.append(el('h4','','待补充信息'));const ul=el('ul');a.missing_information.forEach(r=>ul.append(el('li','',r)));box.append(ul);}
-  box.append(el('h4','','回答来源'));if(!a.citations?.length)box.append(el('p','muted','没有有效原文引用。用户提供的工作记录未经独立核实。'));
-  (a.citations||[]).forEach(c=>{const d=el('details','source-detail');d.append(el('summary','',c.path+' · 第'+c.start_line+'–'+c.end_line+'行'),el('pre','note',c.excerpt||'旧记录未保存摘录'),el('small','muted','版本 SHA256：'+c.sha256));d.append(button('核对当前原文',async()=>{try{const r=await callTool('kb_read',{path:c.path,start_line:c.start_line,line_count:Math.min(200,c.end_line-c.start_line+1)});d.append(el('pre','note',(r.sha256===c.sha256?'版本一致':'文档已更新，请重新核实')+'\n'+r.content));}catch(e){toast(e.message);}},'text-button'));box.append(d);});
-  if(a.attempts?.length){const d=el('details');d.append(el('summary','','查看执行与切换记录'),el('pre','note',a.attempts.map(x=>x.provider+' / '+x.model+' / '+x.stage+' / 第'+x.attempt+'次：'+(x.message||x.status)).join('\n')));box.append(d);}
-  const buttons=el('div','actions');buttons.append(button('复制回答',async()=>{await navigator.clipboard.writeText(a.markdown);toast('已复制');}));if(session.user.role==='admin')buttons.append(button('预览保存到知识库',()=>saveAnswer(job,box),'secondary'));box.append(buttons,el('p','guide',a.notice));
+  box.replaceChildren();answerLabel(box,job.kind==='ask'?'文序':job.kind==='daily'?'日报草稿':'周报草稿');
+  if(job.status!=='done'){
+   box.append(el('pre',job.status==='failed'?'error note':'note',job.status==='failed'?friendlyError(job.error||'任务失败，请重试'):statusText(job.status)));
+   if(job.status==='failed')box.append(button('重新执行本轮',()=>send({kind:job.kind,question:job.question,start_date:job.start_date,end_date:job.end_date,work_notes:job.work_notes},true),'text-button'));return;
+  }
+  const a=job.result;box.append(markdown(a.markdown));
+  const meta=el('div','answer-meta');meta.append(el('span','',(a.provider||'codex')+' / '+a.model));
+  if(a.confidence){const chip=button('证据：'+a.confidence.label,()=>evidence.open=!evidence.open,'evidence-chip'+(a.confidence.level==='low'?' low':''));chip.prepend(icon('shield',12));meta.append(chip);}
+  box.append(meta);
+  const evidence=el('details','answer-details');const evidenceSummary=el('summary','',a.citations?.length?'参考资料 '+a.citations.length+' 处':'证据与待补充信息');evidence.append(evidenceSummary);
+  if(a.confidence){const details=el('div','evidence-card');details.append(el('p','muted',a.confidence.meaning));for(const reason of a.confidence.reasons)details.append(el('p','',reason));evidence.append(details);}
+  if(a.missing_information?.length){const missing=el('ul');a.missing_information.forEach(text=>missing.append(el('li','',text)));evidence.append(el('h4','section-gap','待补充信息'),missing);}
+  if(!a.citations?.length)evidence.append(el('p','muted','没有有效原文引用。用户提供的工作记录未经独立核实。'));
+  for(const c of a.citations||[]){
+   const item=el('details','source-detail');item.append(el('summary','',c.path+'，第'+c.start_line+'–'+c.end_line+'行'),el('pre','note',c.excerpt||'旧记录未保存摘录'),el('small','muted','版本 SHA256：'+c.sha256));
+   item.append(button('核对当前原文',async()=>{const r=await callTool('kb_read',{path:c.path,start_line:c.start_line,line_count:Math.min(200,c.end_line-c.start_line+1)});if(!valid())return;$('.current-source',item)?.remove();item.append(el('pre','note current-source',(r.sha256===c.sha256?'版本一致':'原文已更新，请复核')+'\n'+r.content));},'text-button'));evidence.append(item);
+  }box.append(evidence);
+  if(a.attempts?.length){const attempts=el('details','answer-details');attempts.append(el('summary','','执行记录'),el('pre','note',a.attempts.map(x=>x.provider+' / '+x.model+' / '+x.stage+' / 第'+x.attempt+'次：'+(x.message||x.status)).join('\n')));box.append(attempts);}
+  const actions=el('div','answer-actions');actions.append(iconButton('copy','复制回答',async()=>{await navigator.clipboard.writeText(a.markdown);toast('回答已复制');}));if(isAdmin)actions.append(button('预览保存',()=>saveAnswer(job,box),'text-button'));box.append(actions);
  }
  async function saveAnswer(job,box){
-  const a=job.result,path='MCP收件箱/AI草稿/'+job.job_id+'.md';const content=a.markdown+'\n\n## 生成与证据\n引擎：'+(a.provider||'codex')+' / '+a.model+'\n生成时间：'+a.generated_at+'\n证据等级：'+(a.confidence?.label||'旧记录未评级')+'\n\n'+(a.citations||[]).map(c=>c.path+'：'+c.start_line+'-'+c.end_line+'；SHA256 '+c.sha256).join('\n')+'\n\n## 用户提供的记录（未经独立核实）\n'+(job.work_notes||'无')+'\n\n> AI草稿，请人工复核。\n';
-  try{const preview=await callTool('kb_preview_save',{path,content});const section=el('div');section.append(el('h4','','保存预览'),el('pre','note',preview.diff||JSON.stringify(preview,null,2)),button('确认保存新文档',async()=>{if(!confirm('确认将本次回答作为新文档保存到共享知识库？'))return;await api('tool',{name:'kb_save',arguments:{path,content},confirmed:true});section.remove();toast('已提交知识库收件箱');},'primary'));box.append(section);}catch(e){toast(e.message);}
+  const a=job.result,path='MCP收件箱/AI草稿/'+job.job_id+'.md',content=a.markdown+'\n\n## 生成与证据\n引擎：'+(a.provider||'codex')+' / '+a.model+'\n生成时间：'+a.generated_at+'\n证据等级：'+(a.confidence?.label||'旧记录未评级')+'\n\n'+(a.citations||[]).map(c=>c.path+'：'+c.start_line+'-'+c.end_line+'；SHA256 '+c.sha256).join('\n')+'\n\n## 用户提供的记录（未经独立核实）\n'+(job.work_notes||'无')+'\n\n> AI草稿，请人工复核。\n';
+  const preview=await callTool('kb_preview_save',{path,content});if(!valid())return;const section=el('div','save-preview');section.append(el('h4','','保存预览'),el('pre','note',preview.diff||JSON.stringify(preview,null,2)),button('确认保存新文档',async()=>{if(!confirm('确认将本次回答作为新文档保存到共享知识库？'))return;await api('tool',{name:'kb_save',arguments:{path,content},confirmed:true});section.remove();toast('已提交知识库收件箱');},'primary'));box.append(section);scrollBottom(true);
  }
+ function appendQuestion(job){const row=el('div','chat-question'),bubble=el('div','question-bubble');if(job.kind!=='ask')bubble.append(el('span','question-caption',(job.kind==='daily'?'日报':'周报')+' / '+job.start_date+' 至 '+job.end_date));bubble.append(document.createTextNode(job.question||job.work_notes||'整理本期工作记录'));row.append(bubble);transcript.append(row);}
  function watch(job,box){
-  if(!alive)return;stream?.close();activeJob=job.job_id;busy(true);let text='';const progress=el('p','guide','正在连接…'),draft=el('pre','note','');box.replaceChildren(progress,el('p','muted','生成中的草稿，引用待校验。'),draft);
-  const source=new EventSource('/api/admin/ai/events?id='+encodeURIComponent(job.job_id));stream=source;const on=(name,fn)=>source.addEventListener(name,e=>{if(alive&&stream===source)fn(e);});
-  on('snapshot',e=>{const x=JSON.parse(e.data);text=x.text||'';draft.textContent=text;progress.textContent=stateText(x.status);});
-  on('delta',e=>{text+=JSON.parse(e.data).text;draft.textContent=text;});on('reset',()=>{text='';draft.textContent='';});
-  on('stage',e=>{const x=JSON.parse(e.data);progress.textContent=x.provider+' · '+x.model+' · '+(x.stage==='select'?'选择资料':'整理回答')+' · 第'+x.attempt+'次';});
-  on('attempt',e=>{const x=JSON.parse(e.data);if(x.status==='failed')progress.textContent=x.provider+'：'+x.message;});on('retry',e=>{const x=JSON.parse(e.data);progress.textContent=x.provider+' 将于'+x.wait_seconds+'秒后重试';});
-  on('fallback',e=>{const x=JSON.parse(e.data);progress.textContent='Codex 失败，Devin '+x.model+' 正在分析并接管：'+(x.error?.message||'');});
-  on('expired',()=>{stream.close();busy(false);progress.textContent='登录已失效，请刷新后重新登录';});
-  on('complete',async()=>{stream.close();try{const result=await api('ai/result?id='+job.job_id);if(!alive||stream!==source)return;renderAnswer(box,result);await refreshList();}catch(e){error.textContent=e.message;}finally{if(alive&&stream===source){activeJob=null;busy(false);}}});source.onerror=()=>{if(!alive||stream!==source)return;progress.textContent='连接暂时中断，正在恢复；任务不会重复提交。';};
+  if(!valid())return;stream?.close();let reconnectFailures=0,probing=false;activeJob=job.job_id;setBusy();let text='';box.replaceChildren();answerLabel(box);const progress=el('div','stream-progress'),label=el('span','','正在连接');label.setAttribute('role','status');progress.append(el('span','dot'),label);const draft=el('pre','draft-text');box.append(progress,draft,el('p','stream-caption','生成中的草稿，引用待校验。'));
+  const source=new EventSource('/api/admin/ai/events?id='+encodeURIComponent(job.job_id));stream=source;
+  source.onopen=()=>{reconnectFailures=0;};
+  const on=(name,fn)=>source.addEventListener(name,event=>{if(valid()&&stream===source)fn(event);});
+  on('snapshot',event=>{const x=JSON.parse(event.data);reconnectFailures=0;text=x.text||'';draft.textContent=text;label.textContent=statusText(x.status);scrollBottom();});
+  on('delta',event=>{text+=JSON.parse(event.data).text;draft.textContent=text;scrollBottom();});
+  on('reset',()=>{text='';draft.textContent='';});
+  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=(x.provider==='codex'?'Codex':'Devin')+' 正在'+(x.stage==='select'?'查阅资料':'整理回答');});
+  on('attempt',event=>{const x=JSON.parse(event.data);if(x.status==='failed')label.textContent=x.provider+' 未完成本次调用，正在处理';});
+  on('retry',event=>{const x=JSON.parse(event.data);label.textContent=x.wait_seconds+'秒后重试';});
+  on('fallback',event=>{const x=JSON.parse(event.data);label.textContent='Devin 正在接管任务';});
+  on('expired',()=>{source.close();activeJob=null;setBusy();label.textContent='登录已失效，请刷新并重新登录';});
+  on('complete',async()=>{
+   source.close();try{const result=await api('ai/result?id='+job.job_id);if(!valid()||stream!==source)return;renderAnswer(box,result);announce.textContent='本轮回答已更新，可查阅正文与参考资料';scrollBottom();await refreshList();}catch(e){if(valid())error.textContent=e.message;}finally{if(valid()&&stream===source){activeJob=null;setBusy();}}
+  });source.onerror=async()=>{
+   if(!valid()||stream!==source||probing)return;probing=true;reconnectFailures++;
+   label.textContent='连接暂时中断，正在恢复，任务不会重复提交。';
+   try{const identity=await api('session');if(valid()&&stream===source&&!identity.user){source.close();session=null;showLogin();return;}}catch{}finally{probing=false;}
+   if(valid()&&stream===source&&reconnectFailures>=3){source.close();label.textContent='暂时无法恢复连接，任务仍保留在服务器。';box.append(button('重新连接回答',()=>watch(job,box),'text-button'));}
+  };
  }
  async function openConversation(id){
-  stream?.close();stream=null;if(id!==conversation)pending=null;conversation=id;sessionStorage.setItem(storageKey,id);activeJob=null;busy(false);transcript.replaceChildren(el('h2','','持续问答'));
-  if(id){try{const data=await api('ai/history?id='+encodeURIComponent(id));if(!alive||conversation!==id)return;data.messages.forEach(job=>{transcript.append(el('div','chat-question',job.question||job.work_notes||job.kind));const box=el('section','chat-answer');transcript.append(box);if(['running','queued'].includes(job.status))watch(job,box);else renderAnswer(box,job);});}catch(e){error.textContent=e.message;conversation='';sessionStorage.removeItem(storageKey);}}else transcript.append(el('p','empty','开始新会话。对话仅本人可见。'));await refreshList();
+  const focusChat=layout.classList.contains('sessions-open'),current=++revision;stream?.close();stream=null;if(id!==conversation)pending=null;conversation=id;sessionStorage.setItem(storageKey,id);activeJob=null;setBusy();following=true;latest.hidden=true;error.textContent='';transcript.replaceChildren();layout.classList.remove('sessions-open');toggle.setAttribute('aria-expanded','false');
+  title.textContent=displayTitle(conversations.find(c=>c.id===id)?.title||'新会话');subtitle.textContent=id?'正在加载历史记录':'从知识库中寻找依据';renderList();announce.textContent=id?'已切换会话':'已开始新会话';if(focusChat)title.focus();
+  if(id){
+   try{const data=await api('ai/history?id='+encodeURIComponent(id));if(!valid()||current!==revision)return;title.textContent=displayTitle(data.title);subtitle.textContent=data.messages.length+'轮记录，继续追问即可';
+    for(const job of data.messages){appendQuestion(job);const box=el('section','chat-answer');transcript.append(box);if(['running','queued'].includes(job.status))watch(job,box);else renderAnswer(box,job);}scrollBottom(true);
+   }catch(e){if(!valid()||current!==revision)return;error.textContent=e.message;conversation='';sessionStorage.removeItem(storageKey);title.textContent='新会话';showWelcome();}
+  }else{showWelcome();transcript.scrollTop=0;}
  }
  async function send(payload,retry=false){
-  if(activeJob)return;submit.disabled=true;error.textContent='';if(!pending||retry)pending={id:crypto.randomUUID(),payload};
-  try{const job=await api('ai/jobs',{...pending.payload,conversation_id:conversation,request_id:pending.id});if(!alive)return;pending=null;conversation=job.conversation_id;sessionStorage.setItem(storageKey,conversation);question.value='';notes.value='';await openConversation(conversation);}catch(e){error.textContent=e.message+'；再次发送会复用请求编号，避免重复任务。';}finally{submit.disabled=!!activeJob;}
+  if(activeJob||submitting)return;submitting=true;setBusy();error.textContent='';const requestConversation=conversation,requestRevision=revision;
+  const identity=JSON.stringify([requestConversation,payload]);if(!pending||retry||pending.identity!==identity)pending={id:crypto.randomUUID(),identity,payload};
+  try{
+   const job=await api('ai/jobs',{...pending.payload,conversation_id:requestConversation,request_id:pending.id});if(!valid())return;pending=null;
+   if(requestRevision!==revision){await refreshList();return;}
+   if(question.value===payload.question)question.value='';if(notes.value===payload.work_notes)notes.value='';question.style.height='';notes.style.height='';
+   await refreshList();if(!valid()||requestRevision!==revision)return;
+   conversation=job.conversation_id;sessionStorage.setItem(storageKey,conversation);await openConversation(conversation);
+  }catch(e){if(valid())error.textContent=e.message+'。如因网络中断，再次发送同样内容会复用请求编号。';}
+  finally{submitting=false;if(valid())setBusy();}
  }
- form.onsubmit=e=>{e.preventDefault();send({kind:kind.value,question:kind.value==='ask'?question.value:'',start_date:kind.value==='ask'?'':start.value,end_date:kind.value==='ask'?'':end.value,work_notes:kind.value==='ask'?'':notes.value});};
- if(session.user.role==='admin'){
-  const config=card('AI 引擎设置'),f=el('form'),current=await api('ai/settings');if(!alive)return;[['codex_model','Codex 模型'],['devin_model','Devin 备用模型'],['retries','Codex 临时故障重试次数（0–2）']].forEach(([name,label])=>{const l=el('label','',label),i=el('input');i.name=name;i.value=current[name];i.required=true;if(name==='retries'){i.type='number';i.min=0;i.max=2;}l.append(i);f.append(l);});const b=el('button','secondary','保存引擎设置');b.type='submit';f.append(b);f.onsubmit=async e=>{e.preventDefault();try{await api('ai/settings',{codex_model:f.codex_model.value,devin_model:f.devin_model.value,retries:Number(f.retries.value)});toast('已保存，仅影响新任务');}catch(e){toast(e.message);}};config.append(f);side.append(config);
- }
- const info=await api('ai/jobs');if(!alive)return;status.textContent=(info.worker.online?'服务在线':'服务未就绪')+' · 按需代理';await openConversation(sessionStorage.getItem(storageKey)||'');
+ form.onsubmit=event=>{event.preventDefault();send({kind,question:kind==='ask'?question.value:'',start_date:kind==='ask'?'':start.value,end_date:kind==='ask'?'':end.value,work_notes:kind==='ask'?'':notes.value});};
+ try{await refreshList();if(!valid())return;const status=await api('ai/jobs');if(!valid())return;service.lastChild.textContent=status.worker.online?'服务在线':'服务未就绪';service.title=status.worker.online?'AI 任务服务运行正常':'请稍后重试或联系管理员';await openConversation(sessionStorage.getItem(storageKey)||'');}catch(e){if(valid())error.textContent=e.message;}
 }
