@@ -157,28 +157,9 @@ class Knowledge:
             offset = page['next_offset']
         scan_state['incomplete'] = True
 
-    def search(self, query, limit=10):
-        if not query.strip() or len(query) > 120 or not 1 <= limit <= 30:
-            raise ValueError('Use a nonempty query up to 120 characters; limit 1..30')
-        terms = query.casefold().split()
-        matches, scanned, byte_count = [], 0, 0
-        for path in self._notes():
-            try:
-                raw = self.raw(path)
-            except (ValueError, OSError, UnicodeError):
-                continue
-            scanned += 1
-            byte_count += len(raw)
-            if byte_count > 20 * 1024 * 1024:
-                break
-            path_hit = all(term in path.casefold() for term in terms)
-            for line_no, line in enumerate(raw.decode('utf-8-sig').splitlines(), 1):
-                if all(term in line.casefold() for term in terms) or path_hit:
-                    matches.append({'path': path, 'line': line_no, 'excerpt': line[:350]})
-                    break
-            if len(matches) >= limit:
-                break
-        return {'matches': matches, 'scanned_notes': scanned, 'bounded_search': True}
+    def search(self, query, limit=10, project='', doc_type=''):
+        from wen_ai_workspace.knowledge.search import search
+        return search(self,query,limit,project,doc_type)
 
     def save(self, path, content, expected_sha256=''):
         """Create only. Existing documents are NEVER replaced, even with a matching hash."""

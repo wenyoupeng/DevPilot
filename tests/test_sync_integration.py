@@ -71,6 +71,13 @@ class Integration(unittest.TestCase):
         command(peer, "commit", "-m", "peer change")
         command(peer, "push", "origin", "main")
 
+    def test_common_credentials_never_reach_remote(self):
+        for value in ['Authorization: Bearer abcdefghijklmnop', 'api_token: abcdefghijklmnop', 'ASIAABCDEFGHIJKLMNOP', 'AWS_SECRET_ACCESS_KEY=abcdefghijklmnopqrstuvwxyz1234567890']:
+            with self.subTest(kind=value.split(':')[0].split('=')[0]):
+                (self.repo/'note.txt').write_text(value,encoding='utf-8')
+                with self.assertRaises(sync.SyncError):self.run_sync()
+                self.assertNotEqual(subprocess.run(['git','-C',str(self.remote),'rev-parse','--verify','main'],capture_output=True).returncode,0)
+
     def test_empty_remote_bootstrap_and_unchanged_repeat(self):
         first = self.run_sync()
         second = self.run_sync()

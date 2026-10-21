@@ -218,7 +218,11 @@ def main():
                 router=None
                 from wen_ai_workspace.ai.providers import Router
                 router=Router(jobs,job,run_root,binary,POLICY)
-                result=process_job(job,knowledge,run_root,binary,infer=router)
+                company=job.get('company','中国旅游集团')
+                from wen_ai_workspace.knowledge.tenants import segment
+                segment(company)
+                scoped=knowledge if company=='中国旅游集团' else Knowledge(knowledge.root.parent/company,run_root,enforce_quota=False)
+                result=process_job(job,scoped,run_root,binary,infer=router)
                 result.update(provider=router.provider,model=router.config[router.provider+'_model'],attempts=router.attempts,
                               context_notice='最多保留最近12轮且不超过32000字符；历史回答需重新核实', conversation_id=job.get('conversation_id'))
                 jobs.finish(job['id'],result=result,claim_token=job['claim_token'])

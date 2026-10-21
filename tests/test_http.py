@@ -13,6 +13,7 @@ def service(tmp_path, monkeypatch):
     root.mkdir()
     inbox = tmp_path / 'inbox'
     inbox.mkdir()
+    (inbox/'中国旅游集团').mkdir()
     (root / 'test.md').write_text('knowledge example')
     auth = tmp_path / 'auth.json'
     auth.write_text(json.dumps({'credentials': [
@@ -54,23 +55,24 @@ async def test_auth_and_protocol(service):
                 'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
             assert listed.status_code == 200, listed.text
             names = {t['name'] for t in listed.json()['result']['tools']}
-            assert names == {'kb_list', 'kb_search', 'kb_read', 'kb_preview_save', 'kb_save', 'kb_sync_status', 'kb_propose_update',
-                             'kb_ai_ask', 'kb_ai_report', 'kb_ai_result'}
+            assert names == {'kb_list', 'kb_search', 'kb_read', 'kb_preview_save', 'kb_save', 'kb_sync_status', 'kb_propose_update'}
             data = await call(c, 'kb_read', {'path': 'test.md'})
             assert not data['result'].get('isError')
             denied = await call(c, 'kb_save', {'path': 'new.md', 'content': 'x'})
             assert denied['result']['isError']
-            saved = await call(c, 'kb_save', {'path': 'new.md', 'content': 'created'}, 'write-token')
+            from test_workflow import case
+            path='项目/finance/故障案例/BUG-test.md';content=case()
+            preview=await call(c,'kb_preview_save',{'path':path,'content':content},'write-token')
+            receipt=json.loads(preview['result']['content'][0]['text'])['preview_id']
+            saved=await call(c,'kb_save',{'path':path,'content':content,'preview_id':receipt},'write-token')
             assert not saved['result'].get('isError')
-            assert (service.inbox.root / 'new.md').read_text() == 'created'
-            assert not (service.kb.root / 'new.md').exists()
-            before = service.kb.raw('test.md')
-            denied_overwrite = await call(c, 'kb_save', {'path': 'test.md', 'content': 'no'}, 'write-token')
+            queued=list((service.inbox.root/'中国旅游集团'/'MCP收件箱'/'提交').glob('*.md'))
+            assert len(queued)==1 and queued[0].read_text().endswith(content)
+            assert not (service.kb.root/path).exists()
+            before=service.kb.raw('test.md')
+            denied_overwrite=await call(c,'kb_save',{'path':'test.md','content':'no','preview_id':receipt},'write-token')
             assert denied_overwrite['result']['isError']
-            proposal = await call(c, 'kb_propose_update', {'path': 'test.md', 'content': 'proposed',
-                                  'expected_sha256': hashlib.sha256(before).hexdigest()}, 'write-token')
-            assert not proposal['result'].get('isError')
-            assert service.kb.raw('test.md') == before
+            assert service.kb.raw('test.md')==before
             denied_path = await call(c, 'kb_read', {'path': '../outside.md'})
             assert denied_path['result']['isError']
             hostile = headers()
@@ -96,6 +98,8 @@ async def test_unauthenticated_traffic_does_not_exhaust_valid_quota(service):
 def test_bounded_and_validated_status(service, tmp_path, monkeypatch):
     path = tmp_path / 'sync.json'
     monkeypatch.setattr(service, 'STATUS', str(path))
+    service.principal.set('legacy_status')
+    service.legacy_principal.set(True)
     for text in ['null', '[]', '{"observed_at": "oops"}', '{"observed_at": null}', 'x' * 65537]:
         path.write_text(text)
         assert service.kb_sync_status()['snapshot_stale']

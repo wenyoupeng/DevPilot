@@ -7,6 +7,8 @@ import secrets
 import shutil
 import stat
 import time
+import hashlib
+import re
 
 from wen_ai_workspace.knowledge.core import Knowledge, parts
 
@@ -72,7 +74,7 @@ def queue_notes(store, destination, report, directory='', budget=None):
                     yield path
 
 
-def run(repo_root, library_root, inbox_root, state_root, status_file):
+def run(repo_root, library_root, inbox_root, state_root, status_file, company_info=None):
     state = Path(state_root)
     state.mkdir(parents=True, exist_ok=True)
     with (state / 'bridge.lock').open('a+b') as lock:
@@ -95,20 +97,44 @@ def run(repo_root, library_root, inbox_root, state_root, status_file):
                 queue_report['quarantined'] += 1
                 rejected += 1
                 continue
+            destination=path
+            receipt=''
+            if company_info is not None:
+                try:
+                    marker='<!-- WEN_KB_SUBMISSION '
+                    if not text.startswith(marker) or ' -->\n' not in text:raise ValueError('Missing submission envelope')
+                    header,text=text[len(marker):].split(' -->\n',1)
+                    meta=json.loads(header);receipt=meta['preview_id']
+                    if not isinstance(receipt,str) or not re.fullmatch('[a-f0-9]{48}',receipt) or path!='MCP收件箱/提交/'+receipt+'.md':raise ValueError('Invalid submission identity')
+                    if hashlib.sha256(text.encode()).hexdigest()!=meta['content_sha256']:raise ValueError('Submission content changed')
+                    from wen_ai_workspace.knowledge.tenants import Tenants
+                    Tenants.validate(company_info,meta['requested_path'],text)
+                    if meta['operation']=='create':destination=meta['requested_path']
+                    elif meta['operation']=='proposal':
+                        if not re.fullmatch('[a-f0-9]{64}',meta['original_sha256']):raise ValueError('Missing proposal version')
+                        destination='MCP收件箱/待审稿/'+receipt+'.md'
+                        text='---\noriginal_path: '+json.dumps(meta['requested_path'],ensure_ascii=False)+'\noriginal_sha256: '+meta['original_sha256']+'\nstatus: pending_review\n---\n\n'+text
+                    else:raise ValueError('Unknown submission operation')
+                except (ValueError,KeyError,TypeError,AttributeError):
+                    quarantine(incoming,path,state/'quarantine');queue_report['quarantined']+=1;rejected+=1;continue
             try:
-                saved = source.save(path, text)
+                try:existing=source.raw(destination)
+                except FileNotFoundError:existing=None
+                saved={'case_conflict':False} if existing==text.encode() else source.save(destination, text)
                 case_conflicts += int(saved.get('case_conflict', False))
             except (ValueError, FileExistsError, IsADirectoryError, NotADirectoryError):
                 # Never replace the existing source. Preserve a conflicting submission as a draft.
-                draft = 'MCP收件箱/冲突稿/' + str(time.time_ns()) + '-' + secrets.token_hex(6) + '.md'
-                body = ('---\nrequested_path: ' + json.dumps(path, ensure_ascii=False) +
+                draft = 'MCP收件箱/冲突稿/' + (receipt if receipt else str(time.time_ns()) + '-' + secrets.token_hex(6)) + '.md'
+                body = ('---\nrequested_path: ' + json.dumps(destination, ensure_ascii=False) +
                         '\nstatus: name_conflict_original_unchanged\n---\n\n' + text)
                 if len(body.encode()) > 512 * 1024:
                     quarantine(incoming, path, state / 'quarantine')
                     queue_report['quarantined'] += 1
                     rejected += 1
                     continue
-                source.save(draft, body)
+                try:prior=source.raw(draft)
+                except FileNotFoundError:prior=None
+                if prior!=body.encode():source.save(draft, body)
                 conflicts += 1
             # This is the private queue, not the real note. Remove only a successfully imported item.
             if incoming.raw(path) == raw:
@@ -151,11 +177,15 @@ def run(repo_root, library_root, inbox_root, state_root, status_file):
             copied += 1
         complete = not scan_state.get('incomplete', False) and read_errors == 0
         if complete:
-            for old in library._notes():
+            cleanup_scan={}
+            old_notes=list(library._notes(budget=[20000],scan_state=cleanup_scan))
+            if cleanup_scan.get('incomplete'):complete=False
+            for old in old_notes if complete else []:
                 if old not in seen:
                     p = parts(old)
                     with library.directory(p[:-1]) as fd:
                         os.unlink(p[-1], dir_fd=fd)
+            if complete:prune_empty(library)
         status = {'observed_at': time.time(), 'exported_notes': copied, 'imported_notes': imported,
                   'conflict_drafts': conflicts, 'rejected_queue_entries': rejected,
                   'windows_case_conflicts': case_conflicts,
@@ -172,7 +202,39 @@ def run(repo_root, library_root, inbox_root, state_root, status_file):
         return status
 
 
-if __name__ == '__main__':
-    run('/opt/agent-kb/wen-knowledge-base/中国旅游集团',
-        '/var/lib/kb-mcp-library/中国旅游集团', '/var/lib/kb-mcp-inbox',
-        '/var/lib/kb-mcp-export', '/var/lib/kb-mcp-status/library.json')
+def prune_empty(library, directory='', budget=None):
+    """Remove only empty mirror directories through no-follow FDs; never delete unknown files."""
+    budget=budget if budget is not None else [10000]
+    with library.directory(parts(directory,directory=True)) as fd:
+        names=os.listdir(fd)
+        for name in names:
+            budget[0]-=1
+            if budget[0]<0:return
+            try:
+                relative='/'.join(filter(None,[directory,name]));parts(relative,directory=True)
+                if not stat.S_ISDIR(os.stat(name,dir_fd=fd,follow_symlinks=False).st_mode):continue
+                prune_empty(library,relative,budget)
+                os.rmdir(name,dir_fd=fd)
+            except (OSError,ValueError):continue
+
+
+def main():
+    import hashlib
+    from wen_ai_workspace.knowledge.tenants import DEFAULT,segment
+    repo=Path('/opt/agent-kb/wen-knowledge-base');mirror=Path('/var/lib/kb-mcp-library');inbox=Path('/var/lib/kb-mcp-inbox')
+    roster_path=inbox/'.companies.json'
+    if roster_path.is_symlink() or roster_path.stat().st_size>65536:raise ValueError('Invalid company manifest')
+    roster=json.loads(roster_path.read_text())
+    if not isinstance(roster,list) or len(roster)>20:raise ValueError('Invalid company roster')
+    for row in roster:
+        name=segment(row['name'])
+        for parent in [repo,mirror,inbox]:
+            store=Knowledge(parent,'/var/lib/kb-mcp-export',enforce_quota=False)
+            with store.directory([name],create=True):pass
+        suffix='' if name==DEFAULT else '-'+hashlib.sha256(name.encode()).hexdigest()[:16]
+        if not isinstance(row.get('projects'),dict) or len(row['projects'])>100:raise ValueError('Invalid company project map')
+        for alias,project in row['projects'].items():segment(alias);segment(project)
+        run(repo/name,mirror/name,inbox/name,'/var/lib/kb-mcp-export'+suffix,'/var/lib/kb-mcp-status/library'+suffix+'.json',row)
+
+
+if __name__ == '__main__':main()

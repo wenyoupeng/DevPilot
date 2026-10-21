@@ -14,10 +14,10 @@ from starlette.concurrency import run_in_threadpool
 
 
 class AdminWeb:
-    def __init__(self, wrapped, store, tools, role, origin, status, jobs, principal):
+    def __init__(self, wrapped, store, tools, role, origin, status, jobs, principal, tenants=None):
         self.wrapped, self.store, self.tools, self.role = wrapped, store, tools, role
         self.origin, self.status = origin.rstrip('/'), status
-        self.jobs, self.principal = jobs, principal
+        self.jobs, self.principal, self.tenants = jobs, principal, tenants
         parsed = urlsplit(self.origin)
         self.secure = parsed.scheme == 'https'
         if not self.secure and parsed.hostname not in {'127.0.0.1', 'localhost'}:
@@ -72,7 +72,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'style.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'style.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -90,6 +90,7 @@ class AdminWeb:
 
     async def api(self, request: Request):
         action, post = request.path_params['action'], request.method == 'POST'
+        request_actor=request_role=None
         try:
             if post:
                 if request.headers.get('origin') != self.origin:
@@ -128,38 +129,59 @@ class AdminWeb:
                 return JSONResponse({'error': '请先登录'}, 401)
             if post and not __import__('hmac').compare_digest(request.headers.get('x-csrf-token', ''), session['csrf']):
                 return JSONResponse({'error': '会话验证失败，请刷新页面'}, 403)
-            user = {'id': session['user_id'], 'username': session['username'], 'role': session['role']}
-            admin = user['role'] == 'admin'
             if action == 'logout' and post:
                 self.store.logout(raw)
                 response = JSONResponse({'ok': True})
                 response.delete_cookie(self.cookie, path='/', secure=self.secure, httponly=True, samesite='strict')
                 return response
+            user = {'id': session['user_id'], 'username': session['username'], 'role': session['role']}
+            admin = user['role'] == 'admin'
+            request_actor=self.principal.set(user['username'])
+            request_role=self.role.set('write' if admin else 'read')
+            company=__import__('urllib.parse',fromlist=['unquote']).unquote(request.headers.get('x-knowledge-path','')) or body.get('knowledge_path') or request.query_params.get('knowledge_path','')
+            if action=='companies' and not post:
+                return JSONResponse({'companies':self.store.companies(user['username']), 'all_companies':self.store.companies() if admin else [], 'version':__import__('wen_ai_workspace.clients.catalog',fromlist=['VERSION']).VERSION})
+            if action=='companies' and post and admin:
+                self.store.configure_company(user['username'],body.get('name'),body.get('projects'))
+                self.tenants.publish();return JSONResponse({'ok':True,'status':'provisioning; refresh within 60 seconds'})
+            if action=='companies/membership' and post and admin:
+                self.store.company_membership(body.get('username'),body.get('company'),body.get('enabled'))
+                return JSONResponse({'ok':True})
+            if not company:
+                choices=self.store.companies(user['username'])
+                if len(choices)!=1:raise ValueError('请明确选择公司')
+                company=choices[0]['name']
+            self.store.company(user['username'],company)
+            if action=='connection' and not post:
+                from wen_ai_workspace.clients.catalog import catalog
+                return JSONResponse(catalog(self.origin,company,self.store.company(user['username'],company)['projects']))
+            if action=='connection/installer' and not post:
+                return FileResponse(Path(__file__).resolve().parents[1]/'clients'/'install.py',media_type='text/x-python',filename='wen-kb-client.py')
             if action == 'overview' and not post:
-                return JSONResponse({'endpoint': self.origin + '/mcp', 'status': self.status(),
+                return JSONResponse({'endpoint': self.origin + '/mcp', 'status': self.tools['kb_sync_status'](knowledge_path=company),
                     'tools': self.catalog(), 'events': self.store.events(username=None if admin else user['username']),
                     'statistics': self.store.statistics(None if admin else user['username'])})
             if action == 'ai/jobs' and not post:
                 jobs = self.jobs()
-                return JSONResponse({'jobs': jobs.listing(user['username'], admin), 'worker': jobs.worker_status()})
+                return JSONResponse({'jobs': jobs.listing(user['username'], admin, company), 'worker': jobs.worker_status()})
             if action == 'ai/jobs' and post:
                 result = self.jobs().submit(user['username'], body.get('kind'), body.get('question', ''),
                     body.get('start_date', ''), body.get('end_date', ''), body.get('work_notes', ''),
-                    body.get('conversation_id',''),body.get('request_id',''))
+                    body.get('conversation_id',''),body.get('request_id',''),company)
                 self.store.audit(user['username'], 'ai_submitted', True)
                 return JSONResponse(result)
             if action == 'ai/result' and not post:
-                return JSONResponse(self.jobs().result(user['username'], request.query_params.get('id'), admin))
+                return JSONResponse(self.jobs().result(user['username'], request.query_params.get('id'), admin, company))
             if action == 'ai/conversations' and not post:
-                return JSONResponse({'conversations':self.jobs().conversations(user['username'])})
+                return JSONResponse({'conversations':self.jobs().conversations(user['username'],company)})
             if action == 'ai/history' and not post:
-                return JSONResponse(self.jobs().history(user['username'],request.query_params.get('id','')))
+                return JSONResponse(self.jobs().history(user['username'],request.query_params.get('id',''),company))
             if action == 'ai/conversations/title' and post:
-                return JSONResponse(self.jobs().rename(user['username'],body.get('id',''),body.get('title')))
+                return JSONResponse(self.jobs().rename(user['username'],body.get('id',''),body.get('title'),company))
             if action == 'ai/conversations/delete' and post:
-                return JSONResponse(self.jobs().delete_conversation(user['username'],body.get('id','')))
+                return JSONResponse(self.jobs().delete_conversation(user['username'],body.get('id',''),company))
             if action == 'ai/cancel' and post:
-                return JSONResponse(self.jobs().cancel(user['username'],body.get('id')))
+                return JSONResponse(self.jobs().cancel(user['username'],body.get('id'),company))
             if action == 'ai/settings' and admin:
                 result=self.jobs().settings(body if post else None)
                 if post: self.store.audit(user['username'],'ai_settings_updated',True)
@@ -167,7 +189,7 @@ class AdminWeb:
             if action == 'ai/events' and not post:
                 from wen_ai_workspace.api.stream import response
                 owner=user['username']; ident=request.query_params.get('id','')
-                jobs=self.jobs(); jobs.result(owner,ident)
+                jobs=self.jobs(); jobs.result(owner,ident,company=company)
                 cursor=int(request.headers.get('last-event-id') or request.query_params.get('after','0'))
                 if not 0<=cursor<2**63: raise ValueError('无效事件编号')
                 if self.streams.get(owner,0)>=2 or sum(self.streams.values())>=16:
@@ -177,7 +199,7 @@ class AdminWeb:
                     remaining=self.streams.get(owner,1)-1
                     if remaining: self.streams[owner]=remaining
                     else: self.streams.pop(owner,None)
-                return response(jobs,owner,ident,cursor,lambda:self.store.session(raw),release)
+                return response(jobs,owner,ident,cursor,lambda:self.store.session(raw) and any(c['name']==company for c in self.store.companies(owner)),release)
             if action == 'password' and post:
                 if self.password_slots.locked():
                     return JSONResponse({'error': '请稍后再试'}, 429)
@@ -219,6 +241,7 @@ class AdminWeb:
                 write = name in {'kb_save', 'kb_propose_update'}
                 if write and (not admin or body.get('confirmed') is not True):
                     return JSONResponse({'error': '写入需要管理员权限和明确确认'}, 403)
+                args.setdefault('knowledge_path',company)
                 fn = self.tools[name]
                 inspect.signature(fn).bind(**args)
                 for key, value in args.items():
@@ -242,3 +265,7 @@ class AdminWeb:
             # Filesystem exceptions can contain internal paths; never return those.
             message = '文档不存在或无法访问' if isinstance(error, OSError) else str(error)[:200]
             return JSONResponse({'error': message or '请求无效'}, 400)
+
+        finally:
+            if request_actor is not None:self.principal.reset(request_actor)
+            if request_role is not None:self.role.reset(request_role)

@@ -141,5 +141,5 @@ async def test_mcp_ai_uses_authenticated_principal(accounts):
             h=headers();h['Authorization']=basic('qa_viewer')
             r=await c.post('/mcp',headers=h,json={'jsonrpc':'2.0','id':1,'method':'tools/call',
                 'params':{'name':'kb_ai_ask','arguments':{'question':'如何对账？'}}})
-            assert r.status_code==200 and not r.json()['result'].get('isError')
-            assert s.ai_jobs().listing('qa_viewer')[0]['owner']=='qa_viewer'
+            assert r.status_code==200 and r.json()['result'].get('isError')
+            assert not s.ai_jobs().listing('qa_viewer')

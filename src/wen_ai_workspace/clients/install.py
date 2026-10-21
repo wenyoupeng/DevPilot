@@ -1,0 +1,221 @@
+"""Standalone Windows client installer/context checker and secret-free stdio HTTPS bridge."""
+import argparse
+import base64
+import datetime
+import getpass
+import hashlib
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ORIGIN='https://39.105.127.172'
+BEGIN='<!-- WEN_KB_WORKFLOW_BEGIN -->'
+END='<!-- WEN_KB_WORKFLOW_END -->'
+TRANSACTION=None
+
+class Transaction:
+    def __init__(self):self.files={};self.old_company=user_env('knowledgePath')
+    def watch(self,path):
+        path=Path(path)
+        if path.is_symlink() or any(p.is_symlink() for p in path.parents):raise ValueError('配置为符号链接，停止安装')
+        if path not in self.files:self.files[path]=path.read_bytes() if path.exists() else None
+    def restore(self):
+        errors=[]
+        for path,body in reversed(list(self.files.items())):
+            try:
+                if body is None:path.unlink(missing_ok=True)
+                else:path.write_bytes(body)
+            except OSError:errors.append(str(path))
+        if os.name=='nt':
+            import winreg
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:
+                    if self.old_company:winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,self.old_company)
+                    else:
+                        try:winreg.DeleteValue(k,'knowledgePath')
+                        except FileNotFoundError:pass
+            except OSError:errors.append('knowledgePath')
+        if errors:raise ValueError('安装回滚未完成，请检查备份与这些位置：'+', '.join(errors))
+
+def user_env(name):
+    if os.name=='nt':
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment') as k:return winreg.QueryValueEx(k,name)[0]
+        except FileNotFoundError:pass
+    return os.environ.get(name,'')
+
+def home_dir():return Path(os.environ.get('APPDATA',str(Path.home()/'.config')))/'WenKnowledge'
+
+def opener():return urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+def profile():return json.loads((home_dir()/'client.json').read_text(encoding='utf-8'))
+
+def fetch_catalog(company):
+    auth=user_env('WEN_KB_MCP_AUTH')
+    if not auth.startswith('Basic '):raise ValueError('请先按平台指南在本机配置WEN_KB_MCP_AUTH，禁止发送到聊天')
+    username,password=base64.b64decode(auth[6:],validate=True).decode().split(':',1)
+    client=opener()
+    req=urllib.request.Request(ORIGIN+'/api/admin/login',data=json.dumps({'username':username,'password':password}).encode(),headers={'Origin':ORIGIN,'Content-Type':'application/json'})
+    with client.open(req,timeout=20) as r:csrf=json.load(r)['csrf']
+    del password,auth
+    req=urllib.request.Request(ORIGIN+'/api/admin/connection',headers={'X-Knowledge-Path':urllib.parse.quote(company)})
+    try:
+        with client.open(req,timeout=20) as r:return json.load(r)
+    finally:
+        req=urllib.request.Request(ORIGIN+'/api/admin/logout',data=b'{}',headers={'Origin':ORIGIN,'Content-Type':'application/json','X-CSRF-Token':csrf})
+        try:
+            with client.open(req,timeout=10):pass
+        except Exception:pass
+
+def managed(previous,rules,replace_legacy=False):
+    block=BEGIN+'\n'+rules.strip()+'\n'+END
+    if previous.count(BEGIN)!=previous.count(END) or previous.count(BEGIN)>1:raise ValueError('规则标记异常，停止以保留原文')
+    if BEGIN in previous:return re.sub(re.escape(BEGIN)+r'.*?'+re.escape(END),lambda _:block,previous,flags=re.S)
+    if replace_legacy and previous.startswith(('# 项目开发与本地知识库规则','# 项目开发与 Obsidian 知识沉淀规则')):return block+'\n'
+    if any(s in previous for s in ['knowledge_base_path:','默认少写','每次修改前必须执行']):raise ValueError('发现旧知识库规则。核对备份后使用 --replace-legacy；不会自动删除其他规范')
+    return previous.rstrip()+'\n\n'+block+'\n'
+
+def write(path,text,backup):
+    path=Path(path)
+    if path.is_symlink() or any(p.is_symlink() for p in path.parents):raise ValueError('拒绝修改符号链接配置')
+    if TRANSACTION:TRANSACTION.watch(path)
+    if path.exists():
+        name=hashlib.sha256(str(path).encode()).hexdigest()[:12]+'-'+path.name
+        shutil.copy2(path,backup/name)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(text,encoding='utf-8',newline='\n')
+
+def configure(args,data):
+    global TRANSACTION
+    TRANSACTION=Transaction()
+    try:_configure(args,data)
+    except Exception:
+        TRANSACTION.restore();raise
+    finally:TRANSACTION=None
+
+def _configure(args,data):
+    folder=home_dir();folder.mkdir(parents=True,exist_ok=True)
+    backup=folder/'backups'/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f');backup.mkdir(parents=True)
+    helper=folder/'wen-kb-client.py';write(helper,Path(__file__).read_text(encoding='utf-8-sig'),backup)
+    write(folder/'client.json',json.dumps(data,ensure_ascii=False,indent=2),backup)
+    home=Path.home();codex=Path(os.environ.get('CODEX_HOME',str(home/'.codex')));devin=Path(os.environ.get('APPDATA',str(home/'.config')))/'devin'
+    for path in [codex/'AGENTS.md',devin/'AGENTS.md']:
+        old=path.read_text(encoding='utf-8-sig') if path.exists() else ''
+        write(path,managed(old,data['workflow'],args.replace_legacy),backup)
+    # Store only a reference to the existing credential environment variable.
+    config=codex/'config.toml';old=config.read_text(encoding='utf-8-sig') if config.exists() else ''
+    import tomllib
+    parsed=tomllib.loads(old)
+    if 'wen_kb' not in parsed.get('mcp_servers',{}):
+        old+='\n[mcp_servers.wen_kb]\nurl = "'+ORIGIN+'/mcp"\nenv_http_headers = { Authorization = "WEN_KB_MCP_AUTH" }\n'
+        write(config,old,backup)
+    else:
+        existing=parsed['mcp_servers']['wen_kb']
+        if existing.get('url')!=ORIGIN+'/mcp' or existing.get('env_http_headers',{}).get('Authorization')!='WEN_KB_MCP_AUTH':raise ValueError('现有Codex wen_kb配置不同，请核对后调整；未覆盖其他配置')
+    cursor=home/'.cursor'/'mcp.json';settings=json.loads(cursor.read_text(encoding='utf-8-sig')) if cursor.exists() else {}
+    settings.setdefault('mcpServers',{})['wen_kb']={'url':ORIGIN+'/mcp','headers':{'Authorization':'${env:WEN_KB_MCP_AUTH}'}}
+    write(cursor,json.dumps(settings,ensure_ascii=False,indent=2),backup)
+    write(folder/'cursor-user-rules.md',data['workflow'],backup)
+    if args.repo:
+        root=repo_root(args.repo);path=root/'.cursor/rules/wen-knowledge.mdc'
+        old=path.read_text(encoding='utf-8-sig') if path.exists() else ''
+        if old and BEGIN not in old:raise ValueError('已有同名Cursor规则，未覆盖')
+        write(path,'---\nalwaysApply: true\n---\n'+managed('',data['workflow']),backup)
+        for filename in ['AGENTS.md','AGENTS.override.md']:
+            project_rules=root/filename
+            if project_rules.exists():
+                prior=project_rules.read_text(encoding='utf-8-sig')
+                if any(s in prior for s in ['knowledge_base_path:','默认少写','本地知识库规则']):write(project_rules,managed(prior,data['workflow'],args.replace_legacy),backup)
+    executable=shutil.which('devin')
+    if executable:
+        # Use the official CLI to select its real user configuration path.
+        for p in [devin/'mcp_config.json',home/'.config/devin/mcp_config.json']:
+            TRANSACTION.watch(p)
+            if p.exists():shutil.copy2(p,backup/('devin-'+hashlib.sha256(str(p).encode()).hexdigest()[:8]+'.json'))
+        probe=subprocess.run([executable,'mcp','get','wen_kb'],capture_output=True)
+        if probe.returncode==0:
+            existing=probe.stdout.decode('utf-8',errors='replace')
+            if ORIGIN+'/mcp' not in existing and not ('wen-kb-client.py' in existing and 'bridge' in existing):raise ValueError('已有不同的Devin wen_kb配置，未覆盖；请核对后调整')
+        else:
+            result=subprocess.run([executable,'mcp','add','--scope','user','wen_kb','--',sys.executable,str(helper),'bridge'],capture_output=True)
+            if result.returncode:raise ValueError('Devin MCP配置未更新，已保留备份，请查看平台接入指南')
+    if os.name=='nt':
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
+        try:
+            import ctypes
+            ctypes.windll.user32.SendMessageTimeoutW(0xffff,0x1a,0,'Environment',2,1000,None)
+        except Exception:pass
+    print('已安装规则版本 '+data['version']+'；备份：'+str(backup))
+    print('Cursor全局User Rules需在设置中粘贴cursor-user-rules.md；--repo可安装当前项目规则。重启全部客户端后验证实际加载。')
+
+def repo_root(value):
+    result=subprocess.run(['git','-C',str(value),'rev-parse','--show-toplevel'],capture_output=True,text=True)
+    if result.returncode:raise ValueError('当前目录不是有效Git代码仓库，不能猜测项目')
+    return Path(result.stdout.strip())
+
+def context(args):
+    data=profile();company=user_env('knowledgePath')
+    if not company:raise ValueError('缺少用户环境变量knowledgePath')
+    if company!=data['knowledge_path']:raise ValueError('公司已切换，请重新install更新授权项目映射，不跨公司兜底')
+    current=relay({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_list','arguments':{'knowledge_path':company,'limit':1}}})
+    result=current.get('result',{})
+    if result.get('isError'):raise ValueError('公司目录读取失败，不能把服务故障当作无历史记录')
+    scope=result.get('structuredContent') or json.loads(result['content'][0]['text'])
+    if 'projects' not in scope:raise ValueError('服务器仍是旧接口，项目映射不可用；升级后再检查，不把它当成无历史案例')
+    root=repo_root(args.repo or Path.cwd());mapping={k.casefold():v for k,v in scope['projects'].items()}
+    project=mapping.get(root.name.casefold())
+    if not project:raise ValueError('项目未登记，请询问管理员添加映射')
+    return {'knowledge_path':company,'project':project,'repository':str(root),'rule_version':data['version'],'project_spec':'项目/'+project+'/项目说明.md'}
+
+def relay(message):
+    auth=user_env('WEN_KB_MCP_AUTH')
+    if not auth.startswith('Basic '):raise ValueError('Missing local credential')
+    req=urllib.request.Request(ORIGIN+'/mcp',data=json.dumps(message).encode(),headers={'Authorization':auth,'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'})
+    with opener().open(req,timeout=60) as r:
+        raw=r.read(1024*1024)
+        return json.loads(raw) if raw else None
+
+def bridge():
+    for line in sys.stdin:
+        message=None
+        try:
+            if len(line)>768*1024:raise ValueError('Request too large')
+            message=json.loads(line);result=relay(message)
+            if result is not None and 'id' in message:print(json.dumps(result,ensure_ascii=False),flush=True)
+        except Exception:
+            if isinstance(message,dict) and 'id' in message:print(json.dumps({'jsonrpc':'2.0','id':message['id'],'error':{'code':-32000,'message':'Knowledge bridge request failed; check local authentication/network, no credential logged.'}}),flush=True)
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','context','check','bridge']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    args=parser.parse_args()
+    if args.action=='bridge':bridge();return
+    if args.action=='install':
+        if not args.company:raise ValueError('明确提供 --company，不猜测公司')
+        data=json.loads(Path(args.catalog).read_text(encoding='utf-8')) if args.catalog else fetch_catalog(args.company)
+        if data['knowledge_path']!=args.company:raise ValueError('规则与所选公司不一致')
+        configure(args,data);return
+    result=context(args)
+    if args.action=='check':
+        data=fetch_catalog(result['knowledge_path'])
+        if data['version']!=result['rule_version']:raise ValueError('规则版本已更新，请重新install')
+        listed=relay({'jsonrpc':'2.0','id':1,'method':'tools/list'})
+        if set(t['name'] for t in listed['result']['tools'])!=set(data['tools']):raise ValueError('工具清单与平台版本不一致')
+        for p in [Path(os.environ.get('CODEX_HOME',str(Path.home()/'.codex')))/'AGENTS.md',Path(os.environ.get('APPDATA',str(Path.home()/'.config')))/'devin/AGENTS.md']:
+            if data['workflow'].strip() not in p.read_text(encoding='utf-8'):raise ValueError('客户端规则缺失或版本不一致')
+        result['checks']='company,project,platform-version,seven-tools,Codex/Devin-rule-files passed; actual agent loading still needs a new-session check'
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+
+if __name__=='__main__':
+    try:main()
+    except Exception as error:
+        print(str(error) if isinstance(error,ValueError) else '接入检查失败：'+type(error).__name__+'。不要分享凭据，请查看平台排障说明。',file=sys.stderr);raise SystemExit(1)

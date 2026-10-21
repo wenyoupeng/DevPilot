@@ -42,6 +42,12 @@ import sqlite3,sys
 source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);target.execute('PRAGMA journal_mode=TRUNCATE');source.backup(target);target.close();source.close()
 PY
     fi
+    if [[ -f "$backup/admin.sqlite3" ]]; then python3 - "$backup/admin.sqlite3" /var/lib/kb-mcp/admin.sqlite3 <<'PY'
+import sqlite3,sys
+source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);source.backup(target);target.close();source.close()
+PY
+    fi
+    if [[ -d "$backup/inbox" ]]; then mv /var/lib/kb-mcp-inbox "$backup/failed-inbox"; cp -a "$backup/inbox" /var/lib/kb-mcp-inbox; fi
     systemctl daemon-reload; systemctl start kb-mcp.service || true
     [[ "$ai_active" != active ]] || systemctl start kb-ai.service || true
     [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer || true
@@ -51,6 +57,32 @@ PY
 trap rollback ERR
 [[ "$timer_active" != active ]] || statusctl stop kb-status-snapshot.timer kb-status-snapshot.service
 systemctl stop kb-ai.service kb-mcp.service
+cp -a /var/lib/kb-mcp-inbox "$backup/inbox"
+python3 - "$backup/admin.sqlite3" <<'PY'
+import sqlite3,sys
+source=sqlite3.connect('/var/lib/kb-mcp/admin.sqlite3');target=sqlite3.connect(sys.argv[1]);source.backup(target);target.close();source.close()
+PY
+install -d -o kb-mcp -g kb-mcp -m 2770 /var/lib/kb-mcp-inbox/中国旅游集团
+setfacl -m u:agentops:rwx /var/lib/kb-mcp-inbox /var/lib/kb-mcp-inbox/中国旅游集团
+setfacl -d -m u:agentops:rwx /var/lib/kb-mcp-inbox /var/lib/kb-mcp-inbox/中国旅游集团
+python3 - "$src" <<'PY'
+import os,pathlib,json,sys
+sys.path.insert(0,sys.argv[1])
+base=pathlib.Path('/var/lib/kb-mcp-inbox');dest=base/'中国旅游集团'
+manifest=base/'.companies.json'
+registered={'中国旅游集团'}
+if manifest.exists():
+    if manifest.is_symlink() or manifest.stat().st_size>65536:raise RuntimeError('Invalid company manifest')
+    from wen_ai_workspace.knowledge.tenants import segment
+    roster=json.loads(manifest.read_text())
+    if not isinstance(roster,list) or len(roster)>20:raise RuntimeError('Invalid company manifest')
+    registered.update(segment(row['name']) for row in roster)
+for item in base.iterdir():
+    if item.name in registered or item.name.startswith('.companies'):continue
+    if item.name not in {'项目','共享知识','MCP收件箱'}:raise RuntimeError('Ambiguous legacy inbox entry; backed up, review before migration')
+    if (dest/item.name).exists():raise RuntimeError('Legacy inbox collision; refusing migration')
+    os.rename(item,dest/item.name)
+PY
 db=/var/lib/kb-ai-queue/jobs.sqlite3
 python3 - "$db" "$backup/jobs.sqlite3" <<'PY'
 import sqlite3,sys
