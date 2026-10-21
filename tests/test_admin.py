@@ -1,0 +1,158 @@
+import base64
+import json
+import time
+import httpx
+import pytest
+from wen_ai_workspace.auth.store import AuthStore, password_matches
+from test_http import service, call, headers
+
+PASS = 'Synthetic-QA-password-2026'
+ORIGIN = 'https://39.105.127.172'
+
+def basic(username='qa_admin', password=PASS):
+    return 'Basic '+base64.b64encode((username+':'+password).encode()).decode()
+
+@pytest.fixture
+def accounts(service, monkeypatch):
+    monkeypatch.delenv('KB_LEGACY_BEARER', raising=False)
+    a=service.store.create_user('qa_admin',PASS,'admin')
+    b=service.store.create_user('qa_viewer',PASS,'viewer')
+    return service, a, b
+
+async def login(c, username='qa_admin', password=PASS):
+    return await c.post('/api/admin/login',headers={'Origin':ORIGIN},json={'username':username,'password':password})
+
+@pytest.mark.asyncio
+async def test_login_security_and_accounts(accounts):
+    s,a,b=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+        assert (await c.get('/api/admin/overview')).status_code==401
+        assert (await c.post('/api/admin/login',json={'username':'qa_admin','password':PASS})).status_code==403
+        r=await login(c,password='bad')
+        assert r.status_code==401
+        r=await login(c)
+        assert r.status_code==200
+        cookie=r.headers['set-cookie']
+        assert '__Host-kb_admin=' in cookie and 'Secure' in cookie and 'HttpOnly' in cookie and 'SameSite=strict' in cookie
+        assert 'password' not in r.json()['user']
+        csrf={'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
+        assert (await c.get('/api/admin/overview')).status_code==200
+        assert (await c.post('/api/admin/logout',headers={'Origin':ORIGIN},json={})).status_code==403
+        assert (await c.post('/api/admin/users/enabled',headers=csrf,json={'id':a,'enabled':False})).status_code==400
+        assert (await c.post('/api/admin/users/enabled',headers=csrf,json={'id':b,'enabled':False})).status_code==200
+        assert s.store.basic(basic('qa_viewer')[6:],'test') is None
+        assert (await c.post('/api/admin/logout',headers=csrf,json={})).status_code==200
+        assert (await c.get('/api/admin/overview')).status_code==401
+    assert PASS.encode() not in s.store.path.read_bytes()
+
+@pytest.mark.asyncio
+async def test_password_mcp_and_revocation(accounts):
+    s,a,b=accounts
+    async with s.mcp.session_manager.run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+            h=headers();h['Authorization']=basic()
+            request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'test.md'}}}
+            assert (await c.post('/mcp',headers=headers(),json=request)).status_code==401
+            assert (await c.post('/mcp',headers=h,json=request)).status_code==200
+            assert (await c.post('/mcp',headers=h,json=request)).status_code==200
+            viewer=dict(h,Authorization=basic('qa_viewer'))
+            write={'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'kb_save','arguments':{'path':'new.md','content':'x'}}}
+            r=await c.post('/mcp',headers=viewer,json=write)
+            assert r.json()['result']['isError']
+            s.store.set_user_enabled({'id':a,'role':'admin','username':'qa_admin'},b,False)
+            assert (await c.post('/mcp',headers=viewer,json=request)).status_code==401
+            s.store.change_password(a,PASS,'Changed-Synthetic-password-2026')
+            assert (await c.post('/mcp',headers=h,json=request)).status_code==401
+            assert (await c.post('/mcp',headers=dict(h,Authorization=basic(password='Changed-Synthetic-password-2026')),json=request)).status_code==200
+    events=s.store.events()
+    assert any(x['action']=='kb_read' for x in events)
+    assert PASS not in json.dumps(events) and 'knowledge example' not in json.dumps(events)
+
+@pytest.mark.asyncio
+async def test_viewer_csrf_and_tools(accounts):
+    s,a,b=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+        r=await login(c,'qa_viewer')
+        h={'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
+        assert (await c.get('/api/admin/users')).status_code==403
+        assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_save','arguments':{'path':'x.md','content':'x'},'confirmed':True})).status_code==403
+        r=await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'test.md'}})
+        assert r.json()['result']['content']=='knowledge example'
+        assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'../outside.md'}})).status_code==400
+        r=await c.post('/api/admin/tool',headers=dict(h,Origin='https://evil.example'),json={'name':'kb_list'})
+        assert r.status_code==403
+        assert (await c.get('/admin/',headers={'Host':'evil.example'})).status_code==421
+        assert (await c.post('/api/admin/tool',headers=h,content=b'x'*(768*1024+1))).status_code==413
+
+def test_persistent_failure_limit(accounts):
+    s,a,b=accounts
+    for _ in range(10):
+        assert s.store.verify_password('qa_admin','bad','limited-ip') is None
+    with pytest.raises(ValueError,match='尝试次数过多'):
+        s.store.verify_password('qa_admin',PASS,'limited-ip')
+    assert s.store.verify_password('qa_admin',PASS,'different-ip')
+
+def test_role_and_reset_immediately_affect_basic(accounts):
+    s,a,b=accounts
+    actor={'id':a,'role':'admin','username':'qa_admin'}
+    assert s.store.basic(basic('qa_viewer')[6:],'ip')['role']=='read'
+    s.store.set_user_role(actor,b,'admin')
+    assert s.store.basic(basic('qa_viewer')[6:],'ip')['role']=='write'
+    s.store.reset_password(actor,b,'Replacement-Synthetic-password-2026')
+    assert s.store.basic(basic('qa_viewer')[6:],'ip') is None
+    assert s.store.basic(basic('qa_viewer','Replacement-Synthetic-password-2026')[6:],'ip')
+    with pytest.raises(ValueError): s.store.set_user_role(actor,a,'viewer')
+
+def test_basic_normalized_bucket(accounts):
+    s,a,b=accounts
+    first=s.store.basic(basic('qa_admin')[6:],'ip')
+    variant=s.store.basic(basic('  QA_ADMIN  ')[6:],'ip')
+    assert first['bucket']==variant['bucket']=='user:'+str(a)
+    assert len(s.store.basic_cache)==1
+
+def test_password_race_cannot_create_cached_access_or_session(accounts, monkeypatch):
+    s,a,b=accounts
+    original=s.store.verify_password
+    def racing(*args,**kwargs):
+        user=original(*args,**kwargs)
+        if user:
+            with s.store.db() as db:
+                db.execute('UPDATE users SET enabled=0 WHERE id=?',(user['id'],))
+        return user
+    monkeypatch.setattr(s.store,'verify_password',racing)
+    assert s.store.basic(basic()[6:],'race') is None
+    with s.store.db() as db: db.execute('UPDATE users SET enabled=1')
+    assert s.store.login('qa_admin',PASS,'race') is None
+
+def test_self_password_change_cannot_overwrite_concurrent_reset(accounts, monkeypatch):
+    from wen_ai_workspace.auth import store as admin_auth
+    s,a,b=accounts
+    original=admin_auth.password_hash
+    def concurrent(new):
+        result=original(new)
+        with s.store.db() as db:
+            db.execute('UPDATE users SET password=? WHERE id=?',('concurrent-reset',a))
+        return result
+    monkeypatch.setattr(admin_auth,'password_hash',concurrent)
+    with pytest.raises(ValueError,match='已改变'):
+        s.store.change_password(a,PASS,'New-synthetic-password-2026')
+    with s.store.db() as db:
+        assert db.execute('SELECT password FROM users WHERE id=?',(a,)).fetchone()[0]=='concurrent-reset'
+
+def test_concurrent_admin_disable_preserves_one_administrator(accounts):
+    from concurrent.futures import ThreadPoolExecutor
+    s,a,b=accounts
+    actor_a={'id':a,'role':'admin','username':'qa_admin'}
+    actor_b={'id':b,'role':'admin','username':'qa_viewer'}
+    s.store.set_user_role(actor_a,b,'admin')
+    def disable(actor,target):
+        try:
+            s.store.set_user_enabled(actor,target,False)
+            return True
+        except ValueError:
+            return False
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda pair:disable(*pair),[(actor_a,b),(actor_b,a)]))
+    assert results.count(True)==1
+    with s.store.db() as db:
+        assert db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0]==1

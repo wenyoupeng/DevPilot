@@ -1,0 +1,194 @@
+import json
+import time
+import pytest
+import httpx
+from wen_ai_workspace.ai.jobs import Jobs
+from wen_ai_workspace.ai.providers import InferenceError, Router, redact, markdown_prefix, settings
+from wen_ai_workspace.ai.evidence import confidence
+from test_admin import accounts, login, ORIGIN
+from test_http import service
+
+
+def task(jobs,owner='alice',**kwargs):
+    return jobs.submit(owner,'ask',question='故障怎么查？',**kwargs)
+
+
+def test_idempotency_private_conversations_and_context(tmp_path):
+    jobs=Jobs(tmp_path/'queue'); first=task(jobs,request_id='request-123456')
+    assert task(jobs,request_id='request-123456')['job_id']==first['job_id']
+    with pytest.raises(ValueError,match='待处理'):task(jobs,conversation_id=first['conversation_id'])
+    with pytest.raises(ValueError,match='无权'):task(jobs,'bobby',conversation_id=first['conversation_id'])
+    jobs.claim();jobs.finish(first['job_id'],result={'markdown':'旧回答，不应当作证据'})
+    second=task(jobs,conversation_id=first['conversation_id'])
+    context=json.loads(jobs.claim()['context']);assert context[0]['answer']=='旧回答，不应当作证据'
+    assert len(jobs.history('alice',first['conversation_id'])['messages'])==2
+    with pytest.raises(ValueError):jobs.history('bobby',first['conversation_id'])
+    with pytest.raises(ValueError):jobs.result('bobby',second['job_id'],admin=True)
+    assert not jobs.listing('bobby',admin=True)
+
+
+def test_snapshot_replay_cancel_and_finish_race(tmp_path):
+    jobs=Jobs(tmp_path/'queue');job=task(jobs);ident=job['job_id'];jobs.claim()
+    jobs.event(ident,'delta',{'text':'片段一'})
+    snap=jobs.events('alice',ident);assert snap[0]['payload']['text']=='片段一'
+    cursor=snap[0]['seq'];jobs.event(ident,'delta',{'text':'片段二'})
+    assert jobs.events('alice',ident,cursor)[0]['payload']['text']=='片段二'
+    jobs.event(ident,'reset',{});assert jobs.events('alice',ident)[0]['payload']['text']==''
+    jobs.cancel('alice',ident);jobs.finish(ident,result={'markdown':'late'})
+    assert jobs.result('alice',ident)['status']=='cancelled'
+    with pytest.raises(ValueError):jobs.events('bobby',ident)
+
+
+def test_stale_completion_and_claim_token_cannot_overwrite_terminal_result(tmp_path):
+    jobs=Jobs(tmp_path/'queue');created=task(jobs);claimed=jobs.claim()
+    assert not jobs.finish(created['job_id'],result={'markdown':'wrong lease'},claim_token='wrong')
+    with jobs.db() as db:db.execute('UPDATE jobs SET started=?',(time.time()-1000,))
+    jobs.claim()
+    assert not jobs.finish(created['job_id'],result={'markdown':'late result'},claim_token=claimed['claim_token'])
+    assert jobs.result('alice',created['job_id'])['status']=='failed'
+
+
+def test_cancel_after_completion_does_not_emit_cancelled(tmp_path):
+    jobs=Jobs(tmp_path/'queue');created=task(jobs);claimed=jobs.claim()
+    jobs.finish(created['job_id'],result={'markdown':'done'},claim_token=claimed['claim_token'])
+    jobs.cancel('alice',created['job_id'])
+    with jobs.db() as db:
+        assert not db.execute("SELECT 1 FROM events WHERE kind='cancelled'").fetchone()
+    assert jobs.result('alice',created['job_id'])['status']=='done'
+
+
+def test_cancelled_job_rejects_late_sse_events(tmp_path):
+    jobs=Jobs(tmp_path/'queue');created=task(jobs);jobs.claim();jobs.cancel('alice',created['job_id'])
+    assert jobs.event(created['job_id'],'delta',{'text':'late'}) is False
+    assert jobs.event(created['job_id'],'stage',{'stage':'late'}) is False
+    with jobs.db() as db:
+        assert not db.execute("SELECT 1 FROM events WHERE kind IN ('delta','stage')").fetchone()
+
+
+def test_codex_completion_before_turn_start_reply_is_not_lost(tmp_path,monkeypatch):
+    from wen_ai_workspace.ai import providers
+    monkeypatch.setenv('HOME',str(tmp_path));monkeypatch.delenv('CODEX_HOME',raising=False)
+    monkeypatch.setenv('OPENAI_API_KEY','synthetic-parent-key-must-not-propagate')
+    captured={}
+    class FakeRPC:
+        def __init__(self,command,env,cwd,*args):captured.update(command=command,env=env,cwd=cwd)
+        def send(self,*args):pass
+        def request(self,method,params,event=lambda _:None):
+            if method=='thread/start':return {'thread':{'id':'thread1'}}
+            if method=='turn/start':
+                event({'method':'item/agentMessage/delta','params':{'delta':'{"markdown":"ok"}'}})
+                event({'method':'turn/completed','params':{'turn':{'status':'completed'}}})
+            return {}
+        def next(self):raise AssertionError('Completion already arrived; must not wait again')
+        def close(self):pass
+    monkeypatch.setattr(providers,'RPC',FakeRPC)
+    events=[]
+    result=providers.invoke('codex','gpt-6-luna','PRIVATE QUESTION',{},tmp_path,'codex',lambda:False,lambda *e:events.append(e))
+    assert result=={'markdown':'ok'} and events==[('delta',{'text':'ok'})]
+    assert 'PRIVATE QUESTION' not in ' '.join(captured['command'])
+    assert 'OPENAI_API_KEY' not in captured['env']
+    assert 'shell_tool' in captured['command'] and 'plugins' in captured['command']
+
+
+def test_retention(tmp_path):
+    jobs=Jobs(tmp_path/'queue');job=task(jobs);jobs.claim();jobs.finish(job['job_id'],result={})
+    with jobs.db() as db:
+        db.execute('UPDATE jobs SET created=?',(time.time()-31*86400,))
+        db.execute('UPDATE conversations SET updated=?',(time.time()-31*86400,))
+    assert jobs.conversations('alice')==[]
+    with pytest.raises(ValueError):jobs.result('alice',job['job_id'])
+
+
+def test_legacy_job_migration_visible_without_merging_users(tmp_path):
+    jobs=Jobs(tmp_path/'queue');a=task(jobs);jobs.claim();jobs.finish(a['job_id'],result={'markdown':'旧答案'})
+    with jobs.db() as db:
+        db.execute("UPDATE jobs SET conversation_id=''")
+        db.execute('DELETE FROM conversations')
+    migrated=Jobs(tmp_path/'queue')
+    history=migrated.history('alice',a['job_id'])
+    assert history['messages'][0]['result']['markdown']=='旧答案'
+    assert migrated.conversations('bobby')==[]
+
+
+@pytest.mark.parametrize('message,code,retryable',[
+    ('UsageLimitExceeded','quota_exhausted',False),('insufficient_quota','quota_exhausted',False),
+    ('429 rate_limit','rate_limited',True),('401 unauthorized','auth_failed',False),
+    ('model not found','model_unavailable',False),('connection reset','network',True),
+    ('response timed out','timeout',True),('unknown failure','unknown',False)])
+def test_error_classification(message,code,retryable):
+    e=InferenceError(message,'codex',2);assert (e.code,e.retryable)==(code,retryable)
+
+
+def test_redaction_and_incremental_json():
+    text=redact('Bearer abcsecret https://host/auth?token=hidden password=secret api_key=sk-secret')
+    assert all(x not in text for x in ['abcsecret','https://host','password=secret','sk-secret'])
+    text=redact('{"access_token":"raw-access-secret","refresh_token":"raw-refresh-secret","password":"raw-pw-secret"}')
+    assert not any(x in text for x in ['raw-access-secret','raw-refresh-secret','raw-pw-secret'])
+    assert markdown_prefix('{"markdown":"你\\n好\\u4e2')=='你\n好'
+    assert markdown_prefix('{"markdown":"你\\n好\\u4e2d"}')=='你\n好中'
+    assert markdown_prefix('{"markdown":"\\ud83d\\ude00"}')=='😀'
+    assert markdown_prefix('{"files":[1]}')==''
+
+
+def test_one_way_quota_takeover_and_config_snapshot(tmp_path):
+    jobs=Jobs(tmp_path/'queue');jobs.settings({'devin_model':'swe-2-high','retries':0})
+    task(jobs);job=jobs.claim();calls=[]
+    def call(provider,model,prompt,*args,**kwargs):
+        calls.append((provider,model,prompt))
+        if provider=='codex':raise InferenceError('quota exhausted','codex',1)
+        return {'files':[]}
+    router=Router(jobs,job,tmp_path,'unused','policy',call=call,sleep=lambda _:None)
+    assert router('document_index',{})=={'files':[]}
+    assert router('answer',{})=={'files':[]}
+    assert [c[0] for c in calls]==['codex','devin','devin']
+    assert 'quota_exhausted' in calls[1][2]
+    assert jobs.circuit_open()
+    assert router.attempts[0]['status']=='failed'
+
+
+def test_bounded_retries_and_double_failure(tmp_path):
+    jobs=Jobs(tmp_path/'queue');task(jobs);job=jobs.claim();calls=[]
+    def fail(provider,*args,**kwargs):calls.append(provider);raise InferenceError('network error',provider)
+    router=Router(jobs,job,tmp_path,'unused','policy',call=fail,sleep=lambda _:None)
+    with pytest.raises(InferenceError):router('answer',{})
+    assert calls==['codex','codex','codex','devin','devin']
+
+
+def test_configuration_validation_and_evidence():
+    for value in [{'devin_model':'x;curl bad'}, {'retries':9}, {'binary':'sh'}]:
+        with pytest.raises(ValueError):settings(value)
+    assert confidence([],[],[],False)['level']=='low'
+    c=confidence([{'truncated':True}],[{}],[],False,True)
+    assert c['level']=='medium' and not c['human_reviewed'] and len(c['reasons'])>=3
+
+
+@pytest.mark.asyncio
+async def test_sse_auth_replay_settings_and_owner_isolation(accounts):
+    server,_,_=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
+        assert (await client.get('/api/admin/ai/events?id=invalid')).status_code==401
+        signed=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
+        assert (await client.get('/api/admin/ai/settings')).status_code==403
+        response=await client.post('/api/admin/ai/jobs',headers=headers,json={'kind':'ask','question':'你好','request_id':'request-test-123'})
+        job=response.json();queue=server.ai_jobs();queue.claim();queue.event(job['job_id'],'delta',{'text':'内容'})
+        queue.finish(job['job_id'],result={'markdown':'最终结果'})
+        streamed=await client.get('/api/admin/ai/events?id='+job['job_id'])
+        assert streamed.status_code==200 and 'text/event-stream' in streamed.headers['content-type']
+        assert 'event: complete' in streamed.text and 'event: snapshot' in streamed.text
+        assert (await client.get('/api/admin/ai/history?id='+job['conversation_id'])).status_code==200
+        await client.post('/api/admin/logout',headers=headers,json={});await login(client)
+        assert (await client.get('/api/admin/ai/history?id='+job['conversation_id'])).status_code==400
+        assert (await client.get('/api/admin/ai/events?id='+job['job_id'])).status_code==400
+
+
+@pytest.mark.asyncio
+async def test_legacy_revocation_is_enforced_by_mcp_gate(accounts,monkeypatch):
+    from test_http import headers
+    server,admin_id,_=accounts
+    monkeypatch.setenv('KB_LEGACY_BEARER','1')
+    async with server.mcp.session_manager.run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
+            request={'jsonrpc':'2.0','id':1,'method':'tools/list'}
+            assert (await client.post('/mcp',headers=headers(),json=request)).status_code==200
+            server.store.revoke_key({'id':admin_id,'role':'admin','username':'qa_admin'},'legacy-0')
+            assert (await client.post('/mcp',headers=headers(),json=request)).status_code==401

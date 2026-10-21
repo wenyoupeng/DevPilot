@@ -1,0 +1,5 @@
+﻿$Host.UI.RawUI.WindowTitle = 'Aliyun - Codex Login'
+Write-Host 'Authorize Codex for your Aliyun server. Follow the URL and code below.'
+ssh -t -o BatchMode=yes -o ConnectTimeout=10 aliyun 'umask 077; proxy-run codex login --device-auth; proxy-run codex login status'
+Write-Host 'Tell Codex when complete. Do not paste passwords or tokens in chat.'
+Read-Host 'Press Enter to close this window'

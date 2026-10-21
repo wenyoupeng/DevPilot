@@ -1,0 +1,35 @@
+{
+    admin off
+    auto_https disable_redirects
+    skip_install_trust
+    default_sni 39.105.127.172
+    servers {
+        protocols h1 h2
+    }
+}
+
+https://39.105.127.172 {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            profile shortlived
+            disable_http_challenge
+        }
+    }
+    header {
+        X-Content-Type-Options nosniff
+        -Server
+    }
+    request_body {
+        max_size 768KB
+    }
+    @known path / /mcp /healthz /admin /admin/* /api/admin/*
+    handle @known {
+        reverse_proxy 127.0.0.1:18765 {
+            flush_interval -1
+        }
+    }
+    handle {
+        respond "Not found" 404
+    }
+}

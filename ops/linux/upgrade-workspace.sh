@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Runs only inside a root-owned, SHA256-verified release snapshot.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[[ $(id -u) == 0 ]] || exit 1
+src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+[[ ! -L "$src" && $(stat -c %u "$src") == 0 && $(stat -c %a "$src") == 700 ]] || exit 1
+dest=/opt/kb-mcp
+[[ ! -L "$dest" && -f "$dest/.kb-mcp-managed" && $(stat -c %u "$dest") == 0 ]] || exit 1
+# Refuse unsupported runtime versions before stopping any service.
+"$dest/venv/bin/python" - <<'PY'
+import sys,importlib.metadata as m
+assert sys.version_info >= (3,12)
+for name,version in {'mcp':'2.3.0','starlette':'1.9.0','uvicorn':'0.54.0','jsonschema':'4.26.0'}.items():
+    assert m.version(name)==version,(name,'runtime differs from tested dependency')
+PY
+backup="/var/backups/wen-ai-workspace-$(date +%Y%m%d-%H%M%S)"
+install -d -m 700 "$backup/code"
+files=(server.py ai_worker.py ai_jobs.py kb.py admin_web.py admin_auth.py export_library.py status_snapshot.py)
+for file in "${files[@]}"; do [[ ! -e "$dest/$file" ]] || cp -a "$dest/$file" "$backup/code/$file"; done
+[[ ! -L "$dest/wen_ai_workspace" ]] || exit 1
+[[ ! -d "$dest/wen_ai_workspace" ]] || cp -a "$dest/wen_ai_workspace" "$backup/code/"
+cp -a /etc/systemd/system/kb-ai.service "$backup/kb-ai.service"
+dropin=/etc/systemd/system/kb-mcp.service.d/50-workspace.conf
+[[ ! -f "$dropin" ]] || cp -a "$dropin" "$backup/50-workspace.conf"
+ai_active=$(systemctl is-active kb-ai.service || true)
+statusctl(){ runuser -u agentops -- env XDG_RUNTIME_DIR="/run/user/$(id -u agentops)" systemctl --user "$@"; }
+timer_active=$(statusctl is-active kb-status-snapshot.timer || true)
+db=/var/lib/kb-ai-queue/jobs.sqlite3
+rollback(){
+    status=$?; trap - ERR
+    systemctl stop kb-ai.service kb-mcp.service || true
+    for file in "${files[@]}"; do [[ ! -f "$backup/code/$file" ]] || cp -a "$backup/code/$file" "$dest/$file"; done
+    # Keep the failed tree for diagnostics and restore the exact previous tree.
+    if [[ -d "$dest/wen_ai_workspace" && ! -L "$dest/wen_ai_workspace" ]]; then mv -T "$dest/wen_ai_workspace" "$dest/.failed-package-$(basename "$backup")"; fi
+    if [[ -d "$backup/code/wen_ai_workspace" ]]; then cp -a "$backup/code/wen_ai_workspace" "$dest/wen_ai_workspace"; fi
+    cp -a "$backup/kb-ai.service" /etc/systemd/system/kb-ai.service
+    if [[ -f "$backup/50-workspace.conf" ]]; then cp -a "$backup/50-workspace.conf" "$dropin"; else rm -f "$dropin"; fi
+    # Restore database contents through SQLite, preserving pinned inode/ACL ownership.
+    if [[ -f "$backup/jobs.sqlite3" ]]; then python3 - "$backup/jobs.sqlite3" "$db" <<'PY'
+import sqlite3,sys
+source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);target.execute('PRAGMA journal_mode=TRUNCATE');source.backup(target);target.close();source.close()
+PY
+    fi
+    systemctl daemon-reload; systemctl start kb-mcp.service || true
+    [[ "$ai_active" != active ]] || systemctl start kb-ai.service || true
+    [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer || true
+    systemctl is-active --quiet kb-mcp.service || echo 'WARNING: backend restoration needs administrator attention' >&2
+    echo "Upgrade failed; restored previous release. Backup: $backup" >&2; exit "$status"
+}
+trap rollback ERR
+[[ "$timer_active" != active ]] || statusctl stop kb-status-snapshot.timer kb-status-snapshot.service
+systemctl stop kb-ai.service kb-mcp.service
+db=/var/lib/kb-ai-queue/jobs.sqlite3
+python3 - "$db" "$backup/jobs.sqlite3" <<'PY'
+import sqlite3,sys
+source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);target.execute('PRAGMA journal_mode=TRUNCATE');source.backup(target);target.close();source.close()
+PY
+install -d -m 755 -o root -g root "$dest/wen_ai_workspace"
+cp -r --no-preserve=ownership "$src/wen_ai_workspace/." "$dest/wen_ai_workspace/"
+chown -R root:root "$dest/wen_ai_workspace"
+find "$dest/wen_ai_workspace" -type d -exec chmod 755 {} +
+find "$dest/wen_ai_workspace" -type f -exec chmod 644 {} +
+for file in "${files[@]}"; do install -o root -g root -m 644 "$src/$file" "$dest/$file"; done
+install -o root -g root -m 644 "$src/kb-ai.service" /etc/systemd/system/kb-ai.service
+install -d -o root -g root -m 755 /etc/systemd/system/kb-mcp.service.d
+install -o root -g root -m 644 "$src/kb-mcp-ai.conf" "$dropin"
+KB_AI_REQUIRE_PINNED=1 PYTHONDONTWRITEBYTECODE=1 "$dest/venv/bin/python" - <<'PY'
+import sys
+sys.path.insert(0,'/opt/kb-mcp')
+from wen_ai_workspace.ai.jobs import Jobs
+queue=Jobs('/var/lib/kb-ai-queue')
+assert queue.settings()['devin_model']=='swe-2-high' or queue.settings()['devin_model']
+PY
+for user in kb-mcp agentops; do
+    runuser -u "$user" -- env KB_AI_REQUIRE_PINNED=1 PYTHONDONTWRITEBYTECODE=1 "$dest/venv/bin/python" - <<'PY'
+import sys
+sys.path.insert(0,'/opt/kb-mcp')
+from wen_ai_workspace.ai.jobs import Jobs
+assert Jobs('/var/lib/kb-ai-queue').worker_status() is not None
+PY
+done
+systemctl daemon-reload
+systemd-analyze verify /etc/systemd/system/kb-ai.service /etc/systemd/system/kb-mcp.service
+systemctl start kb-mcp.service
+curl -fsS --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 http://127.0.0.1:18765/healthz
+started_after=$(python3 -c 'import time; print(time.time())')
+systemctl start kb-ai.service
+for attempt in {1..20}; do
+    if systemctl is-active --quiet kb-ai.service && python3 - "$started_after" <<'PY'
+import sqlite3,time,sys
+db=sqlite3.connect('/var/lib/kb-ai-queue/jobs.sqlite3');row=db.execute('SELECT observed FROM worker WHERE id=1').fetchone()
+raise SystemExit(0 if row and row[0]>float(sys.argv[1]) and time.time()-row[0]<15 else 1)
+PY
+    then [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer; echo; echo "Wen AI Workspace ready. Backup: $backup"; exit 0; fi
+    sleep 1
+done
+false

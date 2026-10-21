@@ -1,0 +1,145 @@
+from datetime import date
+import json
+import os
+from pathlib import Path
+import pytest
+import httpx
+from wen_ai_workspace.ai.jobs import Jobs
+from wen_ai_workspace.ai.worker import process_job, catalog, numbered_context, MODEL
+from wen_ai_workspace.knowledge.core import Knowledge
+from test_admin import accounts, login, ORIGIN
+from test_http import service
+
+
+def test_jobs_ownership_budgets_and_dates(tmp_path):
+    jobs=Jobs(tmp_path/'queue')
+    first=jobs.submit('alice','ask',question='如何排障？')
+    jobs.submit('alice','weekly',start_date='2026-10-19',end_date='2026-10-20')
+    with pytest.raises(ValueError,match='待处理'):
+        jobs.submit('alice','ask',question='x')
+    with pytest.raises(ValueError,match='无权'):
+        jobs.result('bob',first['job_id'])
+    with pytest.raises(ValueError,match='无权'): jobs.result('bob',first['job_id'],admin=True)
+    assert not jobs.listing('bob')
+    claimed=jobs.claim();assert claimed['id']==first['job_id']
+    jobs.finish(first['job_id'],result={'markdown':'Answer'})
+    assert jobs.result('alice',first['job_id'])['result']['markdown']=='Answer'
+    assert jobs.worker_status()['online'] is False
+    jobs.heartbeat();assert jobs.worker_status()['online'] is True
+    for kind,start,end in [('daily','2026-10-19','2026-10-20'),('weekly','2026-10-01','2026-10-20'),('weekly','20261019','20261020')]:
+        with pytest.raises(ValueError): jobs.submit('bob',kind,start_date=start,end_date=end)
+    with pytest.raises(ValueError):jobs.submit('bob','shell',question='id')
+    with pytest.raises(ValueError):jobs.submit('bob','ask',question='x'*2001)
+
+
+def test_pinned_queue_requires_root_fixed_regular_files(tmp_path,monkeypatch):
+    directory=tmp_path/'queue'
+    Jobs(directory)
+    monkeypatch.setenv('KB_AI_REQUIRE_PINNED','1')
+    with pytest.raises((ValueError,FileNotFoundError)):
+        Jobs(directory)
+
+
+@pytest.fixture
+def knowledge(tmp_path):
+    notes=tmp_path/'notes';notes.mkdir()
+    (notes/'数据库连接.md').write_text('# 数据库连接\n检查连接池是否耗尽。\n不要盲目扩大池大小。\n',encoding='utf-8')
+    (notes/'对账.md').write_text('# 对账\n逐笔核对原始账单。\n',encoding='utf-8')
+    return Knowledge(notes,tmp_path/'state')
+
+
+def base_job(kind='ask'):
+    return {'kind':kind,'question':'接口等待很久应该怎么查？','start_date':'2026-10-20',
+            'end_date':'2026-10-20','work_notes':''}
+
+
+def test_semantic_selection_and_grounded_sources(knowledge,tmp_path):
+    seen=[]
+    def fake(prompt,schema,*args):
+        seen.append(prompt)
+        if 'document_index' in prompt:
+            return {'files':[0],'reason':'数据库连接可能相关'}
+        return {'markdown':'检查连接池 [0:2-2]','citations':[{'source_id':0,'start_line':2,'end_line':2}],
+                'missing_information':['缺少现场指标']}
+    answer=process_job(base_job(),knowledge,tmp_path,'unused',infer=fake)
+    assert answer['model']==MODEL
+    assert answer['catalog_notes']==2
+    assert answer['citations'][0]['start_line']==2
+    assert answer['saved'] is False
+    assert '对账.md' in seen[0] and '数据库连接.md' in seen[0]
+    assert '2: ' in seen[1]
+    assert len(list(knowledge.root.rglob('*.md')))==2
+
+
+def test_invalid_citation_is_rejected(knowledge,tmp_path):
+    def fake(prompt,*args):
+        if 'document_index' in prompt:return {'files':[0],'reason':'x'}
+        return {'markdown':'x','citations':[{'source_id':0,'start_line':1,'end_line':999}], 'missing_information':[]}
+    with pytest.raises(ValueError,match='未提供'):
+        process_job(base_job(),knowledge,tmp_path,'unused',infer=fake)
+
+
+def test_markdown_citation_cannot_bypass_structured_validation(knowledge,tmp_path):
+    def fake(prompt,*args):
+        if 'document_index' in prompt:return {'files':[0],'reason':'x'}
+        return {'markdown':'伪造来源 [99:1-2]','citations':[], 'missing_information':[]}
+    with pytest.raises(ValueError,match='未提供'):
+        process_job(base_job(),knowledge,tmp_path,'unused',infer=fake)
+
+
+def test_report_marks_missing_evidence_without_saving(knowledge,tmp_path):
+    def fake(prompt,*args):
+        if 'document_index' in prompt:return {'files':[],'reason':'无本期资料'}
+        assert 'Git提交时间、文件修改时间、历史排障文档不能证明本期完成' in prompt
+        return {'markdown':'# 日报\n缺少本期工作记录。','citations':[], 'missing_information':['请补充本期实际工作记录']}
+    result=process_job(base_job('daily'),knowledge,tmp_path,'unused',infer=fake)
+    assert result['draft'] and not result['saved'] and not result['sources']
+    assert result['evidence_status']=='missing'
+
+
+def test_uncited_answers_are_not_returned_as_supported_facts(knowledge,tmp_path):
+    def fake(prompt,*args):
+        if 'document_index' in prompt:return {'files':[0],'reason':'x'}
+        return {'markdown':'今天已经完成了虚构的三项工作。','citations':[], 'missing_information':[]}
+    for kind in ['ask','daily']:
+        result=process_job(base_job(kind),knowledge,tmp_path,'unused',infer=fake)
+        assert result['evidence_status']=='missing'
+        assert '虚构的三项工作' not in result['markdown']
+
+
+def test_invalid_model_selection_cannot_read_other_paths(knowledge,tmp_path):
+    for files in [[-1],[999],['../outside'],[True]]:
+        with pytest.raises(ValueError,match='无效来源'):
+            process_job(base_job(),knowledge,tmp_path,'unused',infer=lambda *args:{'files':files})
+
+
+@pytest.mark.asyncio
+async def test_ai_http_accounts_and_csrf(accounts):
+    s,a,b=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+        assert (await c.get('/api/admin/ai/jobs')).status_code==401
+        r=await login(c,'qa_viewer');h={'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
+        assert (await c.post('/api/admin/ai/jobs',headers={'Origin':ORIGIN},json={'kind':'ask','question':'x'})).status_code==403
+        r=await c.post('/api/admin/ai/jobs',headers=h,json={'kind':'ask','question':'查对账排障'})
+        assert r.status_code==200
+        job_id=r.json()['job_id']
+        assert (await c.get('/api/admin/ai/result?id='+job_id)).json()['owner']=='qa_viewer'
+        assert len((await c.get('/api/admin/ai/jobs')).json()['jobs'])==1
+        await c.post('/api/admin/logout',headers=h,json={})
+        await login(c)
+        # Administrator also cannot inspect another account's private conversations.
+        assert (await c.get('/api/admin/ai/result?id='+job_id)).status_code==400
+
+
+@pytest.mark.asyncio
+async def test_mcp_ai_uses_authenticated_principal(accounts):
+    from test_admin import basic
+    from test_http import headers
+    s,a,b=accounts
+    async with s.mcp.session_manager.run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+            h=headers();h['Authorization']=basic('qa_viewer')
+            r=await c.post('/mcp',headers=h,json={'jsonrpc':'2.0','id':1,'method':'tools/call',
+                'params':{'name':'kb_ai_ask','arguments':{'question':'如何对账？'}}})
+            assert r.status_code==200 and not r.json()['result'].get('isError')
+            assert s.ai_jobs().listing('qa_viewer')[0]['owner']=='qa_viewer'

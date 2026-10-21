@@ -1,0 +1,33 @@
+[Unit]
+Description=Knowledge MCP HTTPS and automatic IP certificate renewal
+After=network-online.target kb-mcp.service
+Wants=network-online.target
+
+[Service]
+User=kb-https
+Group=kb-https
+Environment=HOME=/var/lib/kb-https
+Environment=XDG_DATA_HOME=/var/lib/kb-https/data
+Environment=XDG_CONFIG_HOME=/var/lib/kb-https/config
+ExecStart=/opt/kb-mcp/caddy run --config /etc/kb-https/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kb-https
+InaccessiblePaths=/opt/agent-kb /var/lib/kb-mcp /var/lib/kb-mcp-library /var/lib/kb-mcp-inbox /var/lib/kb-mcp-export /etc/kb-mcp
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
