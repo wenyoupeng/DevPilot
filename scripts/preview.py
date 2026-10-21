@@ -23,7 +23,7 @@ if __name__=='__main__':
         with jobs.db() as db:
             for index in range(27):
                 ident=secrets.token_hex(16);stamp=now-index*3600 if index<8 else now-(index-6)*86400
-                db.execute('INSERT INTO conversations VALUES(?,?,?,?,?)',(ident,'qa_admin',titles[index%len(titles)],stamp,stamp))
+                db.execute('INSERT INTO conversations(id,owner,title,created,updated) VALUES(?,?,?,?,?)',(ident,'qa_admin',titles[index%len(titles)],stamp,stamp))
                 for turn in range(12 if index==0 else 1):
                     answer={'provider':'qa-synthetic','model':'preview','markdown':
                         '## 先明确核对范围\n\n这是一份**界面验证资料**，不代表真实业务结论。先固定账单日期、批次与唯一流水号，再逐步缩小差异。\n\n'

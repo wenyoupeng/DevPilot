@@ -28,12 +28,13 @@
 | `GET ai/result?id=` | 本人任务结果，增加 `provider`、`attempts`、`confidence` 和引用摘录 |
 | `GET ai/conversations` | 本人近期会话 |
 | `POST ai/conversations/title` | 本人会话重命名，`{id, title}`，名称1–60字符，沿用CSRF与所有者校验 |
+| `POST ai/conversations/delete` | `{id}`，仅本人可删除；排队／生成中需先停止。逻辑删除后列表、历史、结果、SSE及追问均不可访问，原记录继续参与额度统计并按原30天规则清理 |
 | `GET ai/history?id=` | 本人会话历史，最近100条任务 |
 | `POST ai/cancel` | `{id: job_id}`，取消排队或执行中的任务 |
 | `GET ai/events?id=` | SSE；支持 `Last-Event-ID`，或无敏感信息的 `after` 游标 |
 | `GET/POST ai/settings` | 管理员读取／更新 `codex_model`、`devin_model`、`retries` |
 
-SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback、done、failed、cancelled、complete、expired。只流出正文和执行状态，不输出隐藏推理或原始协议日志。断线后恢复已有任务，不重新推理；终态以结果接口为准。
+SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback、done、failed、cancelled、complete、expired、unavailable。只流出正文和执行状态，不输出隐藏推理或原始协议日志。断线后恢复已有任务，不重新推理；终态以结果接口为准。
 
 每账号最多2条 SSE 连接，全局16条，每条最长5分钟；每15秒心跳，检查登录撤销。每任务最多保留2048条事件，游标过期时用当前草稿快照恢复。
 

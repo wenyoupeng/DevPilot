@@ -156,6 +156,8 @@ class AdminWeb:
                 return JSONResponse(self.jobs().history(user['username'],request.query_params.get('id','')))
             if action == 'ai/conversations/title' and post:
                 return JSONResponse(self.jobs().rename(user['username'],body.get('id',''),body.get('title')))
+            if action == 'ai/conversations/delete' and post:
+                return JSONResponse(self.jobs().delete_conversation(user['username'],body.get('id','')))
             if action == 'ai/cancel' and post:
                 return JSONResponse(self.jobs().cancel(user['username'],body.get('id')))
             if action == 'ai/settings' and admin:

@@ -16,11 +16,15 @@ def response(jobs, owner, ident, after, session_check, released):
                 if not await run_in_threadpool(session_check):
                     yield 'event: expired\ndata: {}\n\n'
                     return
-                rows=await run_in_threadpool(jobs.events,owner,ident,cursor)
+                try:
+                    rows=await run_in_threadpool(jobs.events,owner,ident,cursor)
+                    job=await run_in_threadpool(jobs.result,owner,ident)
+                except ValueError:
+                    yield 'event: unavailable\ndata: {}\n\n'
+                    return
                 for row in rows:
                     cursor=max(cursor,row['seq'])
                     yield f"id: {row['seq']}\nevent: {row['kind']}\ndata: {json.dumps(row['payload'],ensure_ascii=False)}\n\n"
-                job=await run_in_threadpool(jobs.result,owner,ident)
                 if job['status'] in {'done','failed','cancelled'}:
                     yield 'event: complete\ndata: '+json.dumps({'status':job['status']})+'\n\n'
                     return
