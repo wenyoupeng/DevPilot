@@ -1,0 +1,178 @@
+"""Agentops-only import/export bridge. Never overwrites a real knowledge document."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import stat
+import time
+
+from wen_ai_workspace.knowledge.core import Knowledge, parts
+
+
+def quarantine(store, path, destination):
+    """Move an untrusted queue entry without following links or opening its contents."""
+    destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+    p = path.split('/')
+    with store.directory(p[:-1]) as fd:
+        target = destination / (str(time.time_ns()) + '-' + secrets.token_hex(8))
+        os.rename(p[-1], target, src_dir_fd=fd)
+    # Rejected submissions are not business originals. Bound their private retention.
+    entries = sorted(destination.iterdir(), key=lambda p: p.name)
+    def size(item):
+        info = item.lstat()
+        if not stat.S_ISDIR(info.st_mode):
+            return info.st_size
+        total, count = 0, 0
+        for base, dirs, files in os.walk(item, followlinks=False):
+            for name in dirs + files:
+                count += 1
+                total += (Path(base) / name).lstat().st_size
+                if count > 4096 or total > 64 * 1024 * 1024:
+                    return 64 * 1024 * 1024 + 1
+        return total
+    sizes = [size(item) for item in entries]
+    while len(entries) > 128 or sum(sizes) > 64 * 1024 * 1024:
+        item = entries.pop(0)
+        sizes.pop(0)
+        assert item.parent == destination
+        if stat.S_ISDIR(item.lstat().st_mode):
+            if not shutil.rmtree.avoids_symlink_attacks:
+                raise RuntimeError('Safe quarantine cleanup is unavailable')
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+
+
+def queue_notes(store, destination, report, directory='', budget=None):
+    budget = budget if budget is not None else [2000]
+    with store.directory(parts(directory, directory=True)) as fd:
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                budget[0] -= 1
+                if budget[0] < 0:
+                    report['queue_scan_incomplete'] = True
+                    return
+                path = '/'.join(filter(None, [directory, entry.name]))
+                info = entry.stat(follow_symlinks=False)
+                is_dir = stat.S_ISDIR(info.st_mode)
+                try:
+                    parts(path, directory=is_dir)
+                    if not is_dir and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                                       or info.st_size > 512 * 1024):
+                        raise ValueError('Not an ordinary bounded Markdown note')
+                except ValueError:
+                    quarantine(store, path, destination)
+                    report['quarantined'] += 1
+                    continue
+                if is_dir:
+                    yield from queue_notes(store, destination, report, path, budget)
+                else:
+                    yield path
+
+
+def run(repo_root, library_root, inbox_root, state_root, status_file):
+    state = Path(state_root)
+    state.mkdir(parents=True, exist_ok=True)
+    with (state / 'bridge.lock').open('a+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        source = Knowledge(repo_root, state, enforce_quota=False)
+        incoming = Knowledge(inbox_root, state)
+        library = Knowledge(library_root, state, enforce_quota=False)
+        if shutil.disk_usage(repo_root).free < 1024 * 1024 * 1024:
+            raise RuntimeError('Less than 1 GiB disk free; import paused')
+        imported, conflicts, rejected, case_conflicts = 0, 0, 0, 0
+        queue_report = {'quarantined': 0, 'queue_scan_incomplete': False}
+        for path in queue_notes(incoming, state / 'quarantine', queue_report):
+            if imported >= 100:
+                break
+            try:
+                raw = incoming.raw(path)
+                text = raw.decode('utf-8-sig')
+            except (ValueError, OSError, UnicodeError):
+                quarantine(incoming, path, state / 'quarantine')
+                queue_report['quarantined'] += 1
+                rejected += 1
+                continue
+            try:
+                saved = source.save(path, text)
+                case_conflicts += int(saved.get('case_conflict', False))
+            except (ValueError, FileExistsError, IsADirectoryError, NotADirectoryError):
+                # Never replace the existing source. Preserve a conflicting submission as a draft.
+                draft = 'MCP收件箱/冲突稿/' + str(time.time_ns()) + '-' + secrets.token_hex(6) + '.md'
+                body = ('---\nrequested_path: ' + json.dumps(path, ensure_ascii=False) +
+                        '\nstatus: name_conflict_original_unchanged\n---\n\n' + text)
+                if len(body.encode()) > 512 * 1024:
+                    quarantine(incoming, path, state / 'quarantine')
+                    queue_report['quarantined'] += 1
+                    rejected += 1
+                    continue
+                source.save(draft, body)
+                conflicts += 1
+            # This is the private queue, not the real note. Remove only a successfully imported item.
+            if incoming.raw(path) == raw:
+                p = parts(path)
+                with incoming.directory(p[:-1]) as fd:
+                    os.unlink(p[-1], dir_fd=fd)
+                for depth in range(len(p) - 1, 0, -1):
+                    try:
+                        with incoming.directory(p[:depth - 1]) as fd:
+                            os.rmdir(p[depth - 1], dir_fd=fd)
+                    except OSError:
+                        break
+            imported += 1
+        # The public service reads only this filtered mirror; it cannot reach the source repository.
+        seen, copied, read_errors = set(), 0, 0
+        scan_state = {}
+        for path in source._notes(scan_state=scan_state):
+            try:
+                raw = source.raw(path)
+            except (OSError, ValueError, UnicodeError):
+                read_errors += 1
+                continue
+            p = parts(path)
+            with library.directory(p[:-1], create=True) as fd:
+                temp = '.export-' + secrets.token_hex(12)
+                try:
+                    f = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                0o640, dir_fd=fd)
+                    with os.fdopen(f, 'wb') as stream:
+                        stream.write(raw)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(temp, p[-1], src_dir_fd=fd, dst_dir_fd=fd)
+                finally:
+                    try:
+                        os.unlink(temp, dir_fd=fd)
+                    except FileNotFoundError:
+                        pass
+            seen.add(path)
+            copied += 1
+        complete = not scan_state.get('incomplete', False) and read_errors == 0
+        if complete:
+            for old in library._notes():
+                if old not in seen:
+                    p = parts(old)
+                    with library.directory(p[:-1]) as fd:
+                        os.unlink(p[-1], dir_fd=fd)
+        status = {'observed_at': time.time(), 'exported_notes': copied, 'imported_notes': imported,
+                  'conflict_drafts': conflicts, 'rejected_queue_entries': rejected,
+                  'windows_case_conflicts': case_conflicts,
+                  'bounded_export': True,
+                  'complete': complete, 'read_errors': read_errors,
+                  'quarantined_queue_entries': queue_report['quarantined'],
+                  'queue_scan_incomplete': queue_report['queue_scan_incomplete'],
+                  'note': 'Only Markdown mirror is exposed; originals are never overwritten by MCP.'}
+        target = Path(status_file)
+        temp = target.with_suffix('.tmp')
+        temp.write_text(json.dumps(status))
+        temp.chmod(0o640)
+        os.replace(temp, target)
+        return status
+
+
+if __name__ == '__main__':
+    run('/opt/agent-kb/wen-knowledge-base/中国旅游集团',
+        '/var/lib/kb-mcp-library/中国旅游集团', '/var/lib/kb-mcp-inbox',
+        '/var/lib/kb-mcp-export', '/var/lib/kb-mcp-status/library.json')

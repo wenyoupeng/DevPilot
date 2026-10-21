@@ -1,0 +1,325 @@
+"""Conservative two-way Git sync; credentials are supplied by Git/SSH, never here."""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from urllib.parse import quote
+
+
+class SyncError(Exception):
+    pass
+
+
+ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
+
+
+def git(repo, *args, check=True, input_data=None):
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "credential.interactive=never", "-C", str(repo), *args],
+            env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            input=input_data, stdin=subprocess.DEVNULL if input_data is None else None,
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SyncError("Git operation timed out: " + args[0]) from exc
+    if check and proc.returncode:
+        # Deliberately do not log Git's stderr, which can contain credential URLs.
+        raise SyncError("Git operation failed: " + args[0])
+    return proc
+
+
+def navigation(repo):
+    files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
+    organization = repo / "中国旅游集团"
+    is_junction = getattr(organization, "is_junction", lambda: False)
+    if not organization.is_dir() or organization.is_symlink() or is_junction() or organization.is_mount() or organization.resolve().parent != repo.resolve():
+        raise SyncError("Organization content must be a real directory within the repository")
+    content_root = organization
+    prefix = "中国旅游集团/"
+    groups = {name: [] for name in ["开发与 AI 规范", "经验与技术沉淀", "问题排查与 Bug", "日报周报", "工作模板", "项目与其他资料"]}
+    for raw in files.split(b"\0"):
+        if not raw:
+            continue
+        name = raw.decode("utf-8")
+        if excluded(name) or not (repo / name).is_file() or (repo / name).is_symlink():
+            continue
+        if prefix:
+            if not name.startswith(prefix):
+                continue
+            name = name[len(prefix):]
+        if not name.endswith(".md") or name in ("知识导航.md", "同步使用说明.md"):
+            continue
+        if name.startswith("模板/"):
+            group = "工作模板"
+        elif "规范" in name:
+            group = "开发与 AI 规范"
+        elif "日报和周报/" in name:
+            group = "日报周报"
+        elif any(word in name for word in ("排查", "/Bug/", "Bug修复")):
+            group = "问题排查与 Bug"
+        elif any(word in name for word in ("经验", "技术沉淀", "最佳实践", "性能优化")):
+            group = "经验与技术沉淀"
+        else:
+            group = "项目与其他资料"
+        groups[group].append(name)
+    lines = ["# Wen知识库 · 分类导航", "", "保留原有 Obsidian 目录与双链；本页提供可在 Gitee 中打开的普通 Markdown 链接。", "", "[同步与冲突处理说明](同步使用说明.md)", ""]
+    for title, names in groups.items():
+        lines.extend([f"## {title}（{len(names)}）", ""])
+        for name in sorted(set(names), key=str.casefold):
+            label = name[:-3].replace("[", r"\[").replace("]", r"\]")
+            lines.append(f"- [{label}]({quote(name, safe='/')})")
+        lines.append("")
+    target = content_root / "知识导航.md"
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise SyncError("Navigation destination must be a regular file")
+    generated = "\n".join(lines)
+    digest = hashlib.sha256(generated.encode("utf-8")).hexdigest()
+    block = "<!-- WEN_KB_NAV_BEGIN sha256:" + digest + " -->\n" + generated + "\n<!-- WEN_KB_NAV_END -->"
+    previous = target.read_text(encoding="utf-8") if target.exists() else ""
+    managed = re.search(r"<!-- WEN_KB_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- WEN_KB_NAV_END -->", previous, re.S)
+    if managed:
+        if hashlib.sha256(managed[2].encode("utf-8")).hexdigest() != managed[1]:
+            raise SyncError("Generated navigation was manually edited; move custom content outside its managed markers")
+        content = previous[:managed.start()] + block + previous[managed.end():]
+    elif previous == generated or not previous:
+        content = block + "\n\n<!-- 可在本标记后添加手工笔记或导航，自动同步会保留。 -->\n"
+    else:
+        # Never replace existing unmarked user prose during adoption.
+        content = previous.rstrip() + "\n\n" + block + "\n"
+    if previous != content:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", suffix=".tmp", prefix=".kb-nav-", dir=content_root, delete=False) as stream:
+            stream.write(content)
+            temporary = Path(stream.name)
+        os.replace(temporary, target)
+
+
+def excluded(name):
+    path = Path(name)
+    prohibited = {"账号管理", ".obsidian", "temp", ".trash", ".env", ".ssh", "node_modules", "__pycache__"}
+    return (
+        any(part.casefold() in prohibited or part.casefold().startswith(".env.") for part in path.parts)
+        or path.suffix.lower() in {".pem", ".key", ".pfx", ".p12", ".kdbx", ".log", ".tmp"}
+        or path.name.casefold() in {"credentials.json", "secrets.json"}
+        or path.name.casefold().startswith(("id_rsa", "id_ed25519"))
+    )
+
+
+def check_secrets(repo, tree=None):
+    if tree is None:
+        entries = git(repo, "ls-files", "--stage", "-z").stdout
+    else:
+        entries = git(repo, "ls-tree", "-r", "-z", tree).stdout
+    objects = {}
+    seen_paths = {}
+    binary_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".7z", ".rar", ".mp4", ".mov", ".mp3", ".wav", ".woff", ".woff2", ".ttf", ".exe", ".dll"}
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_name = entry.split(b"\t", 1)
+        fields = metadata.split()
+        mode, oid = fields[0], fields[2] if tree else fields[1]
+        name = raw_name.decode("utf-8")
+        parts = name.split("/")
+        if not parts or any(not part or part in (".", "..") or part.casefold() == ".git" or part.endswith((".", " ")) or re.search(r'[<>:"\\|?*\x00-\x1f]', part) or re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?', part, re.I) for part in parts):
+            raise SyncError("Filename is not safe for Windows synchronization: " + name)
+        for count in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:count])
+            canonical = seen_paths.setdefault(prefix.casefold(), prefix)
+            if canonical != prefix:
+                raise SyncError("Case-insensitive filename collision: " + name)
+        if excluded(name):
+            raise SyncError("Excluded path is tracked: " + name)
+        if mode not in (b"100644", b"100755"):
+            raise SyncError("Only regular files may be synchronized: " + name)
+        if Path(name).suffix.casefold() in binary_exts:
+            continue
+        objects.setdefault(oid, []).append(name)
+    patterns = [
+        re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----"),
+        re.compile(rb"\b(?:LTAI[A-Za-z0-9]{16,}|AKIA[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{24,})\b"),
+        re.compile(rb"https?://[^\s/:@]+:[^\s/@]+@", re.I),
+        re.compile(rb"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b"),
+    ]
+    if not objects:
+        return
+    sizes = git(repo, "cat-file", "--batch-check", input_data=b"\n".join(objects) + b"\n").stdout
+    total = 0
+    for row in sizes.splitlines():
+        oid, kind, length = row.split()
+        size = int(length)
+        if kind != b"blob" or size > 8 * 1024 * 1024:
+            raise SyncError("Large or unexpected text object requires manual review: " + objects[oid][0])
+        total += size
+    if total > 64 * 1024 * 1024:
+        raise SyncError("Text scan exceeds 64 MiB; review the repository before synchronization")
+    payload = git(repo, "cat-file", "--batch", input_data=b"\n".join(objects) + b"\n").stdout
+    offset = 0
+    for oid, names in objects.items():
+        end = payload.index(b"\n", offset)
+        header = payload[offset:end].split()
+        if len(header) != 3 or header[0] != oid or header[1] != b"blob":
+            raise SyncError("Unexpected Git object while checking files")
+        size = int(header[2])
+        data = payload[end + 1:end + 1 + size]
+        offset = end + 1 + size + 1
+        if b"\0" in data:
+            continue
+        if any(pattern.search(data) for pattern in patterns):
+            raise SyncError("Potential credential detected; review locally: " + names[0])
+
+
+def synchronize(repo, branch, state_dir, repo_id, resume_merge=False):
+    if git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip() != str(repo):
+        # Resolve case and separators on Windows before rejecting.
+        root = Path(git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
+        if root != repo:
+            raise SyncError("Unexpected Git root")
+    current = git(repo, "branch", "--show-current").stdout.decode().strip()
+    if current != branch:
+        raise SyncError("Expected branch " + branch + ", found " + current)
+    allowed_remotes = {
+        "https://gitee.com/wen155/wen-knowledge-base.git",
+        "git@gitee-wen-kb:wen155/wen-knowledge-base.git",
+        "git@gitee.com:wen155/wen-knowledge-base.git",
+    }
+    for option in ((), ("--push",)):
+        urls = git(repo, "remote", "get-url", *option, "--all", "origin").stdout.decode().splitlines()
+        if not urls or any(url not in allowed_remotes for url in urls):
+            raise SyncError("Origin must point to the expected Wen knowledge repository")
+    if git(repo, "ls-files", "-u").stdout:
+        raise SyncError("Unresolved conflicts already exist")
+    for state in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"):
+        location = git(repo, "rev-parse", "--git-path", state).stdout.decode().strip()
+        location = Path(location)
+        if (location if location.is_absolute() else repo / location).exists():
+            raise SyncError("An existing Git operation must be finished first")
+    scratch = state_dir / (repo_id + "-merge")
+    if scratch.is_symlink() or scratch.resolve().parent != state_dir.resolve():
+        raise SyncError("Unexpected merge workspace location")
+    if resume_merge:
+        if not scratch.is_dir():
+            raise SyncError("No retained merge workspace exists")
+        common = git(scratch, "rev-parse", "--git-common-dir").stdout.decode().strip()
+        common = Path(common)
+        common = (common if common.is_absolute() else scratch / common).resolve()
+        expected_common = git(repo, "rev-parse", "--git-common-dir").stdout.decode().strip()
+        expected_common = Path(expected_common)
+        expected_common = (expected_common if expected_common.is_absolute() else repo / expected_common).resolve()
+        if common != expected_common:
+            raise SyncError("Retained merge workspace belongs to another repository")
+        if git(repo, "status", "--porcelain").stdout or git(scratch, "status", "--porcelain").stdout:
+            raise SyncError("Commit or preserve remaining edits in both workspaces before resuming")
+        if git(scratch, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0:
+            raise SyncError("Finish and commit the retained merge before resuming")
+        merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
+        if git(repo, "merge-base", "--is-ancestor", "HEAD", merged_head, check=False).returncode:
+            raise SyncError("Merge the live main branch into the retained workspace before resuming")
+        check_secrets(repo, "HEAD")
+        check_secrets(scratch, "HEAD")
+        git(repo, "merge", "--ff-only", "--no-edit", merged_head)
+        git(repo, "worktree", "remove", str(scratch))
+        git(repo, "push", "origin", "HEAD:" + branch)
+        return merged_head
+    check_secrets(repo)
+    navigation(repo)
+    git(repo, "add", "--all")
+    check_secrets(repo)
+    if git(repo, "diff", "--cached", "--quiet", check=False).returncode:
+        stamp = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+        git(repo, "commit", "-m", "知识库同步：" + stamp)
+    check_secrets(repo, "HEAD")
+    if git(repo, "status", "--porcelain").stdout:
+        raise SyncError("Documents changed after commit; retained for the next run")
+    remote_head = git(repo, "ls-remote", "--heads", "origin", "refs/heads/" + branch).stdout
+    if not remote_head:
+        git(repo, "push", "-u", "origin", "HEAD:" + branch)
+        return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+    git(repo, "fetch", "origin", "refs/heads/" + branch + ":refs/remotes/origin/" + branch)
+    check_secrets(repo, "origin/" + branch)
+    if git(repo, "merge-base", "HEAD", "origin/" + branch, check=False).returncode:
+        raise SyncError("Local and remote history must share an initial commit; reconcile manually")
+    if scratch.exists():
+        raise SyncError("Previous merge workspace requires review: " + str(scratch))
+    git(repo, "worktree", "add", "--detach", str(scratch), "HEAD")
+    merged = git(scratch, "merge", "--no-edit", "--no-stat", "origin/" + branch, check=False)
+    if merged.returncode:
+        # Original documents and both commits are untouched. Keep the separate
+        # conflict workspace for inspection; never abort a live Obsidian merge.
+        raise SyncError("Merge stopped; originals retained. Review merge workspace: " + str(scratch))
+    check_secrets(scratch, "HEAD")
+    merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
+    git(repo, "worktree", "remove", str(scratch))
+    if git(repo, "status", "--porcelain").stdout:
+        raise SyncError("Documents changed during synchronization; retained for the next run")
+    git(repo, "merge", "--ff-only", "--no-edit", merged_head)
+    git(repo, "push", "origin", "HEAD:" + branch)
+    return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--branch", default="main", choices=["main"])
+    parser.add_argument("--index-only", action="store_true")
+    parser.add_argument("--check-staged", action="store_true")
+    parser.add_argument("--resume-merge", action="store_true")
+    args = parser.parse_args()
+    repo = args.repo.resolve()
+    if args.index_only:
+        navigation(repo)
+        return
+    if args.check_staged:
+        check_secrets(repo)
+        print("Staged credential check passed (text patterns; binary attachments are not inspected).")
+        return
+    state_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local/state"))) / "WenKnowledgeSync"
+    if state_dir.is_symlink() or repo == state_dir.resolve() or repo in state_dir.resolve().parents:
+        raise SyncError("State directory must be outside the knowledge repository")
+    state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        os.chmod(state_dir, 0o700)
+    repo_id = hashlib.sha256(str(repo).encode()).hexdigest()[:16]
+    lock_file = (state_dir / (repo_id + ".lock")).open("a+b")
+    lock_file.seek(0)
+    if os.name == "nt":
+        import msvcrt
+        if lock_file.read(1) == b"":
+            lock_file.write(b"0")
+            lock_file.flush()
+        lock_file.seek(0)
+        try:
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            print("Another synchronization is running.")
+            lock_file.close()
+            raise SystemExit(3)
+    else:
+        import fcntl
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Another synchronization is running.")
+            lock_file.close()
+            raise SystemExit(3)
+    report = {"time": dt.datetime.now().astimezone().isoformat(), "repo": str(repo)}
+    try:
+        report.update(status="ok", commit=synchronize(repo, args.branch, state_dir, repo_id, args.resume_merge))
+        print("Knowledge synchronization completed: " + report["commit"])
+    except (SyncError, OSError) as exc:
+        report.update(status="failed", error=str(exc))
+        print("Synchronization stopped: " + str(exc), file=sys.stderr)
+        raise SystemExit(1)
+    finally:
+        (state_dir / (repo_id + "-last-run.json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        lock_file.close()
+
+
+if __name__ == "__main__":
+    main()

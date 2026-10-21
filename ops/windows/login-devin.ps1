@@ -1,0 +1,5 @@
+﻿$Host.UI.RawUI.WindowTitle = 'Aliyun - Devin Login'
+Write-Host 'Authorize Devin for your Aliyun server. Paste any required token ONLY here.'
+ssh -t -o BatchMode=yes -o ConnectTimeout=10 aliyun 'umask 077; proxy-run devin auth login --force-manual-token-flow; proxy-run devin auth status'
+Write-Host 'Tell Codex when complete. Do not paste passwords or tokens in chat.'
+Read-Host 'Press Enter to close this window'

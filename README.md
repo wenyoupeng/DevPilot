@@ -1,0 +1,47 @@
+# Wen AI Workspace
+
+私有知识库 MCP、账号管理、持续问答与日报周报工程。知识库正文独立保存在 `wen-knowledge-base` 仓库，本仓库只管理程序和运维工具。
+
+## 入口
+
+- 管理台：`https://39.105.127.172/admin/`
+- MCP：`https://39.105.127.172/mcp`，沿用 HTTPS 账号密码验证。
+- 服务器连接：`ssh aliyun`。
+- [逐目录、逐文件说明](docs/directory-guide.md)
+- [执行逻辑与接口](docs/architecture.md)
+- [部署、回滚和日常使用](docs/operations.md)
+- [安全边界](docs/security.md)
+- [验证记录](docs/verification.md)
+
+## 目录
+
+| 路径 | 用途 |
+| --- | --- |
+| `src/wen_ai_workspace/api` | MCP、后台 HTTP 和 SSE 接口 |
+| `src/wen_ai_workspace/auth` | SQLite 账号、密码和权限 |
+| `src/wen_ai_workspace/knowledge` | 安全文档读写、收件箱导入和镜像 |
+| `src/wen_ai_workspace/ai` | AI 执行、来源校验、重试与转交 |
+| `src/wen_ai_workspace/sync` | 本地与服务器的 Git 协作同步 |
+| `src/wen_ai_workspace/web` | 随 Python 包一起发布的页面与样式 |
+| `ops` | Linux 服务模板和 Windows 工具；历史一次性安装脚本单独归档 |
+| `scripts` | 打包、验证和客户端配置入口 |
+| `tests` | 使用临时目录和虚构文档的自动化测试 |
+| `config` | 无密码的配置示例 |
+| `docs` | 架构、目录文件说明、运维和验证文档 |
+
+## 开发
+
+Python 3.12+；完整服务与安全文件操作测试在 Linux 执行。
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -e '.[test]'
+.venv/bin/python -m pytest -q
+python3 scripts/build_release.py
+```
+
+Codex 优先使用 `gpt-6-luna`。备用 Devin 模型初始为 `swe-2-high`，管理员可在 AI 页面配置。额度不足直接转交；临时网络错误有限重试。页面展示真实文本增量、来源、证据等级与执行记录。
+
+会话仅本人可见，保留30天；模型回答不会自动写入知识库。保存新文档仍需要管理员明确确认。
+
+首次整理前的原始文件和本机运行资料保存在仓库外的 `E:\DevPilot-backups\20261021-before-upgrade`，不会上传 Git。
