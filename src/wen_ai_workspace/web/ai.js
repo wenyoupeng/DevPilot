@@ -79,7 +79,8 @@ async function renderAI(root){
    const row=el('div','conversation-row'+(c.id===conversation?' selected':''));row.setAttribute('role','listitem');row.dataset.conversation=c.id;
    const select=button('',()=>openConversation(c.id),'conversation-select');select.title=displayTitle(c.title);select.setAttribute('aria-label',displayTitle(c.title));if(c.id===conversation)select.setAttribute('aria-current','true');
    select.append(el('span','conversation-title',displayTitle(c.title)),el('span','conversation-meta',shortTime(c.updated)));
-   const rename=iconButton('edit','重命名会话：'+displayTitle(c.title),()=>renameConversation(c,rename));row.append(select,rename);list.append(row);
+   const rename=iconButton('edit','重命名会话：'+displayTitle(c.title),()=>renameConversation(c,rename));
+   const remove=iconButton('trash','删除会话：'+displayTitle(c.title),()=>deleteConversation(c,remove));remove.classList.add('delete-conversation');row.append(select,rename,remove);list.append(row);
   }
   if(!filtered.length)list.append(el('p','empty',term?'没有找到匹配的会话。':'还没有会话，开始一次提问。'));
  }
@@ -92,6 +93,12 @@ async function renderAI(root){
  function renameConversation(c,trigger){
   const d=dialog('会话名称',trigger),f=el('form'),label=el('label','','名称'),input=el('input'),message=el('p','error'),save=el('button','primary','保存名称');save.type='submit';input.value=c.title||'';input.maxLength=60;input.required=true;label.append(input);f.append(label,message,save);d.append(f);
   f.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('ai/conversations/title',{id:c.id,title:input.value});if(!valid())return;d.close();await refreshList();if(!valid())return;const row=Array.from(list.children).find(r=>r.dataset.conversation===c.id);(row?.querySelector('.icon-button')||search).focus();toast('会话名称已更新');}catch(e){message.textContent=e.message;}finally{save.disabled=false;}};d.showModal();input.focus();input.select();
+ }
+ function deleteConversation(c,trigger){
+  const d=dialog('删除会话',trigger),name=el('p','',displayTitle(c.title)),hint=el('p','muted','删除后，此会话及问答记录将不再显示或用于追问。已保存到知识库的文档不受影响。正在生成的回答需先停止。'),message=el('p','error'),actions=el('div','actions');message.setAttribute('role','alert');
+  const cancel=button('取消',()=>d.close()),confirm=button('确认删除',async()=>{
+   try{await api('ai/conversations/delete',{id:c.id});if(!valid())return;d.close();if(conversation===c.id)await openConversation('');await refreshList();if(!valid())return;search.focus();toast('会话已删除');}catch(e){message.textContent=e.message;}
+  },'primary danger-button');actions.append(cancel,confirm);d.append(name,hint,message,actions);d.showModal();cancel.focus();
  }
  async function openSettings(trigger){
   const config=await api('ai/settings');if(!valid())return;const d=dialog('AI 引擎设置',trigger),f=el('form');
@@ -141,6 +148,7 @@ async function renderAI(root){
   on('retry',event=>{const x=JSON.parse(event.data);label.textContent=x.wait_seconds+'秒后重试';});
   on('fallback',event=>{const x=JSON.parse(event.data);label.textContent='Devin 正在接管任务';});
   on('expired',()=>{source.close();activeJob=null;setBusy();label.textContent='登录已失效，请刷新并重新登录';});
+  on('unavailable',async()=>{source.close();activeJob=null;setBusy();try{await openConversation('');await refreshList();if(valid())toast('此会话已删除或过期');}catch(e){if(valid())error.textContent=e.message;}});
   on('complete',async()=>{
    source.close();try{const result=await api('ai/result?id='+job.job_id);if(!valid()||stream!==source)return;renderAnswer(box,result);announce.textContent='本轮回答已更新，可查阅正文与参考资料';scrollBottom();await refreshList();}catch(e){if(valid())error.textContent=e.message;}finally{if(valid()&&stream===source){activeJob=null;setBusy();}}
   });source.onerror=async()=>{

@@ -135,6 +135,71 @@ async def test_rename_http_csrf_owner_and_new_asset(accounts):
         assert (await client.post('/api/admin/ai/conversations/title',json=payload,headers=headers)).status_code==400
 
 
+def test_deleted_conversation_is_private_inaccessible_and_keeps_quota(tmp_path):
+    jobs=Jobs(tmp_path/'queue');created=task(jobs,request_id='delete-request-1');ident=created['conversation_id']
+    with pytest.raises(ValueError):jobs.delete_conversation('bobby',ident)
+    with pytest.raises(ValueError,match='停止'):jobs.delete_conversation('alice',ident)
+    jobs.cancel('alice',created['job_id']);jobs.delete_conversation('alice',ident)
+    assert jobs.conversations('alice')==[] and jobs.listing('alice')==[]
+    for action in [lambda:jobs.history('alice',ident),lambda:jobs.rename('alice',ident,'x'),
+                   lambda:jobs.result('alice',created['job_id']),lambda:jobs.events('alice',created['job_id']),
+                   lambda:task(jobs,conversation_id=ident),lambda:task(jobs,request_id='delete-request-1')]:
+        with pytest.raises(ValueError):action()
+    with jobs.db() as db:assert db.execute('SELECT count(*) FROM jobs').fetchone()[0]==1
+    with pytest.raises(ValueError):jobs.delete_conversation('alice',ident)
+    assert Jobs(tmp_path/'queue').conversations('alice')==[]
+
+
+def test_delete_rejects_running_job_and_preserves_other_conversations(tmp_path):
+    jobs=Jobs(tmp_path/'queue');a=task(jobs);b=task(jobs,'bobby');claimed=jobs.claim()
+    with pytest.raises(ValueError,match='停止'):jobs.delete_conversation('alice',a['conversation_id'])
+    jobs.finish(a['job_id'],result={'markdown':'done'},claim_token=claimed['claim_token'])
+    jobs.delete_conversation('alice',a['conversation_id'])
+    assert jobs.history('bobby',b['conversation_id'])['messages'][0]['job_id']==b['job_id']
+
+
+def test_delete_schema_migration_keeps_existing_history(tmp_path):
+    jobs=Jobs(tmp_path/'queue');created=task(jobs);jobs.cancel('alice',created['job_id'])
+    with jobs.db() as db:db.execute('ALTER TABLE conversations DROP COLUMN deleted_at')
+    migrated=Jobs(tmp_path/'queue')
+    assert migrated.history('alice',created['conversation_id'])['messages'][0]['status']=='cancelled'
+    migrated.delete_conversation('alice',created['conversation_id'])
+    assert migrated.conversations('alice')==[]
+    assert task(migrated)['conversation_id']!=created['conversation_id']
+
+
+@pytest.mark.asyncio
+async def test_delete_http_requires_csrf_and_owner(accounts):
+    server,_,_=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
+        logged=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':logged.json()['csrf']}
+        created=(await client.post('/api/admin/ai/jobs',headers=headers,json={'kind':'ask','question':'x'})).json()
+        payload={'id':created['conversation_id']}
+        for invalid in [[],{},None,12,'not-an-id']:
+            assert (await client.post('/api/admin/ai/conversations/delete',json={'id':invalid},headers=headers)).status_code==400
+        assert (await client.post('/api/admin/ai/conversations/delete',json=payload,headers={'Origin':ORIGIN})).status_code==403
+        assert (await client.post('/api/admin/ai/conversations/delete',json=payload,headers=headers)).status_code==400
+        await client.post('/api/admin/ai/cancel',json={'id':created['job_id']},headers=headers)
+        await client.post('/api/admin/logout',headers=headers,json={});logged=await login(client)
+        headers['X-CSRF-Token']=logged.json()['csrf']
+        assert (await client.post('/api/admin/ai/conversations/delete',json=payload,headers=headers)).status_code==400
+        await client.post('/api/admin/logout',headers=headers,json={});logged=await login(client,'qa_viewer')
+        headers['X-CSRF-Token']=logged.json()['csrf']
+        assert (await client.post('/api/admin/ai/conversations/delete',json=payload,headers=headers)).json()['ok']
+        assert (await client.get('/api/admin/ai/history?id='+created['conversation_id'])).status_code==400
+
+
+@pytest.mark.asyncio
+async def test_sse_deleted_conversation_closes_and_releases():
+    from wen_ai_workspace.api.stream import response
+    class Gone:
+        def events(self,*args):raise ValueError('unavailable')
+    released=[]
+    reply=response(Gone(),'alice','id',0,lambda:True,lambda:released.append(True))
+    chunks=[chunk async for chunk in reply.body_iterator]
+    assert chunks==['event: unavailable\ndata: {}\n\n'] and released==[True]
+
+
 @pytest.mark.parametrize('message,code,retryable',[
     ('UsageLimitExceeded','quota_exhausted',False),('insufficient_quota','quota_exhausted',False),
     ('429 rate_limit','rate_limited',True),('401 unauthorized','auth_failed',False),
