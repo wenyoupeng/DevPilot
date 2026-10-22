@@ -30,6 +30,7 @@ STATUS = os.environ.get('KB_STATUS_FILE', '/opt/agent-kb/mcp-server/status/sync.
 PUBLIC_HOST = '39.105.127.172'
 role = contextvars.ContextVar('kb_role', default='none')
 principal = contextvars.ContextVar('kb_principal', default='')
+key_company = contextvars.ContextVar('kb_key_company', default=None)
 legacy_principal = contextvars.ContextVar('kb_legacy_principal', default=False)
 kb = Knowledge(ROOT, STATE)
 inbox = Knowledge(INBOX, STATE)
@@ -184,7 +185,7 @@ async def client_eval(request: Request):
         if not account or account['role']!='admin' or info.get('restricted') or not info.get('shared_read'):
             return JSONResponse({'error':'评测需要管理员及完整公司项目权限'},403)
         action=request.path_params['action'];jobs=ai_jobs()
-        if action=='settings' and request.method=='GET':return JSONResponse(jobs.settings(),headers={'Cache-Control':'no-store'})
+        if action=='settings' and request.method=='GET':return JSONResponse(jobs.settings(company=company),headers={'Cache-Control':'no-store'})
         if action=='result' and request.method=='GET':
             ident=request.query_params.get('id')
             jobs.authorize_scope(actor,company,store.access_scope(actor,company),job_id=ident)
@@ -208,7 +209,7 @@ security = TransportSecuritySettings(
 inner = mcp.streamable_http_app(transport_security=security, stateless_http=True, json_response=True)
 store = AuthStore(STATE, AUTH)
 from wen_ai_workspace.knowledge.tenants import Tenants
-tenants = Tenants(store,ROOT,INBOX,STATE,lambda:legacy_principal.get())
+tenants = Tenants(store,ROOT,INBOX,STATE,lambda:legacy_principal.get(),lambda:key_company.get())
 # Backend can publish only an inert roster; bridge validates names and provisions fixed roots.
 tenants.publish()
 
@@ -247,6 +248,14 @@ class BearerGate:
         if granted == 'none':
             return await JSONResponse({'error': 'unauthorized'}, 401,
                                       headers={'WWW-Authenticate': 'Bearer realm="kb-mcp"'})(scope, receive, send)
+        bound=identity.get('company','中国旅游集团')
+        if scope['path']=='/mcp' and bound!='中国旅游集团':
+            return await JSONResponse({'error':'Use the company MCP endpoint'},403)(scope,receive,send)
+        if scope['path'].startswith('/mcp/'):
+            try:requested=store.company_name(scope['path'][5:])
+            except ValueError:return await JSONResponse({'error':'Company not found'},404)(scope,receive,send)
+            if requested!=bound:return await JSONResponse({'error':'Key company mismatch'},403)(scope,receive,send)
+            scope=dict(scope,path='/mcp',raw_path=b'/mcp')
         now = time.monotonic()
         window = [t for t in self.request_windows.get(digest, []) if t > now - 60]
         if len(window) >= 120:
@@ -269,6 +278,7 @@ class BearerGate:
                 break
         async def replay():
             return chunks.pop(0) if chunks else await receive()
+        company_token=key_company.set(bound)
         token = role.set(granted)
         actor_token = principal.set(actor)
         legacy_token = legacy_principal.set(is_legacy)
@@ -291,6 +301,7 @@ class BearerGate:
         try:
             await self.wrapped(scope, replay, observed)
         finally:
+            key_company.reset(company_token)
             role.reset(token)
             principal.reset(actor_token)
             legacy_principal.reset(legacy_token)

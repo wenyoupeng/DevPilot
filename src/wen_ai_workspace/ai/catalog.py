@@ -94,7 +94,7 @@ def codex_models(root, binary):
                     os.chmod(dest,0o600);os.replace(dest,source)
 
 
-def refresh_models(jobs, root, binary):
+def refresh_models(jobs, root, binary,company='中国旅游集团'):
     for provider in ('codex','devin','deepseek'):
         try:
             if provider=='codex':
@@ -102,10 +102,10 @@ def refresh_models(jobs, root, binary):
             elif provider=='devin':
                 models=devin_models(root)
             else:
-                config=jobs.settings()
+                config=jobs.settings(company=company)
                 if not config['deepseek_key_configured']:
-                    jobs.save_models(provider,{'models':[],'error':'请先保存 API Key，再刷新模型目录'});continue
-                key=jobs.api_key(config['credential_revision'])
+                    jobs.save_models(provider,{'models':[],'error':'请先保存 API Key，再刷新模型目录'},company);continue
+                key=jobs.api_key(config['credential_revision'],company)
                 deadline=time.monotonic()+25
                 with httpx.Client(trust_env=False,follow_redirects=False,timeout=10) as client:
                     with client.stream('GET','https://api.deepseek.com/models',headers={'Authorization':'Bearer '+key}) as response:
@@ -117,7 +117,7 @@ def refresh_models(jobs, root, binary):
                             if len(raw)>1024*1024:raise ValueError('目录体积超限')
                 models=model_rows(json.loads(raw).get('data',[]))
             if not models:raise ValueError('目录为空')
-            jobs.save_models(provider,{'models':models,'error':None,'source':'official_cli' if provider!='deepseek' else 'official_api'})
+            jobs.save_models(provider,{'models':models,'error':None,'source':'official_cli' if provider!='deepseek' else 'official_api'},company)
         except (ValueError,OSError,KeyError,TypeError,AttributeError,subprocess.TimeoutExpired,httpx.HTTPError):
-            old=jobs.models().get(provider,{})
-            jobs.save_models(provider,{'models':old.get('models',[]),'error':'模型目录刷新失败；已保留上次目录，可填写模型标识后重试','source':old.get('source')})
+            old=jobs.models(company).get(provider,{})
+            jobs.save_models(provider,{'models':old.get('models',[]),'error':'模型目录刷新失败；已保留上次目录，可填写模型标识后重试','source':old.get('source')},company)

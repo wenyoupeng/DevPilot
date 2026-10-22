@@ -10,7 +10,7 @@
 <section id="login" class="login-layout" hidden>
  <div class="login-story">
   <a class="brand" href="/admin/" aria-label="文序首页"><span class="brand-icon">文</span><span>文序<small>知识工作台</small></span></a>
-  <div class="login-editorial"><span class="login-kicker">中国旅游集团 · 私有知识空间</span><h1>把知识留住。<br>让工作有据。</h1><p>从一次排障到一套方法，<br>让每一份积累都有迹可循。</p>
+  <div class="login-editorial"><span class="login-kicker">独立公司 · 私有知识空间</span><h1>把知识留住。<br>让工作有据。</h1><p>从一次排障到一套方法，<br>让每一份积累都有迹可循。</p>
    <div class="knowledge-map" aria-hidden="true"><svg viewBox="0 0 440 210" fill="none"><path d="M24 170C100 170 68 45 164 45s56 125 154 125 70-90 106-90" stroke="currentColor" stroke-width="1.5"/><circle cx="24" cy="170" r="5"/><circle cx="164" cy="45" r="5"/><circle cx="318" cy="170" r="5"/><circle cx="424" cy="80" r="5"/></svg><span class="map-label map-a">经验</span><span class="map-label map-b">排障</span><span class="map-label map-c">记录</span><span class="map-label map-d">方法</span></div>
   </div><footer>你的知识，始终由你掌握。</footer>
  </div>
@@ -25,9 +25,10 @@
  <button id="nav-backdrop" class="nav-backdrop" aria-label="关闭导航" type="button"></button>
  <aside class="sidebar">
   <a class="brand" href="/admin/" aria-label="文序首页"><span class="brand-icon">文</span><span>文序<small>知识工作台</small></span></a>
-  <div class="workspace"><span class="workspace-icon">旅</span><div>中国旅游集团<small>私有知识空间</small></div></div>
+  <div class="workspace"><span class="workspace-icon" id="company-icon">文</span><div><span id="workspace-company">知识空间</span><small>私有知识空间</small></div></div>
   <nav id="navigation" aria-label="主导航">
    <div class="nav-label">工作空间</div>
+   <button data-view="employees"><span data-icon="users"></span>数字员工</button>
    <button data-view="ai"><span data-icon="chat"></span>知识问答</button>
    <button data-view="library"><span data-icon="book"></span>知识文档</button>
    <button data-view="overview"><span data-icon="grid"></span>服务概览</button>
@@ -44,7 +45,7 @@
  </aside>
  <div class="main-wrap">
   <header class="topbar"><div class="topbar-path"><button id="mobile-nav" type="button" class="icon-button mobile-nav" aria-label="打开导航" aria-expanded="false"><span data-icon="menu"></span></button><span>工作空间</span><span class="slash">/</span><strong id="breadcrumb">服务概览</strong></div><div class="top-actions"><span class="avatar" aria-hidden="true">W</span><span id="identity"></span><button id="logout" class="icon-button" aria-label="退出登录" title="退出登录" type="button"><span data-icon="logout"></span></button></div></header>
-  <main><div class="page-heading"><div><h1 id="page-title">服务概览</h1><p id="page-description" class="muted">知识服务的运行状态。</p></div><button id="refresh" class="secondary" type="button"><span data-icon="refresh"></span>刷新</button></div><p id="global-error" class="error" role="alert"></p><div id="content"></div><footer class="main-footer"><span>文序 · 中国旅游集团知识库</span><span id="updated"></span></footer></main>
+  <main><div class="page-heading"><div><h1 id="page-title">服务概览</h1><p id="page-description" class="muted">知识服务的运行状态。</p></div><button id="refresh" class="secondary" type="button"><span data-icon="refresh"></span>刷新</button></div><p id="global-error" class="error" role="alert"></p><div id="content"></div><footer class="main-footer"><span id="company-footer">文序 · 知识工作台</span><span id="updated"></span></footer></main>
  </div>
 </div>
 <div id="toast" role="status" hidden></div>

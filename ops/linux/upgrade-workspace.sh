@@ -54,8 +54,15 @@ https_changed=0
 https_config=/etc/kb-https/Caddyfile
 [[ ! -L "$https_config" && -f "$https_config" && $(stat -c %u "$https_config") == 0 ]] || exit 1
 cp -a "$https_config" "$backup/Caddyfile"
+[[ ! -L /etc/wen-knowledge-storage.json ]] || exit 1
+[[ ! -e /etc/wen-knowledge-storage.json ]] || cp -a /etc/wen-knowledge-storage.json "$backup/company-storage.json"
+crontab -u agentops -l > "$backup/agentops.cron" || [[ $? == 1 ]]
 statusctl(){ runuser -u agentops -- env XDG_RUNTIME_DIR="/run/user/$(id -u agentops)" systemctl --user "$@"; }
 timer_active=$(statusctl is-active kb-status-snapshot.timer || true)
+personal_state=/var/lib/kb-mcp-export-23e8cdf2749b6f2f
+[[ ! -L "$personal_state" ]] || exit 1
+personal_state_existed=0
+[[ ! -d "$personal_state" ]] || personal_state_existed=1
 db=/var/lib/kb-ai-queue/jobs.sqlite3
 rollback(){
     status=$?; trap - ERR
@@ -80,6 +87,10 @@ PY
     [[ ! -f "$backup/eval-acl.txt" ]] || setfacl --restore="$backup/eval-acl.txt"
     if [[ -f "$backup/eval_archive.py" ]]; then cp -a "$backup/eval_archive.py" "$eval_root/bin/eval_archive.py"; fi
     if [[ -d "$backup/inbox" ]]; then mv /var/lib/kb-mcp-inbox "$backup/failed-inbox"; cp -a "$backup/inbox" /var/lib/kb-mcp-inbox; fi
+    if [[ -f "$backup/company-storage.json" ]]; then cp -a "$backup/company-storage.json" /etc/wen-knowledge-storage.json; else rm -f /etc/wen-knowledge-storage.json; fi
+    crontab -u agentops "$backup/agentops.cron" || true
+    # Never delete retained state; remove only an empty directory created by this upgrade.
+    [[ "$personal_state_existed" == 1 ]] || rmdir -- "$personal_state" 2>/dev/null || true
     systemctl daemon-reload; systemctl start kb-mcp.service || true
     if [[ "$https_changed" == 1 ]]; then cp -a "$backup/Caddyfile" "$https_config"; [[ "$https_active" != active ]] || systemctl restart kb-https.service || true; fi
     [[ "$ai_active" != active ]] || systemctl start kb-ai.service || true
@@ -93,9 +104,10 @@ import os,pathlib,stat,sys,tempfile
 p=pathlib.Path(sys.argv[1]);info=p.lstat()
 if not stat.S_ISREG(info.st_mode) or info.st_uid!=0:raise ValueError('Invalid HTTPS configuration')
 body=p.read_text();old='@known path / /mcp /healthz /admin /admin/* /api/admin/*'
-if '/client/*' not in body:
+if '/client/*' not in body or '/mcp/*' not in body:
     if body.count(old)!=1:raise ValueError('HTTPS route differs; review before changing')
-    body=body.replace(old,old+' /client/*')
+    extra=(' /client/*' if '/client/*' not in body else '')+(' /mcp/*' if '/mcp/*' not in body else '')
+    body=body.replace(old,old+extra)
     fd,name=tempfile.mkstemp(prefix='.wen-routes-',dir=p.parent)
     try:
         with os.fdopen(fd,'w') as stream:
@@ -169,6 +181,7 @@ from wen_ai_workspace.ai.jobs import Jobs
 assert Jobs('/var/lib/kb-ai-queue').worker_status() is not None
 PY
 done
+PYTHONPATH="$dest" "$dest/venv/bin/python" -m wen_ai_workspace.knowledge.provision
 systemctl daemon-reload
 systemd-analyze verify /etc/systemd/system/kb-ai.service /etc/systemd/system/kb-mcp.service
 systemctl start kb-mcp.service

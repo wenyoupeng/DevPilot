@@ -47,6 +47,18 @@ class Jobs:
                 CREATE INDEX IF NOT EXISTS events_job ON events(job_id,seq);
                 CREATE UNIQUE INDEX IF NOT EXISTS request_dedup ON jobs(owner,request_id) WHERE request_id!='';
             """)
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS company_settings(company TEXT PRIMARY KEY,value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS company_secrets(company TEXT,provider TEXT,ciphertext TEXT,revision TEXT,PRIMARY KEY(company,provider));
+                CREATE TABLE IF NOT EXISTS company_catalog(company TEXT,provider TEXT,value TEXT,updated REAL,PRIMARY KEY(company,provider));
+                CREATE TABLE IF NOT EXISTS company_catalog_request(company TEXT PRIMARY KEY,requested INTEGER);
+                CREATE TABLE IF NOT EXISTS ai_migrations(id INTEGER PRIMARY KEY);
+            """)
+            if not db.execute('SELECT 1 FROM ai_migrations WHERE id=1').fetchone():
+                db.execute("INSERT OR IGNORE INTO company_settings SELECT '中国旅游集团',value FROM settings WHERE id=1")
+                db.execute("INSERT OR IGNORE INTO company_secrets SELECT '中国旅游集团',provider,ciphertext,revision FROM ai_secrets")
+                db.execute("INSERT OR IGNORE INTO company_catalog SELECT '中国旅游集团',provider,value,updated FROM model_catalog")
+                db.execute('INSERT INTO ai_migrations VALUES(1)')
             if 'deleted_at' not in {row[1] for row in db.execute('PRAGMA table_info(conversations)')}:
                 db.execute('ALTER TABLE conversations ADD COLUMN deleted_at REAL')
             for table in ['jobs','conversations']:
@@ -161,10 +173,11 @@ class Jobs:
                 context.append({'question':row['question'],'work_notes':row['work_notes'],'answer':answer.get('markdown','')[:8000],
                                 'notice':'历史模型回答仅帮助理解指代，不是事实来源；必须重新检索核实'})
             while len(json.dumps(context,ensure_ascii=False))>32000: context.pop(0)
-            selected_config=self._settings(db)
-            public=self._public_settings(db)
+            selected_config=self._settings(db,company)
+            public=self._public_settings(db,company)
             if expected_config_revision and expected_config_revision != public['config_revision']:
                 raise ValueError('模型配置已变化，请重新启动整次评测，避免混用引擎')
+            if not public['configured']:raise ValueError('请先配置当前公司的模型')
             selected_config['config_revision']=public['config_revision']
             if selected_config['provider']=='deepseek':
                 if not public['deepseek_key_configured']: raise ValueError('请先在模型配置保存 DeepSeek API Key')
@@ -353,19 +366,19 @@ class Jobs:
         return {'matched_jobs': len(matched), 'hidden_conversations': hidden}
 
     @staticmethod
-    def _settings(db):
-        row=db.execute('SELECT value FROM settings WHERE id=1').fetchone()
+    def _settings(db,company='中国旅游集团'):
+        row=db.execute('SELECT value FROM company_settings WHERE company=?',(company,)).fetchone()
         return settings(json.loads(row[0])) if row else dict(DEFAULTS)
 
     @classmethod
-    def _public_settings(cls, db):
-        config=cls._settings(db)
-        credential=db.execute("SELECT revision FROM ai_secrets WHERE provider='deepseek'").fetchone()
+    def _public_settings(cls, db,company='中国旅游集团'):
+        config=cls._settings(db,company)
+        credential=db.execute("SELECT revision FROM company_secrets WHERE company=? AND provider='deepseek'",(company,)).fetchone()
         revision=credential[0] if credential else ''
-        config_revision=hashlib.sha256(json.dumps([config,revision],sort_keys=True).encode()).hexdigest()
-        return dict(config,deepseek_key_configured=bool(credential),credential_revision=revision,config_revision=config_revision)
+        config_revision=hashlib.sha256(json.dumps([company,config,revision],sort_keys=True).encode()).hexdigest()
+        return dict(config,configured=company=='中国旅游集团' or bool(db.execute('SELECT 1 FROM company_settings WHERE company=?',(company,)).fetchone()),deepseek_key_configured=bool(credential),credential_revision=revision,config_revision=config_revision)
 
-    def settings(self, value=None):
+    def settings(self, value=None, company='中国旅游集团'):
         with self.db() as db:
             if value is not None:
                 db.execute('BEGIN IMMEDIATE')
@@ -374,44 +387,44 @@ class Jobs:
                 supplied=value.pop('deepseek_api_key',None)
                 clear=value.pop('clear_deepseek_key',False)
                 expected=value.pop('expected_config_revision',None)
-                current=self._public_settings(db)
+                current=self._public_settings(db,company)
                 if expected is not None and expected != current['config_revision']:raise ValueError('设置已被修改，请刷新页面后重试')
                 if type(clear) is not bool or (clear and supplied):raise ValueError('不能同时保存与清除 API Key')
-                selected=settings(dict(self._settings(db),**value))
+                selected=settings(dict(self._settings(db,company),**value))
                 if supplied is not None and not isinstance(supplied,str):raise ValueError('API Key 格式无效')
                 if supplied:
                     from wen_ai_workspace.ai.credentials import encrypt
                     encrypted=encrypt(supplied)
-                    db.execute("INSERT INTO ai_secrets VALUES('deepseek',?,?) ON CONFLICT(provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",(encrypted,secrets.token_hex(16)))
-                elif clear:db.execute("DELETE FROM ai_secrets WHERE provider='deepseek'")
-                if selected['provider']=='deepseek' and not db.execute("SELECT 1 FROM ai_secrets WHERE provider='deepseek'").fetchone():
+                    db.execute("INSERT INTO company_secrets VALUES(?,'deepseek',?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",(company,encrypted,secrets.token_hex(16)))
+                elif clear:db.execute("DELETE FROM company_secrets WHERE company=? AND provider='deepseek'",(company,))
+                if selected['provider']=='deepseek' and not db.execute("SELECT 1 FROM company_secrets WHERE company=? AND provider='deepseek'",(company,)).fetchone():
                     raise ValueError('选择 DeepSeek 前请保存 API Key；清除时请切换到其他引擎')
-                db.execute('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',(json.dumps(selected),))
-            return self._public_settings(db)
+                db.execute('INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value',(company,json.dumps(selected)))
+            return self._public_settings(db,company)
 
-    def api_key(self, revision):
+    def api_key(self, revision,company='中国旅游集团'):
         with self.db() as db:
-            row=db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='deepseek'").fetchone()
+            row=db.execute("SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider='deepseek'",(company,)).fetchone()
         if not row or not revision or row['revision']!=revision:raise ValueError('DeepSeek API Key 已清除或更换，请重新提交任务')
         from wen_ai_workspace.ai.credentials import decrypt
         return decrypt(row['ciphertext'])
 
-    def request_models(self):
+    def request_models(self,company='中国旅游集团'):
         with self.db() as db:
-            db.execute('INSERT INTO catalog_request VALUES(1,1) ON CONFLICT(id) DO UPDATE SET requested=1')
+            db.execute('INSERT INTO company_catalog_request VALUES(?,1) ON CONFLICT(company) DO UPDATE SET requested=1',(company,))
         return {'requested':True}
 
     def take_model_request(self):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            row=db.execute('SELECT requested FROM catalog_request WHERE id=1').fetchone()
-            if not row or not row[0]:return False
-            db.execute('UPDATE catalog_request SET requested=0 WHERE id=1')
-            return True
+            row=db.execute('SELECT company FROM company_catalog_request WHERE requested=1 ORDER BY company LIMIT 1').fetchone()
+            if not row:return False
+            db.execute('UPDATE company_catalog_request SET requested=0 WHERE company=?',(row[0],))
+            return row[0]
 
-    def models(self):
+    def models(self,company='中国旅游集团'):
         with self.db() as db:
-            return {r['provider']:dict(json.loads(r['value']),updated=r['updated']) for r in db.execute('SELECT * FROM model_catalog')}
+            return {r['provider']:dict(json.loads(r['value']),updated=r['updated']) for r in db.execute('SELECT * FROM company_catalog WHERE company=?',(company,))}
 
     def authorize_scope(self,owner,company,scope,job_id='',conversation_id=''):
         """A permission change hides old context/results instead of trying to redact prose."""
@@ -424,9 +437,9 @@ class Jobs:
         if any(r[0]!=expected and not (not r[0] and scope['unrestricted']) for r in rows):
             raise ValueError('项目权限已变化，历史任务已隔离，请新建会话')
 
-    def save_models(self, provider, value):
+    def save_models(self, provider, value,company='中国旅游集团'):
         with self.db() as db:
-            db.execute('INSERT INTO model_catalog VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(provider,json.dumps(value),time.time()))
+            db.execute('INSERT INTO company_catalog VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(company,provider,json.dumps(value),time.time()))
 
     def circuit_open(self):
         with self.db() as db:

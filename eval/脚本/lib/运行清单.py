@@ -61,7 +61,7 @@ def git_info(repo):
 
 
 def mcp_call(auth, name, arguments, timeout=30):
-    req = urllib.request.Request(MCP_URL, data=json.dumps({
+    req = urllib.request.Request(MCP_URL+'/'+hashlib.sha256(arguments['knowledge_path'].encode()).hexdigest()[:16], data=json.dumps({
         'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
         'params': {'name': name, 'arguments': arguments}}).encode(),
         headers={'Authorization': auth, 'Content-Type': 'application/json',
@@ -194,8 +194,8 @@ def main():
             except (OSError, ValueError):
                 continue
 
-    auth = user_env('WEN_KB_MCP_AUTH')
     company = user_env('knowledgePath')
+    auth = user_env('WEN_KB_MCP_AUTH' if company=='中国旅游集团' else 'WEN_KB_MCP_AUTH_'+hashlib.sha256(company.encode()).hexdigest()[:16].upper())
     server_index, observed = {'status': 'not_collected'}, None
     if args.collect_remote and re.fullmatch(r'Bearer kbm_[A-Za-z0-9_-]{43}',auth) and company:
         try:

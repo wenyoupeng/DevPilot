@@ -65,11 +65,22 @@ def home_dir():
 
 def opener():return urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-def profile():
+def profile(company=None):
     script=Path(__file__).resolve();adjacent=script.with_name('client.json')
     path=adjacent if script.name=='wen-kb-client.py' and adjacent.is_file() else home_dir()/'client.json'
     if not path.is_file():raise ValueError('找不到client.json；请检查已登记的WEN_KB_CLIENT及其同目录配置，不要全局覆盖APPDATA')
-    return json.loads(path.read_text(encoding='utf-8'))
+    data=json.loads(path.read_text(encoding='utf-8'))
+    if 'profiles' in data:
+        chosen=company or user_env('knowledgePath')
+        if chosen not in data['profiles']:raise ValueError('当前公司未安装接入配置，请先 install --company')
+        return data['profiles'][chosen]
+    if company and data.get('knowledge_path')!=company:raise ValueError('当前公司未安装接入配置')
+    return data
+
+def credential_env(company):
+    if company=='中国旅游集团':return 'WEN_KB_MCP_AUTH'
+    return 'WEN_KB_MCP_AUTH_'+hashlib.sha256(company.encode()).hexdigest()[:16].upper()
+
 
 def key_auth(value=None):
     auth=value if value is not None else user_env('WEN_KB_MCP_AUTH')
@@ -92,12 +103,12 @@ def input_key():
     return key_auth('Bearer '+value)
 
 
-def save_key(auth):
+def save_key(auth,company):
     key_auth(auth)
     if os.name=='nt':
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as key:
-            winreg.SetValueEx(key,'WEN_KB_MCP_AUTH',0,winreg.REG_SZ,auth)
+            winreg.SetValueEx(key,credential_env(company),0,winreg.REG_SZ,auth)
     else:raise ValueError('此安装器仅负责 Windows 用户级凭据；其他系统请在本机安全设置 WEN_KB_MCP_AUTH')
 
 
@@ -135,8 +146,18 @@ def _configure(args,data):
         cache=Path.home()/'AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/WenKnowledge'
         if cache.is_dir() and os.path.samefile(folder,cache):folder=cache
     backup=folder/'backups'/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f');backup.mkdir(parents=True)
+    env_name=credential_env(args.company);TRANSACTION.old_environment[env_name]=user_env(env_name)
+    data=dict(data,credential_env=env_name)
     helper=folder/'wen-kb-client.py';write(helper,Path(__file__).read_text(encoding='utf-8-sig'),backup)
-    write(folder/'client.json',json.dumps(data,ensure_ascii=False,indent=2),backup)
+    existing_profile=folder/'client.json'
+    previous=json.loads(existing_profile.read_text(encoding='utf-8')) if existing_profile.exists() else {}
+    profiles=previous.get('profiles',{})
+    if previous.get('knowledge_path'):profiles[previous['knowledge_path']]=previous
+    profiles[args.company]=data
+    write(existing_profile,json.dumps({'profiles':profiles},ensure_ascii=False,indent=2),backup)
+    service='wen_kb' if args.company=='中国旅游集团' else 'wen_kb_'+data['company_id']
+    endpoint=data['mcp_url']
+    if endpoint!=ORIGIN+'/mcp/'+hashlib.sha256(args.company.encode()).hexdigest()[:16]:raise ValueError('公司 MCP 地址不匹配')
     home=Path.home();codex=Path(os.environ.get('CODEX_HOME',str(home/'.codex')));devin=Path(os.environ.get('APPDATA',str(home/'.config')))/'devin'
     for path in [codex/'AGENTS.md',devin/'AGENTS.md']:
         old=path.read_text(encoding='utf-8-sig') if path.exists() else ''
@@ -145,14 +166,22 @@ def _configure(args,data):
     config=codex/'config.toml';old=config.read_text(encoding='utf-8-sig') if config.exists() else ''
     import tomllib
     parsed=tomllib.loads(old)
-    if 'wen_kb' not in parsed.get('mcp_servers',{}):
-        old+='\n[mcp_servers.wen_kb]\nurl = "'+ORIGIN+'/mcp"\nenv_http_headers = { Authorization = "WEN_KB_MCP_AUTH" }\n'
-        write(config,old,backup)
+    entry=parsed.get('mcp_servers',{}).get(service)
+    if entry is None:
+        old+='\n[mcp_servers.'+service+']\nurl = "'+endpoint+'"\nenv_http_headers = { Authorization = "'+env_name+'" }\n'
     else:
-        existing=parsed['mcp_servers']['wen_kb']
-        if existing.get('url')!=ORIGIN+'/mcp' or existing.get('env_http_headers',{}).get('Authorization')!='WEN_KB_MCP_AUTH':raise ValueError('现有Codex wen_kb配置不同，请核对后调整；未覆盖其他配置')
+        valid_urls={endpoint}
+        if args.company=='中国旅游集团':valid_urls.add(ORIGIN+'/mcp')
+        if entry.get('url') not in valid_urls or entry.get('env_http_headers',{}).get('Authorization')!=env_name:raise ValueError('现有 Codex 公司 MCP 配置不同，未覆盖')
+        pattern=r'(\[mcp_servers\.'+re.escape(service)+r'\][^\[]*)'
+        def update(match):return re.sub(r'(?m)^url\s*=.*$',lambda _:'url = "'+endpoint+'"',match[0])
+        old=re.sub(pattern,update,old)
+        if tomllib.loads(old)['mcp_servers'][service]['url']!=endpoint:raise ValueError('无法安全迁移原 MCP 配置，请人工核对')
+    write(config,old,backup)
     cursor=home/'.cursor'/'mcp.json';settings=json.loads(cursor.read_text(encoding='utf-8-sig')) if cursor.exists() else {}
-    settings.setdefault('mcpServers',{})['wen_kb']={'url':ORIGIN+'/mcp','headers':{'Authorization':'${env:WEN_KB_MCP_AUTH}'}}
+    prior=settings.setdefault('mcpServers',{}).get(service)
+    if prior and prior.get('url') not in {endpoint,ORIGIN+'/mcp'}:raise ValueError('已有不同的 Cursor MCP 配置，未覆盖')
+    settings['mcpServers'][service]={'url':endpoint,'headers':{'Authorization':'${env:'+env_name+'}'}}
     write(cursor,json.dumps(settings,ensure_ascii=False,indent=2),backup)
     write(folder/'cursor-user-rules.md',data['workflow'],backup)
     if args.repo:
@@ -171,20 +200,20 @@ def _configure(args,data):
         for p in [devin/'mcp_config.json',home/'.config/devin/mcp_config.json']:
             TRANSACTION.watch(p)
             if p.exists():shutil.copy2(p,backup/('devin-'+hashlib.sha256(str(p).encode()).hexdigest()[:8]+'.json'))
-        probe=subprocess.run([executable,'mcp','get','wen_kb'],capture_output=True)
+        probe=subprocess.run([executable,'mcp','get',service],capture_output=True)
         if probe.returncode==0:
             existing=probe.stdout.decode('utf-8',errors='replace')
             if ORIGIN+'/mcp' not in existing and not ('wen-kb-client.py' in existing and 'bridge' in existing):raise ValueError('已有不同的Devin wen_kb配置，未覆盖；请核对后调整')
         # An inherited Cursor HTTP definition is not a verified Devin credential transport.
-        if probe.returncode!=0 or not (str(helper).replace('\\','/').casefold() in existing.replace('\\','/').casefold() and 'bridge' in existing):
-            result=subprocess.run([executable,'mcp','add','--scope','user','wen_kb','--',sys.executable,str(helper),'bridge'],capture_output=True)
+        if probe.returncode!=0 or '--company' not in existing or args.company not in existing or not (str(helper).replace('\\','/').casefold() in existing.replace('\\','/').casefold() and 'bridge' in existing):
+            result=subprocess.run([executable,'mcp','add','--scope','user',service,'--',sys.executable,str(helper),'bridge','--company',args.company],capture_output=True)
             if result.returncode:raise ValueError('Devin MCP配置未更新，已保留备份，请查看平台接入指南')
     if os.name=='nt':
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:
-            winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
+            if not user_env('knowledgePath'):winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
             winreg.SetValueEx(k,'WEN_KB_CLIENT',0,winreg.REG_SZ,str(helper))
-            if getattr(args,'authorization',None):winreg.SetValueEx(k,'WEN_KB_MCP_AUTH',0,winreg.REG_SZ,args.authorization)
+            if getattr(args,'authorization',None):winreg.SetValueEx(k,env_name,0,winreg.REG_SZ,args.authorization)
         try:
             import ctypes
             ctypes.windll.user32.SendMessageTimeoutW(0xffff,0x1a,0,'Environment',2,1000,None)
@@ -199,10 +228,10 @@ def repo_root(value):
     return Path(result.stdout.strip())
 
 def context(args):
-    data=profile();company=user_env('knowledgePath')
+    company=args.company or user_env('knowledgePath');data=profile(company)
     if not company:raise ValueError('缺少用户环境变量knowledgePath')
     if company!=data['knowledge_path']:raise ValueError('公司已切换，请重新install更新授权项目映射，不跨公司兜底')
-    current=relay({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_list','arguments':{'knowledge_path':company,'limit':1}}})
+    current=relay({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_list','arguments':{'knowledge_path':company,'limit':1}}},company)
     result=current.get('result',{})
     if result.get('isError'):raise ValueError('公司目录读取失败，不能把服务故障当作无历史记录')
     scope=result.get('structuredContent') or json.loads(result['content'][0]['text'])
@@ -212,44 +241,55 @@ def context(args):
     if not project:raise ValueError('项目未登记或未授权，请询问管理员核对项目映射与账号权限')
     return {'knowledge_path':company,'project':project,'repository':str(root),'rule_version':data['version'],'project_spec':'项目/'+project+'/项目说明.md'}
 
-def relay(message):
-    auth=key_auth()
-    req=urllib.request.Request(ORIGIN+'/mcp',data=json.dumps(message).encode(),headers={'Authorization':auth,'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'})
+def relay(message,company=None):
+    data=profile(company);chosen=data['knowledge_path']
+    expected=ORIGIN+'/mcp/'+hashlib.sha256(chosen.encode()).hexdigest()[:16]
+    endpoint=data.get('mcp_url',ORIGIN+'/mcp')
+    if endpoint!=expected and not(chosen=='中国旅游集团' and endpoint==ORIGIN+'/mcp'):raise ValueError('公司 MCP 地址不可信')
+    auth=key_auth(user_env(data.get('credential_env',credential_env(chosen))))
+    req=urllib.request.Request(endpoint,data=json.dumps(message).encode(),headers={'Authorization':auth,'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'})
     with opener().open(req,timeout=60) as r:
         raw=r.read(1024*1024)
         return json.loads(raw) if raw else None
 
-def bridge():
+def bridge(company=None):
     for line in sys.stdin:
         message=None
         try:
             if len(line)>768*1024:raise ValueError('Request too large')
-            message=json.loads(line);result=relay(message)
+            message=json.loads(line);result=relay(message,company)
             if result is not None and 'id' in message:print(json.dumps(result,ensure_ascii=False),flush=True)
         except Exception:
             if isinstance(message,dict) and 'id' in message:print(json.dumps({'jsonrpc':'2.0','id':message['id'],'error':{'code':-32000,'message':'Knowledge bridge request failed; check local authentication/network, no credential logged.'}}),flush=True)
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','context','check','bridge']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','select','context','check','bridge']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
     args=parser.parse_args()
-    if args.action=='bridge':bridge();return
+    if args.action=='bridge':bridge(args.company);return
     if args.action=='credential':
         if not args.company:raise ValueError('明确提供 --company')
-        auth=input_key();fetch_catalog(args.company,auth);save_key(auth)
+        auth=input_key();fetch_catalog(args.company,auth);save_key(auth,args.company)
         print('Key 已验证并保存到本机用户环境变量；请重新打开客户端。');return
     if args.action=='install':
         if not args.company:raise ValueError('明确提供 --company，不猜测公司')
         if not args.catalog:
-            try:args.authorization=key_auth()
+            try:args.authorization=key_auth(user_env(credential_env(args.company)))
             except ValueError:args.authorization=input_key()
         data=json.loads(Path(args.catalog).read_text(encoding='utf-8')) if args.catalog else fetch_catalog(args.company,args.authorization)
         if data['knowledge_path']!=args.company:raise ValueError('规则与所选公司不一致')
         configure(args,data);return
+    if args.action=='select':
+        if not args.company:raise ValueError('明确提供 --company')
+        profile(args.company)
+        if os.name!='nt':raise ValueError('请设置本机 knowledgePath')
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
+        print('当前公司已切换，请重启客户端：'+args.company);return
     result=context(args)
     if args.action=='check':
-        data=fetch_catalog(result['knowledge_path'])
+        data=fetch_catalog(result['knowledge_path'],key_auth(user_env(credential_env(result['knowledge_path']))))
         if data['version']!=result['rule_version']:raise ValueError('规则版本已更新，请重新install')
-        listed=relay({'jsonrpc':'2.0','id':1,'method':'tools/list'})
+        listed=relay({'jsonrpc':'2.0','id':1,'method':'tools/list'},result['knowledge_path'])
         if set(t['name'] for t in listed['result']['tools'])!=set(data['tools']):raise ValueError('工具清单与平台版本不一致')
         for p in [Path(os.environ.get('CODEX_HOME',str(Path.home()/'.codex')))/'AGENTS.md',Path(os.environ.get('APPDATA',str(Path.home()/'.config')))/'devin/AGENTS.md']:
             if data['workflow'].strip() not in p.read_text(encoding='utf-8'):raise ValueError('客户端规则缺失或版本不一致')

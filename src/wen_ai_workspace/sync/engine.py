@@ -46,17 +46,17 @@ def git(repo, *args, check=True, input_data=None):
     return proc
 
 
-def navigation(repo):
+def navigation(repo, namespace='中国旅游集团'):
     # The new project-spec/case layout owns its homepage; never resurrect deleted legacy navigation.
-    if not (repo/'中国旅游集团'/'知识导航.md').exists() and (repo/'中国旅游集团'/'00-知识库首页.md').exists():
+    if not (repo/namespace/'知识导航.md').exists() and (repo/namespace/'00-知识库首页.md').exists():
         return
     files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
-    organization = repo / "中国旅游集团"
+    organization = repo / namespace
     is_junction = getattr(organization, "is_junction", lambda: False)
     if not organization.is_dir() or organization.is_symlink() or is_junction() or organization.is_mount() or organization.resolve().parent != repo.resolve():
         raise SyncError("Organization content must be a real directory within the repository")
     content_root = organization
-    prefix = "中国旅游集团/"
+    prefix = namespace + '/'
     groups = {name: [] for name in ["开发与 AI 规范", "经验与技术沉淀", "问题排查与 Bug", "日报周报", "工作模板", "项目与其他资料"]}
     for raw in files.split(b"\0"):
         if not raw:
@@ -183,7 +183,7 @@ def check_secrets(repo, tree=None):
             raise SyncError("Potential credential detected; review locally: " + names[0])
 
 
-def synchronize(repo, branch, state_dir, repo_id, resume_merge=False):
+def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_repository='wen-knowledge-base',namespace=None):
     if git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip() != str(repo):
         # Resolve case and separators on Windows before rejecting.
         root = Path(git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
@@ -192,11 +192,13 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False):
     current = git(repo, "branch", "--show-current").stdout.decode().strip()
     if current != branch:
         raise SyncError("Expected branch " + branch + ", found " + current)
+    if expected_repository not in {'wen-knowledge-base','personal-knowledge-base'}:raise SyncError('Unsupported repository')
     allowed_remotes = {
         "https://gitee.com/wen155/wen-knowledge-base.git",
         "git@gitee-wen-kb:wen155/wen-knowledge-base.git",
         "git@gitee.com:wen155/wen-knowledge-base.git",
     }
+    if expected_repository=='personal-knowledge-base':allowed_remotes={url.replace('wen-knowledge-base','personal-knowledge-base') for url in allowed_remotes}
     for option in ((), ("--push",)):
         urls = git(repo, "remote", "get-url", *option, "--all", "origin").stdout.decode().splitlines()
         if not urls or any(url not in allowed_remotes for url in urls):
@@ -235,8 +237,9 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False):
         git(repo, "worktree", "remove", str(scratch))
         git(repo, "push", "origin", "HEAD:" + branch)
         return merged_head
+    if namespace:check_namespace(repo,namespace)
     check_secrets(repo)
-    navigation(repo)
+    navigation(repo, namespace or "中国旅游集团")
     git(repo, "add", "--all")
     check_secrets(repo)
     if git(repo, "diff", "--cached", "--quiet", check=False).returncode:
@@ -250,6 +253,7 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False):
         git(repo, "push", "-u", "origin", "HEAD:" + branch)
         return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
     git(repo, "fetch", "origin", "refs/heads/" + branch + ":refs/remotes/origin/" + branch)
+    if namespace:check_namespace(repo,namespace,'origin/'+branch)
     check_secrets(repo, "origin/" + branch)
     if git(repo, "merge-base", "HEAD", "origin/" + branch, check=False).returncode:
         raise SyncError("Local and remote history must share an initial commit; reconcile manually")
@@ -269,6 +273,14 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False):
     git(repo, "merge", "--ff-only", "--no-edit", merged_head)
     git(repo, "push", "origin", "HEAD:" + branch)
     return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+
+
+def check_namespace(repo,namespace,tree=None):
+    names=git(repo,'ls-tree','-r','--name-only','-z',tree).stdout if tree else git(repo,'ls-files','--cached','--others','--exclude-standard','-z').stdout
+    for raw in names.split(b'\0'):
+        if not raw:continue
+        name=raw.decode();top=name.split('/')[0]
+        if top!=namespace and name not in {'README.md','00-知识库首页.md','.gitignore'}:raise SyncError('Repository contains a different company or unsupported root file')
 
 
 def main():

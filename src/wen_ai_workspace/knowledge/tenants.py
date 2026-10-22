@@ -19,9 +19,10 @@ def segment(value):
     return value
 
 class Tenants:
-    def __init__(self,store,root,inbox,state,legacy_check=lambda:False):
+    def __init__(self,store,root,inbox,state,legacy_check=lambda:False, company_check=lambda:None):
         self.store,self.root,self.inbox,self.state=store,Path(root),Path(inbox),Path(state)
         self.legacy_check=legacy_check
+        self.company_check=company_check
         self.path=self.state/'previews.sqlite3'
         with self.db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY,owner TEXT,company TEXT,path TEXT,digest TEXT,original TEXT,expires REAL,result TEXT)')
@@ -30,6 +31,10 @@ class Tenants:
     def db(self):return sqlite3.connect(self.path,timeout=5)
 
     def scope(self,owner,company=''):
+        bound=self.company_check()
+        if bound:
+            if company and company!=bound:raise ValueError('Key 不属于此公司')
+            company=bound
         if not company:
             choices=self.store.companies(owner)
             if self.legacy_check():company=DEFAULT
