@@ -30,6 +30,7 @@
 | --- | --- |
 | [.gitattributes](../.gitattributes) | 统一文本换行和二进制属性。 |
 | [.gitignore](../.gitignore) | 排除秘密、运行状态和生成文件。 |
+| [AGENTS.md](../AGENTS.md) | 项目协作规范。 |
 | [README.md](../README.md) | 项目入口、模块分工和开发方式。 |
 | [config/README.md](../config/README.md) | 配置示例。 |
 | [config/ai-settings.example.json](../config/ai-settings.example.json) | 无秘密的主备模型与重试设置示例。 |

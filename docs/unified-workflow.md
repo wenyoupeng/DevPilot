@@ -1,6 +1,6 @@
 # 统一知识库工作流与客户端接入
 
-规则版本：2026.10.21.1。内容源为 `src/wen_ai_workspace/clients/catalog.py`，平台“客户端接入”页面按当前账号/公司生成说明、规则下载和项目映射，不含真实凭据。
+规则版本：2026.10.22.1。内容源为 `src/wen_ai_workspace/clients/catalog.py`，平台“客户端接入”页面按当前账号/公司生成说明、规则下载和项目映射，不含真实凭据。
 
 ## 使用流程
 
@@ -15,6 +15,15 @@
 ## 安装与更新
 
 在平台“客户端接入”下载接入工具，设置本机用户凭据环境变量后运行页面展示的安装命令。凭据只保留在本机用户环境，不复制到项目或说明。安装器备份现有文件，只替换标记规则块；发现冲突会拒绝并恢复，旧纯知识规则需显式迁移选项。切换公司重新安装，重启客户端以加载新环境。
+
+Windows用户级 `WEN_KB_CLIENT` 记录helper实际绝对路径；安装器识别Codex MSIX对APPDATA的目录重定向。helper优先读取自身同目录的client.json，不依赖启动终端的APPDATA。Git Bash中变量为空时，应查询HKCU用户级变量；不要把CMD的%APPDATA%当作Bash语法，也不要通过全局覆盖APPDATA来修复本工具。
+
+PowerShell检查入口：
+
+```powershell
+$helper = [Environment]::GetEnvironmentVariable("WEN_KB_CLIENT", "User")
+python $helper check --repo "D:/Work/Project/tmc33"
+```
 
 Codex使用用户级AGENTS.md；Devin使用APPDATA下devin/AGENTS.md和官方用户级MCP配置；Cursor使用全局mcp.json及项目alwaysApply规则。Cursor全局User Rules需在官方设置中粘贴接入工具生成的规则，安装器不会修改私有数据库。规则不是服务端强制控制；每次新会话按指南验证实际加载、工具连通与项目识别。
 
