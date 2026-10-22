@@ -157,10 +157,10 @@ def validate_cases(data, run_id, company):
         if not isinstance(c, dict) or not re.fullmatch(r'[a-f0-9]{24}(?:-[0-9]+)?', str(c.get('case_id', ''))) or c['case_id'] in seen:
             raise ValueError('题目编号无效或重复')
         seen.add(c['case_id'])
-        if set(c) - {'case_id', 'test_id', 'provider', 'description', 'question', 'tool', 'expected_checkpoints',
+        if set(c) != {'case_id', 'test_id', 'provider', 'description', 'question', 'tool', 'expected_checkpoints',
                      'expected_sources', 'passed', 'score', 'outcome', 'error', 'latency_ms', 'retries', 'answer',
                      'model', 'confidence', 'evidence_status', 'citations', 'sources', 'hits', 'assertions'}:
-            raise ValueError('逐题结果含非白名单字段')
+            raise ValueError('逐题结果缺少必要字段或含非白名单字段')
         if type(c.get('passed')) is not bool or c.get('outcome') not in {'passed', 'assertion_failed', 'request_error', 'timeout'}:
             raise ValueError('题目结果无效')
         for key in ('score', 'latency_ms', 'retries'):
