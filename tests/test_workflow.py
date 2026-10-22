@@ -212,3 +212,43 @@ def test_devin_inherited_cursor_http_gets_explicit_user_bridge(tmp_path,monkeypa
     data=catalog('https://39.105.127.172','中国旅游集团',{'finance':'finance'})
     install.configure(argparse.Namespace(repo=None,company='中国旅游集团',replace_legacy=False),data)
     assert any(c[1:5]==['mcp','add','--scope','user'] and c[-1]=='bridge' for c in calls)
+
+
+def test_installed_helper_uses_colocated_profile_when_appdata_differs(tmp_path,monkeypatch):
+    from wen_ai_workspace.clients import install
+    package=tmp_path/'LocalCache'/'Roaming'/'WenKnowledge';package.mkdir(parents=True)
+    script=package/'wen-kb-client.py';script.write_text('# installed helper',encoding='utf-8')
+    expected={'version':VERSION,'knowledge_path':'中国旅游集团'}
+    (package/'client.json').write_text(json.dumps(expected),encoding='utf-8')
+    monkeypatch.setattr(install,'__file__',str(script))
+    monkeypatch.setenv('APPDATA',str(tmp_path/'ordinary-roaming'))
+    monkeypatch.delenv('WEN_KB_CLIENT',raising=False)
+    assert install.profile()==expected
+
+
+def test_registered_client_path_locates_profile_independently_of_appdata(tmp_path,monkeypatch):
+    from wen_ai_workspace.clients import install
+    root=tmp_path/'registered'/'WenKnowledge';root.mkdir(parents=True)
+    (root/'client.json').write_text(json.dumps({'knowledge_path':'中国旅游集团'}),encoding='utf-8')
+    monkeypatch.setenv('WEN_KB_CLIENT',str(root/'wen-kb-client.py'))
+    monkeypatch.setenv('APPDATA',str(tmp_path/'other'))
+    assert install.home_dir()==root
+    assert install.profile()['knowledge_path']=='中国旅游集团'
+
+
+def test_colocated_invalid_profile_never_falls_back_to_other_company(tmp_path,monkeypatch):
+    from wen_ai_workspace.clients import install
+    package=tmp_path/'WenKnowledge';package.mkdir()
+    script=package/'wen-kb-client.py';script.write_text('# helper',encoding='utf-8')
+    (package/'client.json').write_text('{invalid',encoding='utf-8')
+    other=tmp_path/'other'/'WenKnowledge';other.mkdir(parents=True)
+    (other/'client.json').write_text(json.dumps({'knowledge_path':'其他公司'}),encoding='utf-8')
+    monkeypatch.setattr(install,'__file__',str(script));monkeypatch.setenv('APPDATA',str(other.parent))
+    with pytest.raises(json.JSONDecodeError):install.profile()
+
+
+@pytest.mark.parametrize('registered',['relative/WenKnowledge/wen-kb-client.py','/tmp/unrelated/helper.py'])
+def test_invalid_registered_client_path_is_rejected(registered,monkeypatch):
+    from wen_ai_workspace.clients import install
+    monkeypatch.setenv('WEN_KB_CLIENT',registered)
+    with pytest.raises(ValueError,match='WEN_KB_CLIENT'):install.home_dir()

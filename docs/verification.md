@@ -75,3 +75,10 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 ### Devin 最终运行时验收
 
 本机官方CLI更新至3000.11.92，保留原安装备份；最终只读会话退出码0，未超时，识别规则版本2026.10.21.1，并实际使用kb_search与kb_read；无登录错误或额外权限请求。Codex与Devin的真实检索流程均已通过，Cursor按用户要求暂不启用。2026-10-22复查服务器kb-mcp、kb-ai、kb-https均active，应用部署代码与已发布版本一致。
+
+
+## Codex MSIX与跨终端路径兼容（2026-10-22）
+
+用户只读验收通过，但发现Git Bash进程APPDATA与Codex打包环境不同，旧helper无法找到client.json。普通Roaming和Codex LocalCache在当前环境经samefile验证映射为同一文件。已将规则升级至2026.10.22.1，Windows用户级WEN_KB_CLIENT登记实际helper路径；安装器备份更新已有管理规则块，helper优先读取自身目录的client.json。实际故意传入错误APPDATA后，tmc33仍识别为中国旅游集团/TMC3.0，无需全局覆盖APPDATA。客户端认证信息不输出、不写入源码。
+
+最终完整测试131项通过，另4个同步凭据子测试通过；实际Git Bash中清空knowledgePath进程变量并调用PowerShell读取HKCU后，context退出码0，返回中国旅游集团/TMC3.0及2026.10.22.1。独立限定代码复审未发现发布阻断问题。

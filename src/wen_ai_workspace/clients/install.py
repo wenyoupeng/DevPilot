@@ -22,7 +22,7 @@ END='<!-- WEN_KB_WORKFLOW_END -->'
 TRANSACTION=None
 
 class Transaction:
-    def __init__(self):self.files={};self.old_company=user_env('knowledgePath')
+    def __init__(self):self.files={};self.old_environment={name:user_env(name) for name in ['knowledgePath','WEN_KB_CLIENT']}
     def watch(self,path):
         path=Path(path)
         if path.is_symlink() or any(p.is_symlink() for p in path.parents):raise ValueError('配置为符号链接，停止安装')
@@ -38,11 +38,12 @@ class Transaction:
             import winreg
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:
-                    if self.old_company:winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,self.old_company)
-                    else:
-                        try:winreg.DeleteValue(k,'knowledgePath')
-                        except FileNotFoundError:pass
-            except OSError:errors.append('knowledgePath')
+                    for name,value in self.old_environment.items():
+                        if value:winreg.SetValueEx(k,name,0,winreg.REG_SZ,value)
+                        else:
+                            try:winreg.DeleteValue(k,name)
+                            except FileNotFoundError:pass
+            except OSError:errors.append('knowledgePath/WEN_KB_CLIENT')
         if errors:raise ValueError('安装回滚未完成，请检查备份与这些位置：'+', '.join(errors))
 
 def user_env(name):
@@ -53,11 +54,21 @@ def user_env(name):
         except FileNotFoundError:pass
     return os.environ.get(name,'')
 
-def home_dir():return Path(os.environ.get('APPDATA',str(Path.home()/'.config')))/'WenKnowledge'
+def home_dir():
+    registered=user_env('WEN_KB_CLIENT')
+    if registered:
+        path=Path(registered)
+        if not path.is_absolute() or path.name!='wen-kb-client.py' or path.parent.name!='WenKnowledge':raise ValueError('WEN_KB_CLIENT需要指向WenKnowledge目录内的绝对helper路径')
+        return path.parent
+    return Path(os.environ.get('APPDATA',str(Path.home()/'.config')))/'WenKnowledge'
 
 def opener():return urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-def profile():return json.loads((home_dir()/'client.json').read_text(encoding='utf-8'))
+def profile():
+    script=Path(__file__).resolve();adjacent=script.with_name('client.json')
+    path=adjacent if script.name=='wen-kb-client.py' and adjacent.is_file() else home_dir()/'client.json'
+    if not path.is_file():raise ValueError('找不到client.json；请检查已登记的WEN_KB_CLIENT及其同目录配置，不要全局覆盖APPDATA')
+    return json.loads(path.read_text(encoding='utf-8'))
 
 def fetch_catalog(company):
     auth=user_env('WEN_KB_MCP_AUTH')
@@ -104,6 +115,10 @@ def configure(args,data):
 
 def _configure(args,data):
     folder=home_dir();folder.mkdir(parents=True,exist_ok=True)
+    # Use the physical MSIX location when Windows exposes APPDATA as an alias.
+    if os.name=='nt':
+        cache=Path.home()/'AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/WenKnowledge'
+        if cache.is_dir() and os.path.samefile(folder,cache):folder=cache
     backup=folder/'backups'/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f');backup.mkdir(parents=True)
     helper=folder/'wen-kb-client.py';write(helper,Path(__file__).read_text(encoding='utf-8-sig'),backup)
     write(folder/'client.json',json.dumps(data,ensure_ascii=False,indent=2),backup)
@@ -134,7 +149,7 @@ def _configure(args,data):
             project_rules=root/filename
             if project_rules.exists():
                 prior=project_rules.read_text(encoding='utf-8-sig')
-                if any(s in prior for s in ['knowledge_base_path:','默认少写','本地知识库规则']):write(project_rules,managed(prior,data['workflow'],args.replace_legacy),backup)
+                if BEGIN in prior or any(s in prior for s in ['knowledge_base_path:','默认少写','本地知识库规则']):write(project_rules,managed(prior,data['workflow'],args.replace_legacy),backup)
     executable=shutil.which('devin')
     if executable:
         # Use the official CLI to select its real user configuration path.
@@ -146,17 +161,20 @@ def _configure(args,data):
             existing=probe.stdout.decode('utf-8',errors='replace')
             if ORIGIN+'/mcp' not in existing and not ('wen-kb-client.py' in existing and 'bridge' in existing):raise ValueError('已有不同的Devin wen_kb配置，未覆盖；请核对后调整')
         # An inherited Cursor HTTP definition is not a verified Devin credential transport.
-        if probe.returncode!=0 or not ('wen-kb-client.py' in existing and 'bridge' in existing):
+        if probe.returncode!=0 or not (str(helper).replace('\\','/').casefold() in existing.replace('\\','/').casefold() and 'bridge' in existing):
             result=subprocess.run([executable,'mcp','add','--scope','user','wen_kb','--',sys.executable,str(helper),'bridge'],capture_output=True)
             if result.returncode:raise ValueError('Devin MCP配置未更新，已保留备份，请查看平台接入指南')
     if os.name=='nt':
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
+            winreg.SetValueEx(k,'WEN_KB_CLIENT',0,winreg.REG_SZ,str(helper))
         try:
             import ctypes
             ctypes.windll.user32.SendMessageTimeoutW(0xffff,0x1a,0,'Environment',2,1000,None)
         except Exception:pass
     print('已安装规则版本 '+data['version']+'；备份：'+str(backup))
+    print('Helper已登记为Windows用户环境变量WEN_KB_CLIENT：'+str(helper))
     print('Cursor全局User Rules需在设置中粘贴cursor-user-rules.md；--repo可安装当前项目规则。重启全部客户端后验证实际加载。')
 
 def repo_root(value):
