@@ -70,3 +70,8 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 - 本机默认旧Codex CLI 0.154.0对当前模型返回unsupported；官方0.163.0隔离复测成功：规则版本、公司、finance项目和kb_search/kb_read均出现。已安装官方用户级0.163.0并保留原程序，用户重启终端后生效。
 - Devin原先继承Cursor HTTP定义；现改为官方用户级wen_kb stdio接入桥，未修改其他MCP。实际桥接验证返回7工具及finance搜索结果；补充安装器回归测试后工作流36项通过。
 - Cursor按用户最新要求暂不启用全局User Rules，已有项目文件和MCP配置保留；不宣称完成其运行时验收。本平台项目不登记知识库，不产生案例写入。
+
+
+### Devin 最终运行时验收
+
+本机官方CLI更新至3000.11.92，保留原安装备份；最终只读会话退出码0，未超时，识别规则版本2026.10.21.1，并实际使用kb_search与kb_read；无登录错误或额外权限请求。Codex与Devin的真实检索流程均已通过，Cursor按用户要求暂不启用。2026-10-22复查服务器kb-mcp、kb-ai、kb-https均active，应用部署代码与已发布版本一致。
