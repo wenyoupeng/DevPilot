@@ -14,14 +14,19 @@ import time
 
 from jsonschema import validate, ValidationError
 
-DEFAULTS = {'codex_model': 'gpt-6-luna', 'devin_model': 'swe-2-high', 'retries': 2}
+DEFAULTS = {'provider': 'codex', 'codex_model': 'gpt-6-luna', 'devin_model': 'swe-2-high',
+            'deepseek_model': 'deepseek-flash', 'retries': 2, 'fallback_enabled': False}
 
 
 def settings(value):
     if not isinstance(value, dict) or set(value) - set(DEFAULTS):
         raise ValueError('无效 AI 设置')
     result = dict(DEFAULTS, **value)
-    for key in ('codex_model', 'devin_model'):
+    if 'provider' not in value and 'fallback_enabled' not in value:
+        result['fallback_enabled']=True  # Preserve historical queued/configured takeover policy.
+    if result['provider'] not in ('codex', 'devin', 'deepseek') or type(result['fallback_enabled']) is not bool:
+        raise ValueError('无效引擎或备用引擎设置')
+    for key in ('codex_model', 'devin_model', 'deepseek_model'):
         if not isinstance(result[key], str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,79}', result[key]):
             raise ValueError('模型名称只能包含小写字母、数字、点、下划线和短横线')
     if type(result['retries']) is not int or not 0 <= result['retries'] <= 2:
@@ -284,8 +289,12 @@ class Router:
         self.jobs,self.job,self.root,self.binary,self.policy,self.call,self.sleep = jobs,job,run_root,binary,policy,call,sleep
         if not isinstance(job.get('config','{}'),str) or len(job.get('config','{}'))>1024:
             raise ValueError('无效模型配置快照')
-        self.config = settings(json.loads(job.get('config') or '{}'))
-        self.provider = 'devin' if jobs.circuit_open() else 'codex'
+        snapshot=json.loads(job.get('config') or '{}')
+        self.credential_revision=snapshot.pop('credential_revision', '')
+        snapshot.pop('config_revision', None)
+        self.config = settings(snapshot)
+        self.provider = self.config['provider']
+        if self.provider == 'codex' and self.config['fallback_enabled'] and jobs.circuit_open(): self.provider='devin'
         self.attempts=[]; self.started=time.monotonic(); self.last_error=None
 
     def cancelled(self):
@@ -298,7 +307,8 @@ class Router:
         stage = 'select' if 'files' in schema.get('properties',{}) else 'answer'
         while True:
             provider=self.provider; model=self.config[provider+'_model']
-            for attempt in range(1, (self.config['retries'] if provider=='codex' else 1)+2):
+            allowed=self.config['retries'] if provider==self.config['provider'] else 1
+            for attempt in range(1, allowed+2):
                 if self.cancelled(): raise ValueError('任务已取消')
                 remaining=900-(time.monotonic()-self.started)
                 if remaining<=0: raise InferenceError('任务总处理超时',provider)
@@ -307,8 +317,15 @@ class Router:
                 diagnostic = ('\n前一引擎失败，请先分析错误类型再接管本阶段；不可执行命令或更改系统。诊断资料：'+
                               json.dumps(self.last_error,ensure_ascii=False)) if self.last_error and provider=='devin' else ''
                 try:
-                    result=self.call(provider,model,self.policy+'\n'+prompt+diagnostic,schema,self.root,self.binary,
-                        self.cancelled, self.emit if stage=='answer' else lambda *_:None, timeout=min(180,remaining))
+                    kwargs={'timeout':min(180,remaining)}
+                    call=self.call
+                    if provider=='deepseek':
+                        from wen_ai_workspace.ai.deepseek import invoke_deepseek
+                        # Injected calls remain available for isolated provider routing tests.
+                        if call is invoke: call=invoke_deepseek
+                        kwargs['api_key']=self.jobs.api_key(self.credential_revision)
+                    result=call(provider,model,self.policy+'\n'+prompt+diagnostic,schema,self.root,self.binary,
+                        self.cancelled, self.emit if stage=='answer' else lambda *_:None, **kwargs)
                     self.attempts.append({'provider':provider,'model':model,'stage':stage,'attempt':attempt,'at':stamp,'status':'done'})
                     self.emit('attempt',self.attempts[-1])
                     return result
@@ -320,13 +337,12 @@ class Router:
                     self.emit('attempt',self.attempts[-1])
                     self.emit('reset',{'reason':'本次生成未完成，正在处理失败'})
                     if provider=='codex' and error.code=='quota_exhausted': self.jobs.open_circuit(900)
-                    allowed=self.config['retries'] if provider=='codex' else 1
                     if not error.retryable or attempt>allowed: break
                     wait=error.retry_after if error.retry_after is not None else (2 if attempt==1 else 8)
                     self.emit('retry',{'provider':provider,'wait_seconds':wait})
                     for _ in range(wait*4):
                         if self.cancelled(): raise ValueError('任务已取消')
                         self.sleep(.25)
-            if provider=='devin': raise InferenceError(json.dumps(self.last_error,ensure_ascii=False),'devin')
+            if provider!='codex' or not self.config['fallback_enabled']: raise InferenceError(json.dumps(self.last_error,ensure_ascii=False),provider)
             self.provider='devin'
             self.emit('fallback',{'from':'codex','to':'devin','model':self.config['devin_model'],'error':self.last_error})

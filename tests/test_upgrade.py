@@ -221,7 +221,7 @@ def test_redaction_and_incremental_json():
 
 
 def test_one_way_quota_takeover_and_config_snapshot(tmp_path):
-    jobs=Jobs(tmp_path/'queue');jobs.settings({'devin_model':'swe-2-high','retries':0})
+    jobs=Jobs(tmp_path/'queue');jobs.settings({'devin_model':'swe-2-high','retries':0,'fallback_enabled':True})
     task(jobs);job=jobs.claim();calls=[]
     def call(provider,model,prompt,*args,**kwargs):
         calls.append((provider,model,prompt))
@@ -237,7 +237,7 @@ def test_one_way_quota_takeover_and_config_snapshot(tmp_path):
 
 
 def test_bounded_retries_and_double_failure(tmp_path):
-    jobs=Jobs(tmp_path/'queue');task(jobs);job=jobs.claim();calls=[]
+    jobs=Jobs(tmp_path/'queue');jobs.settings({'fallback_enabled':True});task(jobs);job=jobs.claim();calls=[]
     def fail(provider,*args,**kwargs):calls.append(provider);raise InferenceError('network error',provider)
     router=Router(jobs,job,tmp_path,'unused','policy',call=fail,sleep=lambda _:None)
     with pytest.raises(InferenceError):router('answer',{})

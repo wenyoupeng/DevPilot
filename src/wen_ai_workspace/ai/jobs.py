@@ -12,6 +12,7 @@ import stat
 import struct
 import time
 import unicodedata
+import hashlib
 
 MODEL = 'gpt-6-luna'
 
@@ -38,6 +39,9 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS conversation_owner ON conversations(owner, updated);
                 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS ai_secrets(provider TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, revision TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS model_catalog(provider TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS catalog_request(id INTEGER PRIMARY KEY, requested INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS circuit(id INTEGER PRIMARY KEY, until REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, at REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_job ON events(job_id,seq);
@@ -97,9 +101,11 @@ class Jobs:
         expected={(1,7 if directory else 6,undefined),(2,perm,uid),(4,perm,undefined),(16,perm,undefined),(32,0,undefined)}
         if entries!=expected:raise ValueError('Unexpected queue ACL principals or permissions')
 
-    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat'):
+    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat', expected_config_revision=''):
         if source not in ('chat', 'eval'):
             raise ValueError('无效任务来源')
+        if not isinstance(expected_config_revision,str) or (expected_config_revision and not re.fullmatch('[a-f0-9]{64}',expected_config_revision)):
+            raise ValueError('无效模型配置版本')
         if not isinstance(owner, str) or not re.fullmatch('[a-z0-9_.-]{3,48}', owner):
             raise ValueError('需要有效的登录账号')
         if kind not in {'ask', 'daily', 'weekly'}:
@@ -129,11 +135,14 @@ class Jobs:
             db.execute('BEGIN IMMEDIATE')
             self._cleanup(db,now)
             if request_id:
-                old=db.execute('SELECT id,conversation_id,status,source FROM jobs WHERE owner=? AND request_id=?',(owner,request_id)).fetchone()
+                old=db.execute('SELECT id,conversation_id,status,source,config FROM jobs WHERE owner=? AND request_id=?',(owner,request_id)).fetchone()
                 if old:
                     self._conversation(db,owner,old['conversation_id'],company)
                     if old['source'] != source: raise ValueError('请求编号的任务来源不匹配')
-                    return {'job_id':old['id'],'conversation_id':old['conversation_id'],'status':old['status'],'model':MODEL}
+                    snapshot=json.loads(old['config'] or '{}');provider=snapshot.get('provider','codex')
+                    return {'job_id':old['id'],'conversation_id':old['conversation_id'],'status':old['status'],
+                            'provider':provider,'model':snapshot.get(provider+'_model',MODEL),
+                            'config_revision':snapshot.get('config_revision')}
             if conversation_id:
                 info=self._conversation(db,owner,conversation_id,company)
                 if info['source'] != source: raise ValueError('不能混用普通会话与评测会话')
@@ -149,6 +158,13 @@ class Jobs:
                                 'notice':'历史模型回答仅帮助理解指代，不是事实来源；必须重新检索核实'})
             while len(json.dumps(context,ensure_ascii=False))>32000: context.pop(0)
             selected_config=self._settings(db)
+            public=self._public_settings(db)
+            if expected_config_revision and expected_config_revision != public['config_revision']:
+                raise ValueError('模型配置已变化，请重新启动整次评测，避免混用引擎')
+            selected_config['config_revision']=public['config_revision']
+            if selected_config['provider']=='deepseek':
+                if not public['deepseek_key_configured']: raise ValueError('请先在模型配置保存 DeepSeek API Key')
+                selected_config['credential_revision']=public['credential_revision']
             pages = db.execute('PRAGMA page_count').fetchone()[0] - db.execute('PRAGMA freelist_count').fetchone()[0]
             if pages * db.execute('PRAGMA page_size').fetchone()[0] > 320 * 1024 * 1024:
                 raise ValueError('AI 历史存储接近上限，请等待历史过期或联系管理员')
@@ -172,7 +188,9 @@ class Jobs:
             db.execute('UPDATE jobs SET conversation_id=?,request_id=?,context=?,config=? WHERE id=?',
                        (conversation_id,request_id,json.dumps(context,ensure_ascii=False),json.dumps(selected_config),job_id))
             db.execute('UPDATE conversations SET updated=? WHERE id=?',(now,conversation_id))
-        return {'conversation_id':conversation_id, 'job_id': job_id, 'status': 'queued', 'model': selected_config['codex_model'],
+        return {'conversation_id':conversation_id, 'job_id': job_id, 'status': 'queued',
+                'provider':selected_config['provider'], 'model': selected_config[selected_config['provider']+'_model'],
+                'config_revision':public['config_revision'],
                 'next_step': '使用 kb_ai_result 查询结果；生成内容是草稿，不会自动保存或推送 Git'}
 
     def result(self, owner, job_id, admin=False, company=None):
@@ -185,7 +203,10 @@ class Jobs:
             raise ValueError('任务不存在或无权访问')
         data = dict(row)
         data['job_id'] = data.pop('id')
-        data['model'] = json.loads(data.get('config') or '{}').get('codex_model',MODEL)
+        config=json.loads(data.get('config') or '{}');provider=config.get('provider','codex')
+        data['provider']=provider
+        data['config_revision']=config.get('config_revision')
+        data['model'] = config.get(provider+'_model',MODEL)
         data.pop('context',None)
         data.pop('config',None)
         data.pop('claim_token',None)
@@ -331,12 +352,65 @@ class Jobs:
         row=db.execute('SELECT value FROM settings WHERE id=1').fetchone()
         return settings(json.loads(row[0])) if row else dict(DEFAULTS)
 
+    @classmethod
+    def _public_settings(cls, db):
+        config=cls._settings(db)
+        credential=db.execute("SELECT revision FROM ai_secrets WHERE provider='deepseek'").fetchone()
+        revision=credential[0] if credential else ''
+        config_revision=hashlib.sha256(json.dumps([config,revision],sort_keys=True).encode()).hexdigest()
+        return dict(config,deepseek_key_configured=bool(credential),credential_revision=revision,config_revision=config_revision)
+
     def settings(self, value=None):
         with self.db() as db:
             if value is not None:
-                value=settings(value)
-                db.execute('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',(json.dumps(value),))
-            return self._settings(db)
+                db.execute('BEGIN IMMEDIATE')
+                if not isinstance(value,dict):raise ValueError('无效模型配置')
+                value=dict(value)
+                supplied=value.pop('deepseek_api_key',None)
+                clear=value.pop('clear_deepseek_key',False)
+                expected=value.pop('expected_config_revision',None)
+                current=self._public_settings(db)
+                if expected is not None and expected != current['config_revision']:raise ValueError('设置已被修改，请刷新页面后重试')
+                if type(clear) is not bool or (clear and supplied):raise ValueError('不能同时保存与清除 API Key')
+                selected=settings(dict(self._settings(db),**value))
+                if supplied is not None and not isinstance(supplied,str):raise ValueError('API Key 格式无效')
+                if supplied:
+                    from wen_ai_workspace.ai.credentials import encrypt
+                    encrypted=encrypt(supplied)
+                    db.execute("INSERT INTO ai_secrets VALUES('deepseek',?,?) ON CONFLICT(provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",(encrypted,secrets.token_hex(16)))
+                elif clear:db.execute("DELETE FROM ai_secrets WHERE provider='deepseek'")
+                if selected['provider']=='deepseek' and not db.execute("SELECT 1 FROM ai_secrets WHERE provider='deepseek'").fetchone():
+                    raise ValueError('选择 DeepSeek 前请保存 API Key；清除时请切换到其他引擎')
+                db.execute('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',(json.dumps(selected),))
+            return self._public_settings(db)
+
+    def api_key(self, revision):
+        with self.db() as db:
+            row=db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='deepseek'").fetchone()
+        if not row or not revision or row['revision']!=revision:raise ValueError('DeepSeek API Key 已清除或更换，请重新提交任务')
+        from wen_ai_workspace.ai.credentials import decrypt
+        return decrypt(row['ciphertext'])
+
+    def request_models(self):
+        with self.db() as db:
+            db.execute('INSERT INTO catalog_request VALUES(1,1) ON CONFLICT(id) DO UPDATE SET requested=1')
+        return {'requested':True}
+
+    def take_model_request(self):
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT requested FROM catalog_request WHERE id=1').fetchone()
+            if not row or not row[0]:return False
+            db.execute('UPDATE catalog_request SET requested=0 WHERE id=1')
+            return True
+
+    def models(self):
+        with self.db() as db:
+            return {r['provider']:dict(json.loads(r['value']),updated=r['updated']) for r in db.execute('SELECT * FROM model_catalog')}
+
+    def save_models(self, provider, value):
+        with self.db() as db:
+            db.execute('INSERT INTO model_catalog VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(provider,json.dumps(value),time.time()))
 
     def circuit_open(self):
         with self.db() as db:

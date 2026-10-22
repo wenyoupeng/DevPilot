@@ -8,6 +8,18 @@ const TIMEOUT_MS = Number(process.env.EVAL_AGENT_TIMEOUT_MS || 600000);
 
 let session = null;    // { cookie, csrf }
 let loginPromise = null; // 并发下共享同一次登录，避免挤占服务器 password_slots(2)
+let configPromise = null;
+
+async function evaluationConfig(kb) {
+  if (!configPromise) configPromise = (async () => {
+    const got = await request('/api/admin/ai/settings', { headers: { 'X-Knowledge-Path': encodeURIComponent(kb) } });
+    if (got.authFail || !got.res.ok) throw new Error('无法读取统一模型配置，需要管理员权限');
+    const config = await got.res.json();
+    if (!config.config_revision) throw new Error('服务版本尚不支持统一评测配置');
+    return config;
+  })().catch(error => { configPromise = null; throw error; });
+  return configPromise;
+}
 
 function decodeBasic() {
   const auth = process.env.WEN_KB_MCP_AUTH || '';
@@ -92,6 +104,9 @@ module.exports = class WenAgentAskProvider {
     const kb = process.env.WEN_KB_PATH || vars.knowledge_path || '';
     if (!session) session = await login();
     if (!session) return failOut(question, '登录失败：缺少 WEN_KB_MCP_AUTH 或账号密码错误', { source: 'auth' });
+    let config;
+    try { config = await evaluationConfig(kb); }
+    catch (error) { return failOut(question, error.message, { source: 'configuration' }); }
 
     const submit = await request('/api/admin/ai/jobs', {
       method: 'POST',
@@ -101,7 +116,7 @@ module.exports = class WenAgentAskProvider {
         'X-CSRF-Token': session.csrf,
         'X-Knowledge-Path': encodeURIComponent(kb),
       },
-      body: JSON.stringify({ kind: 'ask', question, source: 'eval' }),
+      body: JSON.stringify({ kind: 'ask', question, source: 'eval', expected_config_revision: config.config_revision }),
     });
     if (submit.authFail) return failOut(question, '会话建立失败（401 且重新登录失败）', { source: 'auth' });
     const subBody = await submit.res.json().catch(() => null);
@@ -150,8 +165,12 @@ module.exports = class WenAgentAskProvider {
         confidence: r.confidence === undefined ? null : r.confidence,
         evidence_status: r.evidence_status || null,
         engine: 'admin_api_queue',
+        provider: r.provider || row.provider || subBody.provider || null,
+        config_revision: subBody.config_revision,
       },
-      metadata: { job_id: jobId, status: row.status, model: r.model || row.model },
+      metadata: { job_id: jobId, status: row.status, model: r.model || row.model,
+        selected_provider: config.provider, selected_model: config[config.provider + '_model'],
+        fallback_enabled: config.fallback_enabled, config_revision: config.config_revision },
     };
   }
 };

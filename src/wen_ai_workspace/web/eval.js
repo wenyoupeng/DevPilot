@@ -65,7 +65,7 @@ async function renderEval(root){
   state.run=id;state.casePage=1;state.failed=false;const token=++state.caseRequest;detail.replaceChildren(el('p','muted','正在加载运行详情…'));
   const r=await api('eval/runs/'+encodeURIComponent(id));if(!live()||token!==state.caseRequest)return;
   const box=card('运行详情'),close=button('收起',()=>{state.run=null;++state.caseRequest;detail.replaceChildren();},'text-button');$('.card-title',box).append(close);box.append(el('h3','',id));
-  const versions=el('dl','eval-versions');[['运行时间',stamp(r.finished_at)],['归档时间',new Date(r.archived_at*1000).toLocaleString('zh-CN')],['测试集',fmt(r.test_set)],['测试集 SHA256',fmt(r.test_set_sha256)],['规则 SHA256',fmt(r.eval_rules_sha256)],['知识库版本',fmt(r.knowledge_base.head)],['知识库未提交修改',r.knowledge_base.dirty===null||r.knowledge_base.dirty===undefined?'未记录':r.knowledge_base.dirty?'是':'否'],['服务版本',fmt(r.mcp_service_version)],['模型',r.models.join('、')||'未记录'],['Promptfoo / Node',fmt(r.promptfoo_version)+' / '+fmt(r.node_version)]].forEach(([k,v])=>versions.append(el('dt','',k),el('dd','',v)));box.append(versions);
+  const versions=el('dl','eval-versions');[['统一模型配置',r.engine_config?.length?r.engine_config.map(x=>(x.selected_provider||'')+' / '+(x.selected_model||'')+' · '+(x.config_revision||'').slice(0,12)).join('；'):'未记录'],['运行时间',stamp(r.finished_at)],['归档时间',new Date(r.archived_at*1000).toLocaleString('zh-CN')],['测试集',fmt(r.test_set)],['测试集 SHA256',fmt(r.test_set_sha256)],['规则 SHA256',fmt(r.eval_rules_sha256)],['知识库版本',fmt(r.knowledge_base.head)],['知识库未提交修改',r.knowledge_base.dirty===null||r.knowledge_base.dirty===undefined?'未记录':r.knowledge_base.dirty?'是':'否'],['服务版本',fmt(r.mcp_service_version)],['模型',r.models.join('、')||'未记录'],['Promptfoo / Node',fmt(r.promptfoo_version)+' / '+fmt(r.node_version)]].forEach(([k,v])=>versions.append(el('dt','',k),el('dd','',v)));box.append(versions);
   const scores=r.metrics.assertions||{};if(Object.keys(scores).length)box.append(table(['断言','通过 / 总数','平均数值得分'],Object.entries(scores).map(([k,v])=>[k,`${v.passed} / ${v.total}`,v.score===null?'未记录':v.score.toFixed(3)])));
   const cases=el('div'),answer=el('div','eval-answer');box.append(cases,answer);detail.replaceChildren(box);detail.scrollIntoView({behavior:'smooth',block:'start'});
   if(!r.details_available){box.append(el('p','eval-notice',r.details_error?'补充详情校验失败。原运行摘要仍可查看，请检查详情同步。':'此运行尚未补充逐题详情；可使用本机已有报告补充，无需重新评测。'),markdown(r.summary));return;}
@@ -76,7 +76,7 @@ async function renderEval(root){
   }
   async function openCase(ident){
    const t=++state.caseRequest,c=await api('eval/runs/'+id+'/cases/'+ident);if(!live()||state.run!==id||t!==state.caseRequest)return;
-   answer.replaceChildren(el('h3','',c.test_id+' · '+(c.question||c.description)),el('p','muted',`模型：${fmt(c.model)}；模型置信度：${fmt(c.confidence)}；证据状态：${fmt(c.evidence_status)}`));
+   answer.replaceChildren(el('h3','',c.test_id+' · '+(c.question||c.description)),el('p','muted',`引擎：${fmt(c.runtime_provider)}；模型：${fmt(c.model)}；模型置信度：${fmt(c.confidence)}；证据状态：${fmt(c.evidence_status)}`));
    if(c.error)answer.append(el('p','error',c.error));
    if(c.expected_checkpoints?.length)answer.append(el('h4','','预期检查点'),el('p','',c.expected_checkpoints.join('、')));
    const sources=(name,rows)=>{if(rows?.length)answer.append(el('h4','',name),table(['路径','起止行','标题 / 分数'],rows.map(s=>[s.path||'未记录',`${fmt(s.start_line??s.line)} – ${fmt(s.end_line)}`,s.title||fmt(s.score)])));};
