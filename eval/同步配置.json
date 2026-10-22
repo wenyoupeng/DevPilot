@@ -1,0 +1,6 @@
+{
+  "ssh_target": "aliyun",
+  "remote_base": "/var/lib/kb-eval",
+  "remote_fallback_base": "$HOME/eval-archive",
+  "note": "连接配置与密钥分离：私钥与主机名在 ~/.ssh/config 的 Host aliyun 中维护，本文件不含任何凭据。"
+}

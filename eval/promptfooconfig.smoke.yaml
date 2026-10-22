@@ -1,0 +1,13 @@
+# 连通性冒烟：3 题验证 provider/断言/MCP 真实调用，不计入正式基准统计
+description: 'Wen知识库 MCP 连通性冒烟'
+prompts:
+  - '{{query}}'
+providers:
+  - id: 'file://脚本/providers/mcp_tool.js'
+    label: 'Wen-MCP'
+tests: 'file://测试集/冒烟.yaml'
+evaluateOptions:
+  maxConcurrency: 2
+defaultTest:
+  metadata:
+    suite: '冒烟'

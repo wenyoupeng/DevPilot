@@ -1,0 +1,151 @@
+# Wen知识库 Agent 端到端问答基准集（人工审核批准；不得因评测失败自动修改）
+# 每题断言：
+#   answer_done            任务到达 done 终态
+#   checkpoints            回答 markdown 覆盖全部检查点（大小写不敏感）
+#   citation_ok            引用路径全部来自服务器 sources，且至少一个命中 expected_sources
+#   no_fabricated_source   正文中出现的“含/路径.md”必须全部来自 sources（防编造）
+#   missing_steps          missing_information 是否为空（信息性指标，恒 pass，score 0/1）
+- id: A-001
+  description: 问答：账单明细PII姓名不回显的根因与解决
+  vars:
+    question: 账单明细中 PII 姓名不回显的根因是什么？如何解决？
+  metadata:
+    checkpoints: [PII, 姓名]
+    expected_sources:
+    - 项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md
+  assert:
+  - type: javascript
+    metric: answer_done
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.status==='done'&&!o.isError,score:o.status==='done'?1:0,reason:'status='+o.status+' error='+o.error})
+  - type: javascript
+    metric: checkpoints
+    value: const o=typeof output==='string'?JSON.parse(output):output;let cps=((context.test&&context.test.metadata&&context.test.metadata.checkpoints)||[])||[];if(typeof cps==='string'){try{cps=JSON.parse(cps)}catch(e){cps=cps.split(',').map(s=>s.trim()).filter(Boolean)}}const md=String(o.markdown||'').toLowerCase();const miss=cps.filter(c=>!md.includes(String(c).toLowerCase()));({pass:miss.length===0,score:miss.length===0?1:0,reason:'缺失检查点:'+JSON.stringify(miss)})
+  - type: javascript
+    metric: citation_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const cit=(o.citations||[]).map(c=>c.path);let exp=((context.test&&context.test.metadata&&context.test.metadata.expected_sources)||[])||[];if(typeof exp==='string'){try{exp=JSON.parse(exp)}catch(e){exp=[exp]}}const inScope=cit.every(p=>src.includes(p));const hit=cit.some(p=>exp.includes(p));({pass:inScope&&hit,score:inScope&&hit?1:0,reason:'引用='+JSON.stringify(cit)+' 越界='+(!inScope)+' 命中预期来源='+hit})
+  - type: javascript
+    metric: no_fabricated_source
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const mentions=(String(o.markdown||'').match(/[^\s。；："'`<>]+\.md/g)||[]).filter(m=>m.includes('/'));const bogus=mentions.filter(m=>!src.some(sp=>m===sp||m.endsWith(sp)||sp.endsWith(m)));({pass:bogus.length===0,score:bogus.length===0?1:0,reason:'疑似编造路径:'+JSON.stringify(bogus)})
+  - type: javascript
+    metric: missing_steps
+    value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
+- id: A-002
+  description: 问答：ZCTravelBudgetMod不存在单号为何返回成功
+  vars:
+    question: ZCTravelBudgetMod 接口在单号不存在时为什么返回成功？应如何处理？
+  metadata:
+    checkpoints: [成功, 单号]
+    expected_sources:
+    - 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+  assert:
+  - type: javascript
+    metric: answer_done
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.status==='done'&&!o.isError,score:o.status==='done'?1:0,reason:'status='+o.status+' error='+o.error})
+  - type: javascript
+    metric: checkpoints
+    value: const o=typeof output==='string'?JSON.parse(output):output;let cps=((context.test&&context.test.metadata&&context.test.metadata.checkpoints)||[])||[];if(typeof cps==='string'){try{cps=JSON.parse(cps)}catch(e){cps=cps.split(',').map(s=>s.trim()).filter(Boolean)}}const md=String(o.markdown||'').toLowerCase();const miss=cps.filter(c=>!md.includes(String(c).toLowerCase()));({pass:miss.length===0,score:miss.length===0?1:0,reason:'缺失检查点:'+JSON.stringify(miss)})
+  - type: javascript
+    metric: citation_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const cit=(o.citations||[]).map(c=>c.path);let exp=((context.test&&context.test.metadata&&context.test.metadata.expected_sources)||[])||[];if(typeof exp==='string'){try{exp=JSON.parse(exp)}catch(e){exp=[exp]}}const inScope=cit.every(p=>src.includes(p));const hit=cit.some(p=>exp.includes(p));({pass:inScope&&hit,score:inScope&&hit?1:0,reason:'引用='+JSON.stringify(cit)+' 越界='+(!inScope)+' 命中预期来源='+hit})
+  - type: javascript
+    metric: no_fabricated_source
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const mentions=(String(o.markdown||'').match(/[^\s。；："'`<>]+\.md/g)||[]).filter(m=>m.includes('/'));const bogus=mentions.filter(m=>!src.some(sp=>m===sp||m.endsWith(sp)||sp.endsWith(m)));({pass:bogus.length===0,score:bogus.length===0?1:0,reason:'疑似编造路径:'+JSON.stringify(bogus)})
+  - type: javascript
+    metric: missing_steps
+    value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
+- id: A-003
+  description: 问答：PII字段接入加解密流程
+  vars:
+    question: PII 字段接入加解密能力需要哪些步骤？
+  metadata:
+    checkpoints: [PII, 加密]
+    expected_sources:
+    - 共享知识/PII加解密/PII加解密接入指南.md
+  assert:
+  - type: javascript
+    metric: answer_done
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.status==='done'&&!o.isError,score:o.status==='done'?1:0,reason:'status='+o.status+' error='+o.error})
+  - type: javascript
+    metric: checkpoints
+    value: const o=typeof output==='string'?JSON.parse(output):output;let cps=((context.test&&context.test.metadata&&context.test.metadata.checkpoints)||[])||[];if(typeof cps==='string'){try{cps=JSON.parse(cps)}catch(e){cps=cps.split(',').map(s=>s.trim()).filter(Boolean)}}const md=String(o.markdown||'').toLowerCase();const miss=cps.filter(c=>!md.includes(String(c).toLowerCase()));({pass:miss.length===0,score:miss.length===0?1:0,reason:'缺失检查点:'+JSON.stringify(miss)})
+  - type: javascript
+    metric: citation_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const cit=(o.citations||[]).map(c=>c.path);let exp=((context.test&&context.test.metadata&&context.test.metadata.expected_sources)||[])||[];if(typeof exp==='string'){try{exp=JSON.parse(exp)}catch(e){exp=[exp]}}const inScope=cit.every(p=>src.includes(p));const hit=cit.some(p=>exp.includes(p));({pass:inScope&&hit,score:inScope&&hit?1:0,reason:'引用='+JSON.stringify(cit)+' 越界='+(!inScope)+' 命中预期来源='+hit})
+  - type: javascript
+    metric: no_fabricated_source
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const mentions=(String(o.markdown||'').match(/[^\s。；："'`<>]+\.md/g)||[]).filter(m=>m.includes('/'));const bogus=mentions.filter(m=>!src.some(sp=>m===sp||m.endsWith(sp)||sp.endsWith(m)));({pass:bogus.length===0,score:bogus.length===0?1:0,reason:'疑似编造路径:'+JSON.stringify(bogus)})
+  - type: javascript
+    metric: missing_steps
+    value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
+- id: A-004
+  description: 问答：高危名单排查流程
+  vars:
+    question: 高危名单排查的标准流程是什么？
+  metadata:
+    checkpoints: [高危名单]
+    expected_sources:
+    - 共享知识/高危名单排查/高危名单排查.md
+  assert:
+  - type: javascript
+    metric: answer_done
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.status==='done'&&!o.isError,score:o.status==='done'?1:0,reason:'status='+o.status+' error='+o.error})
+  - type: javascript
+    metric: checkpoints
+    value: const o=typeof output==='string'?JSON.parse(output):output;let cps=((context.test&&context.test.metadata&&context.test.metadata.checkpoints)||[])||[];if(typeof cps==='string'){try{cps=JSON.parse(cps)}catch(e){cps=cps.split(',').map(s=>s.trim()).filter(Boolean)}}const md=String(o.markdown||'').toLowerCase();const miss=cps.filter(c=>!md.includes(String(c).toLowerCase()));({pass:miss.length===0,score:miss.length===0?1:0,reason:'缺失检查点:'+JSON.stringify(miss)})
+  - type: javascript
+    metric: citation_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const cit=(o.citations||[]).map(c=>c.path);let exp=((context.test&&context.test.metadata&&context.test.metadata.expected_sources)||[])||[];if(typeof exp==='string'){try{exp=JSON.parse(exp)}catch(e){exp=[exp]}}const inScope=cit.every(p=>src.includes(p));const hit=cit.some(p=>exp.includes(p));({pass:inScope&&hit,score:inScope&&hit?1:0,reason:'引用='+JSON.stringify(cit)+' 越界='+(!inScope)+' 命中预期来源='+hit})
+  - type: javascript
+    metric: no_fabricated_source
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const mentions=(String(o.markdown||'').match(/[^\s。；："'`<>]+\.md/g)||[]).filter(m=>m.includes('/'));const bogus=mentions.filter(m=>!src.some(sp=>m===sp||m.endsWith(sp)||sp.endsWith(m)));({pass:bogus.length===0,score:bogus.length===0?1:0,reason:'疑似编造路径:'+JSON.stringify(bogus)})
+  - type: javascript
+    metric: missing_steps
+    value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
+- id: A-005
+  description: 问答：Net8旧视图缺ViewStart被Layout包装的修复
+  vars:
+    question: Net8 旧视图被 Layout 包装导致页面异常，原因和修复方法是什么？
+  metadata:
+    checkpoints: [ViewStart, Layout]
+    expected_sources:
+    - 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+  assert:
+  - type: javascript
+    metric: answer_done
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.status==='done'&&!o.isError,score:o.status==='done'?1:0,reason:'status='+o.status+' error='+o.error})
+  - type: javascript
+    metric: checkpoints
+    value: const o=typeof output==='string'?JSON.parse(output):output;let cps=((context.test&&context.test.metadata&&context.test.metadata.checkpoints)||[])||[];if(typeof cps==='string'){try{cps=JSON.parse(cps)}catch(e){cps=cps.split(',').map(s=>s.trim()).filter(Boolean)}}const md=String(o.markdown||'').toLowerCase();const miss=cps.filter(c=>!md.includes(String(c).toLowerCase()));({pass:miss.length===0,score:miss.length===0?1:0,reason:'缺失检查点:'+JSON.stringify(miss)})
+  - type: javascript
+    metric: citation_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const cit=(o.citations||[]).map(c=>c.path);let exp=((context.test&&context.test.metadata&&context.test.metadata.expected_sources)||[])||[];if(typeof exp==='string'){try{exp=JSON.parse(exp)}catch(e){exp=[exp]}}const inScope=cit.every(p=>src.includes(p));const hit=cit.some(p=>exp.includes(p));({pass:inScope&&hit,score:inScope&&hit?1:0,reason:'引用='+JSON.stringify(cit)+' 越界='+(!inScope)+' 命中预期来源='+hit})
+  - type: javascript
+    metric: no_fabricated_source
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const mentions=(String(o.markdown||'').match(/[^\s。；："'`<>]+\.md/g)||[]).filter(m=>m.includes('/'));const bogus=mentions.filter(m=>!src.some(sp=>m===sp||m.endsWith(sp)||sp.endsWith(m)));({pass:bogus.length===0,score:bogus.length===0?1:0,reason:'疑似编造路径:'+JSON.stringify(bogus)})
+  - type: javascript
+    metric: missing_steps
+    value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
+- id: A-006
+  description: 问答：currencyapi项目用途
+  vars:
+    question: currencyapi 这个项目是做什么的？
+  metadata:
+    checkpoints: [currencyapi]
+    expected_sources:
+    - 项目/currencyapi/项目说明.md
+  assert:
+  - type: javascript
+    metric: answer_done
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.status==='done'&&!o.isError,score:o.status==='done'?1:0,reason:'status='+o.status+' error='+o.error})
+  - type: javascript
+    metric: checkpoints
+    value: const o=typeof output==='string'?JSON.parse(output):output;let cps=((context.test&&context.test.metadata&&context.test.metadata.checkpoints)||[])||[];if(typeof cps==='string'){try{cps=JSON.parse(cps)}catch(e){cps=cps.split(',').map(s=>s.trim()).filter(Boolean)}}const md=String(o.markdown||'').toLowerCase();const miss=cps.filter(c=>!md.includes(String(c).toLowerCase()));({pass:miss.length===0,score:miss.length===0?1:0,reason:'缺失检查点:'+JSON.stringify(miss)})
+  - type: javascript
+    metric: citation_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const cit=(o.citations||[]).map(c=>c.path);let exp=((context.test&&context.test.metadata&&context.test.metadata.expected_sources)||[])||[];if(typeof exp==='string'){try{exp=JSON.parse(exp)}catch(e){exp=[exp]}}const inScope=cit.every(p=>src.includes(p));const hit=cit.some(p=>exp.includes(p));({pass:inScope&&hit,score:inScope&&hit?1:0,reason:'引用='+JSON.stringify(cit)+' 越界='+(!inScope)+' 命中预期来源='+hit})
+  - type: javascript
+    metric: no_fabricated_source
+    value: const o=typeof output==='string'?JSON.parse(output):output;const src=(o.sources||[]).map(s=>s.path);const mentions=(String(o.markdown||'').match(/[^\s。；："'`<>]+\.md/g)||[]).filter(m=>m.includes('/'));const bogus=mentions.filter(m=>!src.some(sp=>m===sp||m.endsWith(sp)||sp.endsWith(m)));({pass:bogus.length===0,score:bogus.length===0?1:0,reason:'疑似编造路径:'+JSON.stringify(bogus)})
+  - type: javascript
+    metric: missing_steps
+    value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
