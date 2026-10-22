@@ -9,7 +9,7 @@ $conf = Get-Content -LiteralPath (Join-Path $root '同步配置.json') -Raw -Enc
 $target = $conf.ssh_target
 if ($target -notmatch '^[A-Za-z0-9][A-Za-z0-9@._-]*$') { throw 'SSH目标别名无效' }
 $base = $conf.remote_base
-if ($base -notmatch '^/[A-Za-z0-9_./-]+$' -or $base.Contains('..')) { throw '服务器归档目录无效' }
+if ($base -ne '/var/lib/kb-eval') { throw '当前平台仅支持受控目录 /var/lib/kb-eval' }
 $run = Join-Path $root "报告/runs/$RunId"
 if (-not (Test-Path -LiteralPath (Join-Path $run 'result.json'))) { throw '本机缺少此运行的原始 result.json，不能补充' }
 $temp = Join-Path $env:TEMP ('wen-eval-details-' + [guid]::NewGuid().ToString('N'))

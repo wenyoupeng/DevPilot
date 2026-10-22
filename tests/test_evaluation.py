@@ -158,6 +158,16 @@ def test_malformed_archive_is_isolated(tmp_path, field, value):
     assert result['total'] == 0 and result['invalid_archives'] == 1
 
 
+@pytest.mark.parametrize('field', ['test_id', 'score', 'latency_ms'])
+def test_missing_case_contract_field_is_rejected(tmp_path, field):
+    folder, cases = bundle(tmp_path)
+    del cases['cases'][0][field]
+    write_bundle(folder, {'manifest.json': (folder/'manifest.json').read_bytes(),
+                         'summary.md': b'summary', 'cases.json': json.dumps(cases).encode()})
+    result = EvalStore(tmp_path).listing(COMPANY, {})
+    assert result['total'] == 0 and result['invalid_archives'] == 1
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='生产Linux符号链接校验')
 def test_symlink_and_cached_tampering_rejected(tmp_path):
     folder, _ = bundle(tmp_path)
