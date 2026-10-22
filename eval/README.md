@@ -30,7 +30,7 @@ eval/
 ## 快速开始
 
 ```powershell
-# 前置：本机已配置用户环境变量 WEN_KB_MCP_AUTH（Basic 凭据）与 knowledgePath（公司命名空间）
+# 前置：本机已配置用户环境变量 WEN_KB_MCP_AUTH（账号绑定的 Bearer Key，运行问答评测需管理员及完整公司项目/共享权限、可写 Key）与 knowledgePath（公司命名空间）
 powershell -ExecutionPolicy Bypass -File 脚本\测评.ps1            # A类检索
 powershell -ExecutionPolicy Bypass -File 脚本\测评.ps1 -Smoke     # 3题冒烟
 powershell -ExecutionPolicy Bypass -File 脚本\测评.ps1 -Agent     # B类问答（ai/jobs 接口，评测账号不限额）
@@ -92,3 +92,5 @@ Node.js（实测 v24）+ `npm ci`（锁定 promptfoo 0.124.1）+ OpenSSH 客户�
 在平台「模型配置」选择引擎、模型及是否允许 Codex→Devin 接管。问答评测无需单独填写模型或 API Key，继续使用真实队列；本地 Provider 仅在内存读取配置版本并随每题提交，服务端校验后冻结任务快照。同一批次中配置变更会导致后续提交明确失败，不自动换引擎继续。原始报告记录实际模型、引擎、所选配置版本；新版归档展示这些信息，旧记录显示未记录，不用当前配置补填历史。
 
 检索/冒烟评测只调用 MCP，只读工具不因模型配置而增加推理消耗。生成候选题与 Promptfoo 自定义扩展不属于平台问答引擎路由，须按各自脚本说明执行。
+
+问答 Provider 使用 `/client/eval/settings`、`jobs`、`result`，Key 不会兑换为后台 Cookie，也不能管理账号、模型或凭据；任务仍标记为 eval，不进入日常会话列表。

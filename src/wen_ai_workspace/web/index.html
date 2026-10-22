@@ -4,7 +4,7 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="theme-color" content="#F7F8FC"><title>文序 · 知识工作台</title>
  <link rel="stylesheet" href="/admin/style.css">
- <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/app.js" defer></script>
+ <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/accounts.js" defer></script><script src="/admin/app.js" defer></script>
 </head>
 <body>
 <section id="login" class="login-layout" hidden>
@@ -18,7 +18,7 @@
   <label>账号<input id="username" autocomplete="username" required placeholder="输入账号"></label>
   <label>密码<input id="password" type="password" autocomplete="current-password" required placeholder="输入密码"></label>
   <p id="login-error" class="error" role="alert"></p><button class="primary wide" type="submit">登录工作台</button>
-  <p class="login-hint">账号由管理员分配。<br>同一账号可用于连接知识库 MCP 服务。</p>
+  <p class="login-hint">账号由管理员分配。<br>登录后生成账号专用 Key，用于连接 MCP。</p>
  </form></div>
 </section>
 <div id="dashboard" class="layout" hidden>
@@ -48,5 +48,5 @@
  </div>
 </div>
 <div id="toast" role="status" hidden></div>
-<dialog id="account-dialog"><form id="account-form"><div class="dialog-title"><h2>创建账号</h2><button type="button" id="close-dialog" class="text-button">关闭</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">只读用户</option><option value="admin">管理员</option></select></label><p id="account-error" class="error"></p><button class="primary wide" type="submit">创建账号</button></form></dialog>
+<dialog id="account-dialog"><form id="account-form"><div class="dialog-title"><h2>创建账号</h2><button type="button" id="close-dialog" class="text-button">关闭</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">普通账号（项目权限单独分配）</option><option value="admin">管理员</option></select></label><p id="account-error" class="error"></p><button class="primary wide" type="submit">创建账号</button></form></dialog>
 </body></html>

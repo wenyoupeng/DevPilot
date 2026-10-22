@@ -17,6 +17,7 @@ def accounts(service, monkeypatch):
     monkeypatch.delenv('KB_LEGACY_BEARER', raising=False)
     a=service.store.create_user('qa_admin',PASS,'admin')
     b=service.store.create_user('qa_viewer',PASS,'viewer')
+    service.store.set_project_permissions({'role':'admin','username':'qa_admin'},'qa_viewer','中国旅游集团',{},True,'read')
     return service, a, b
 
 async def login(c, username='qa_admin', password=PASS):
@@ -46,24 +47,27 @@ async def test_login_security_and_accounts(accounts):
     assert PASS.encode() not in s.store.path.read_bytes()
 
 @pytest.mark.asyncio
-async def test_password_mcp_and_revocation(accounts):
+async def test_key_only_mcp_and_revocation(accounts):
     s,a,b=accounts
     async with s.mcp.session_manager.run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
-            h=headers();h['Authorization']=basic()
+            admin={'id':a,'role':'admin','username':'qa_admin'}
+            viewer_account={'id':b,'role':'viewer','username':'qa_viewer'}
+            h=headers(s.store.create_key(admin,'test','write')['token'])
             request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'test.md'}}}
             assert (await c.post('/mcp',headers=headers(),json=request)).status_code==401
+            assert (await c.post('/mcp',headers=dict(h,Authorization=basic()),json=request)).status_code==401
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
-            viewer=dict(h,Authorization=basic('qa_viewer'))
+            viewer=headers(s.store.create_key(viewer_account,'test','read')['token'])
             write={'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'kb_save','arguments':{'path':'new.md','content':'x'}}}
             r=await c.post('/mcp',headers=viewer,json=write)
             assert r.json()['result']['isError']
             s.store.set_user_enabled({'id':a,'role':'admin','username':'qa_admin'},b,False)
             assert (await c.post('/mcp',headers=viewer,json=request)).status_code==401
             s.store.change_password(a,PASS,'Changed-Synthetic-password-2026')
-            assert (await c.post('/mcp',headers=h,json=request)).status_code==401
-            assert (await c.post('/mcp',headers=dict(h,Authorization=basic(password='Changed-Synthetic-password-2026')),json=request)).status_code==200
+            assert (await c.post('/mcp',headers=h,json=request)).status_code==200
+            assert (await c.post('/mcp',headers=dict(h,Authorization=basic(password='Changed-Synthetic-password-2026')),json=request)).status_code==401
     events=s.store.events()
     assert any(x['action']=='kb_read' for x in events)
     assert PASS not in json.dumps(events) and 'knowledge example' not in json.dumps(events)
@@ -75,7 +79,7 @@ async def test_viewer_csrf_and_tools(accounts):
         r=await login(c,'qa_viewer')
         h={'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
         assert (await c.get('/api/admin/users')).status_code==403
-        assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_save','arguments':{'path':'x.md','content':'x'},'confirmed':True})).status_code==403
+        assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_save','arguments':{'path':'x.md','content':'x'},'confirmed':True})).status_code==400
         r=await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'test.md'}})
         assert r.json()['result']['content']=='knowledge example'
         assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'../outside.md'}})).status_code==400

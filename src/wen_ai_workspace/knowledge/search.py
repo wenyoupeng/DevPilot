@@ -21,7 +21,8 @@ def search(kb,query,limit=10,project='',doc_type=''):
         from wen_ai_workspace.knowledge.tenants import segment
         segment(project)
     if doc_type not in {'','case','project','requirement','shared'}:raise ValueError('无效文档类型')
-    path=kb.state/('search-'+hashlib.sha256(str(kb.root).encode()).hexdigest()[:16]+'.sqlite3')
+    scope=None if kb.allowed_projects is None else [sorted(kb.allowed_projects),kb.shared_read]
+    path=kb.state/('search-'+hashlib.sha256(json.dumps([str(kb.root),scope]).encode()).hexdigest()[:16]+'.sqlite3')
     db=sqlite3.connect(path,timeout=5)
     try:
         db.executescript('CREATE TABLE IF NOT EXISTS docs(path TEXT PRIMARY KEY,sha TEXT,content TEXT);CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5(path UNINDEXED,title,body);')

@@ -225,6 +225,10 @@ def main():
                 from wen_ai_workspace.knowledge.tenants import segment
                 segment(company)
                 scoped=knowledge if company=='中国旅游集团' else Knowledge(knowledge.root.parent/company,run_root,enforce_quota=False)
+                access=json.loads(job.get('access_scope') or 'null')
+                if access is not None:
+                    scoped=Knowledge(scoped.root,run_root,enforce_quota=False,
+                        allowed_projects=None if access['unrestricted'] else access['projects'],shared_read=access['shared_read'])
                 result=process_job(job,scoped,run_root,binary,infer=router)
                 result.update(provider=router.provider,model=router.config[router.provider+'_model'],attempts=router.attempts,
                               context_notice='最多保留最近12轮且不超过32000字符；历史回答需重新核实', conversation_id=job.get('conversation_id'))

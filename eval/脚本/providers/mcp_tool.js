@@ -26,7 +26,7 @@ module.exports = class WenMcpToolProvider {
       };
     }
     const auth = process.env.WEN_KB_MCP_AUTH || '';
-    if (!auth.startsWith('Basic ')) {
+    if (!/^Bearer kbm_[A-Za-z0-9_-]{43}$/.test(auth)) {
       return {
         output: { tool, arguments: args, isError: true, error: '缺少本机 WEN_KB_MCP_AUTH 环境变量，无法真实调用', source: 'missing_credential' },
         metadata: { tool },
@@ -35,7 +35,7 @@ module.exports = class WenMcpToolProvider {
     const url = process.env.MCP_URL || 'https://39.105.127.172/mcp';
     const started = Date.now();
     const maxRetries = Number(process.env.EVAL_BUSY_RETRIES || 5);
-    // 服务器 Basic 认证并发槽为 2（BearerGate.password_slots）：busy/rate_limited 属瞬时状态，有限重试并如实记录次数。
+    // Key 按访问频率限流；busy/rate_limited 属瞬时状态，有限重试并如实记录次数。
     // 61+ 题批量跑会触发 MCP 侧限流窗口，递增退避（1.5s/3s/4.5s/6s/7.5s+抖动）覆盖该窗口。
     for (let attempt = 0; ; attempt++) {
       const once = await this._call(url, auth, tool, args);

@@ -138,7 +138,7 @@ async def test_mcp_ai_uses_authenticated_principal(accounts):
     s,a,b=accounts
     async with s.mcp.session_manager.run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
-            h=headers();h['Authorization']=basic('qa_viewer')
+            h=headers(s.store.create_key({'id':b,'username':'qa_viewer','role':'viewer'},'test','read')['token'])
             r=await c.post('/mcp',headers=h,json={'jsonrpc':'2.0','id':1,'method':'tools/call',
                 'params':{'name':'kb_ai_ask','arguments':{'question':'如何对账？'}}})
             assert r.status_code==200 and r.json()['result'].get('isError')

@@ -41,7 +41,15 @@ class Tenants:
             info=next(c for c in self.store.companies() if c['name']==DEFAULT)
         else:info=self.store.company(owner,company)
         root=self.root if company==DEFAULT else self.root.parent/company
-        return company,info,Knowledge(root,self.state,enforce_quota=False)
+        return company,info,Knowledge(root,self.state,enforce_quota=False,
+            allowed_projects=set(info['projects'].values()) if info.get('restricted') or not info.get('shared_read',True) else None,shared_read=info.get('shared_read',True))
+
+    def authorize_write(self,owner,company,path):
+        company,info,_=self.scope(owner,company)
+        p=parts(path)
+        if len(p)<3 or p[0]!='项目' or info.get('permissions',{}).get(p[1],info.get('all_projects'))!='write':
+            if not self.legacy_check():raise ValueError('此账号没有该项目的写入权限')
+        return company
 
     def incoming(self,company):
         # Provisioning is performed by the isolated import/export bridge, not arbitrary paths.
@@ -109,6 +117,7 @@ class Tenants:
 
     def save(self,owner,company,path,content,preview_id,original=''):
         if not isinstance(preview_id,str) or not re.fullmatch('[a-f0-9]{48}',preview_id):raise ValueError('缺少有效预览编号')
+        self.authorize_write(owner,company,path)
         company,info,kb=self.scope(owner,company);self.validate(info,path,content)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
