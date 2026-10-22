@@ -1,7 +1,7 @@
 ﻿# 一键评测：环境检查 → promptfoo eval（默认 --no-cache 真实调用）→ 中文摘要+清单 → 可选自动同步
 # 用法：
 #   powershell -File 脚本/测评.ps1                  # A类检索评测（基准集.yaml）
-#   powershell -File 脚本/测评.ps1 -Agent           # B类端到端问答（SSH直跑process_job管线，不占账号配额）
+#   powershell -File 脚本/测评.ps1 -Agent           # B类端到端问答（真实 ai/jobs 接口，评测账号已豁免配额）
 #   powershell -File 脚本/测评.ps1 -Smoke           # 3题连通性冒烟
 #   powershell -File 脚本/测评.ps1 -AutoSync        # 评测完成后自动同步脱敏摘要
 #   powershell -File 脚本/测评.ps1 -UseCache        # 允许 promptfoo 缓存（默认关闭保证真实调用）

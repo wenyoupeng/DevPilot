@@ -25,6 +25,7 @@ def build():
     files['upgrade-workspace.sh']=(ROOT/'ops/linux/upgrade-workspace.sh').read_text(encoding='utf-8').encode()
     files['kb-ai.service']=(ROOT/'ops/linux/kb-ai.service').read_text(encoding='utf-8').encode()
     files['kb-mcp-ai.conf']=(ROOT/'ops/linux/kb-mcp-ai.conf').read_text(encoding='utf-8').encode()
+    files['eval_archive.py']=(ROOT/'eval/脚本/lib/eval_archive.py').read_text(encoding='utf-8').encode()
     manifest={}
     for name,data in files.items():
         target=OUT/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)

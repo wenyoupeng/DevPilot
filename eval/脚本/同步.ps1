@@ -1,4 +1,4 @@
-﻿# 评测结果同步：默认仅上传脱敏摘要（manifest.json+summary.md+payload_sha256.json），
+﻿# 评测结果同步：默认上传脱敏结构化结果（manifest.json+summary.md+cases.json+payload_sha256.json），
 # 经 SFTP 到服务器 inbox，再由服务器端 eval_archive.py 校验后归档 runs/<runId>（拒绝覆盖/重复导入）。
 # 用法：
 #   powershell -File 脚本/同步.ps1 -RunId 20261022-104229-99dc94   # 同步指定运行
@@ -19,9 +19,10 @@ $evalRoot = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
 $confPath = Join-Path $evalRoot '同步配置.json'
 $conf = Get-Content -LiteralPath $confPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $sshTarget = $conf.ssh_target
+if ($sshTarget -notmatch '^[A-Za-z0-9][A-Za-z0-9@._-]*$') { throw 'SSH目标别名无效' }
 $remoteBase = $conf.remote_base
+if ($remoteBase -ne '/var/lib/kb-eval') { throw '当前平台仅支持 /var/lib/kb-eval，用户目录回退不再支持' }
 $archiveScript = Join-Path $evalRoot '脚本/lib/eval_archive.py'
-$agentScript = Join-Path $evalRoot '脚本/lib/eval_agent.py'
 
 function Test-Ssh {
     [bool](& ssh -o BatchMode=yes -o ConnectTimeout=8 $sshTarget 'echo SYNC_OK' 2>$null | Select-String -SimpleMatch 'SYNC_OK')
@@ -62,24 +63,35 @@ if (-not (Get-Command ssh -ErrorAction SilentlyContinue) -or -not (Get-Command s
 if ($InitServer) {
     if (-not (Test-Ssh)) { Write-Error "SSH 无法连接 $sshTarget（检查 ~/.ssh/config 与密钥）。本地评测不受影响。"; exit 2 }
     Write-Host "初始化服务器目录 $remoteBase …"
-    & ssh -o BatchMode=yes $sshTarget "sudo -n install -d -o agentops -g agentops '$remoteBase' '$remoteBase/inbox' '$remoteBase/runs' '$remoteBase/bin'"
-    if ($LASTEXITCODE -ne 0) {
-        $remoteBase = $conf.remote_fallback_base
-        Write-Warning "无 sudo 或目录创建失败，回退到 $remoteBase"
-        & ssh -o BatchMode=yes $sshTarget "mkdir -p $remoteBase/inbox $remoteBase/runs $remoteBase/bin"
-        if ($LASTEXITCODE -ne 0) { Write-Error '远程目录创建失败（含回退路径）'; exit 2 }
-    }
+    & ssh -o BatchMode=yes $sshTarget "sudo -n install -d -m 750 -o agentops -g agentops '$remoteBase' '$remoteBase/inbox' '$remoteBase/runs' '$remoteBase/bin' '$remoteBase/details' '$remoteBase/details-inbox'"
+    if ($LASTEXITCODE -ne 0) { throw '初始化失败：需要管理员创建受控目录，不回退到后台无法读取的用户目录' }
+    & ssh -o BatchMode=yes $sshTarget "sudo -n setfacl -m u:kb-mcp:rx -m d:u:kb-mcp:rx '$remoteBase' '$remoteBase/inbox' '$remoteBase/runs' '$remoteBase/details' '$remoteBase/details-inbox'"
+    if ($LASTEXITCODE -ne 0) { throw '后台读取权限配置失败' }
+    & ssh -o BatchMode=yes $sshTarget "sudo -n find -P '$remoteBase' -type d -exec setfacl -m u:kb-mcp:rx -m d:u:kb-mcp:rx {} + && sudo -n find -P '$remoteBase' -type f -exec setfacl -m u:kb-mcp:r {} +"
+    if ($LASTEXITCODE -ne 0) { throw '历史归档读取权限配置失败' }
     & scp -o BatchMode=yes "$archiveScript" "${sshTarget}:$remoteBase/bin/eval_archive.py"
     if ($LASTEXITCODE -ne 0) { Write-Error '校验脚本上传失败'; exit 2 }
-    & scp -o BatchMode=yes "$agentScript" "${sshTarget}:$remoteBase/bin/eval_agent.py"
-    if ($LASTEXITCODE -ne 0) { Write-Error 'Agent驱动上传失败'; exit 2 }
-    & ssh -o BatchMode=yes $sshTarget "python3 -c 'import json,hashlib,os,re,sys' && test -f $remoteBase/bin/eval_archive.py && test -f $remoteBase/bin/eval_agent.py && cd /opt/kb-mcp && /opt/kb-mcp/venv/bin/python -c 'import wen_ai_workspace.ai.worker' && echo ARCHIVE_READY"
-    if ($LASTEXITCODE -ne 0) { Write-Error '远端 python3 / 校验脚本 / Agent 运行时不可用'; exit 2 }
+    & ssh -o BatchMode=yes $sshTarget "python3 '$remoteBase/bin/eval_archive.py' --help >/dev/null && echo ARCHIVE_READY"
+    if ($LASTEXITCODE -ne 0) { Write-Error '远端 python3 或校验脚本不可用'; exit 2 }
     if ($conf.remote_base -ne $remoteBase) {
         $conf.remote_base = $remoteBase
         $conf | ConvertTo-Json | Set-Content -LiteralPath $confPath -Encoding UTF8
         Write-Host "已记录实际远端目录：$remoteBase"
     }
+    $verify = @'
+from pathlib import Path
+root=Path('/var/lib/kb-eval/runs')
+for manifest in root.glob('*/manifest.json'):
+    manifest.read_bytes()
+    for name in ('summary.md','cases.json'):
+        path=manifest.parent/name
+        if path.exists(): path.read_bytes()
+    break
+print('ARCHIVE_READ_OK')
+'@
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($verify))
+    & ssh -o BatchMode=yes $sshTarget "printf %s '$encoded' | base64 -d | sudo -n runuser -u kb-mcp -- python3 -"
+    if ($LASTEXITCODE -ne 0) { throw '后台实际读取历史归档失败' }
     Write-Host "服务器就绪：$sshTarget : $remoteBase"
     exit 0
 }
@@ -108,12 +120,14 @@ $exitAll = 0
 foreach ($dir in $targets) {
     if (-not (Test-Path $dir)) { continue }
     $id = Split-Path -Leaf $dir
+    if ($id -notmatch '^[A-Za-z0-9_-]{6,64}$') { Write-Warning '拒绝非法运行目录名'; $exitAll = 1; continue }
     $outbox = Join-Path $env:TEMP "eval-outbox-$id"
     New-Item -ItemType Directory -Force -Path $outbox | Out-Null
     # 脱敏摘要集：远端文件名统一 ASCII，本地临时目录避免 sftp 批处理中文路径编码问题
     $pairs = [ordered]@{}
     if (Test-Path (Join-Path $dir '清单.json')) { $pairs['manifest.json'] = Join-Path $dir '清单.json' }
     if (Test-Path (Join-Path $dir '摘要.md')) { $pairs['summary.md'] = Join-Path $dir '摘要.md' }
+    if (Test-Path (Join-Path $dir 'cases.json')) { $pairs['cases.json'] = Join-Path $dir 'cases.json' }
     if ($IncludeFull) {
         if (Test-Path (Join-Path $dir 'result.json')) { $pairs['result.json'] = Join-Path $dir 'result.json' }
         if (Test-Path (Join-Path $dir 'report.html')) { $pairs['report.html'] = Join-Path $dir 'report.html' }

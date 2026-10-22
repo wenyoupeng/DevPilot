@@ -7,6 +7,9 @@ src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 [[ ! -L "$src" && $(stat -c %u "$src") == 0 && $(stat -c %a "$src") == 700 ]] || exit 1
 dest=/opt/kb-mcp
 [[ ! -L "$dest" && -f "$dest/.kb-mcp-managed" && $(stat -c %u "$dest") == 0 ]] || exit 1
+# Eval archives are read-only to the web service; uploads stay with agentops.
+eval_root=/var/lib/kb-eval
+[[ ! -L "$eval_root" ]] || exit 1
 # Refuse unsupported runtime versions before stopping any service.
 "$dest/venv/bin/python" - <<'PY'
 import sys,importlib.metadata as m
@@ -21,6 +24,11 @@ for file in "${files[@]}"; do [[ ! -e "$dest/$file" ]] || cp -a "$dest/$file" "$
 [[ ! -L "$dest/wen_ai_workspace" ]] || exit 1
 [[ ! -d "$dest/wen_ai_workspace" ]] || cp -a "$dest/wen_ai_workspace" "$backup/code/"
 cp -a /etc/systemd/system/kb-ai.service "$backup/kb-ai.service"
+if [[ -d "$eval_root" ]]; then
+    tar -C /var/lib -czf "$backup/kb-eval.tar.gz" kb-eval
+    getfacl -R -p "$eval_root" > "$backup/eval-acl.txt"
+    [[ ! -f "$eval_root/bin/eval_archive.py" ]] || cp -a "$eval_root/bin/eval_archive.py" "$backup/eval_archive.py"
+fi
 dropin=/etc/systemd/system/kb-mcp.service.d/50-workspace.conf
 [[ ! -f "$dropin" ]] || cp -a "$dropin" "$backup/50-workspace.conf"
 ai_active=$(systemctl is-active kb-ai.service || true)
@@ -47,6 +55,8 @@ import sqlite3,sys
 source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);source.backup(target);target.close();source.close()
 PY
     fi
+    [[ ! -f "$backup/eval-acl.txt" ]] || setfacl --restore="$backup/eval-acl.txt"
+    if [[ -f "$backup/eval_archive.py" ]]; then cp -a "$backup/eval_archive.py" "$eval_root/bin/eval_archive.py"; fi
     if [[ -d "$backup/inbox" ]]; then mv /var/lib/kb-mcp-inbox "$backup/failed-inbox"; cp -a "$backup/inbox" /var/lib/kb-mcp-inbox; fi
     systemctl daemon-reload; systemctl start kb-mcp.service || true
     [[ "$ai_active" != active ]] || systemctl start kb-ai.service || true
@@ -97,6 +107,11 @@ for file in "${files[@]}"; do install -o root -g root -m 644 "$src/$file" "$dest
 install -o root -g root -m 644 "$src/kb-ai.service" /etc/systemd/system/kb-ai.service
 install -d -o root -g root -m 755 /etc/systemd/system/kb-mcp.service.d
 install -o root -g root -m 644 "$src/kb-mcp-ai.conf" "$dropin"
+install -d -o agentops -g agentops -m 750 "$eval_root" "$eval_root/runs" "$eval_root/inbox" "$eval_root/details" "$eval_root/details-inbox" "$eval_root/bin"
+install -o agentops -g agentops -m 640 "$src/eval_archive.py" "$eval_root/bin/eval_archive.py"
+[[ -z $(find -P "$eval_root" -type l -print -quit) ]] || false
+find "$eval_root" -type d -exec chmod 750 {} + -exec setfacl -m u:kb-mcp:rx -m d:u:kb-mcp:rx {} +
+find "$eval_root" -type f -exec chmod 640 {} + -exec setfacl -m u:kb-mcp:r {} +
 KB_AI_REQUIRE_PINNED=1 PYTHONDONTWRITEBYTECODE=1 "$dest/venv/bin/python" - <<'PY'
 import sys
 sys.path.insert(0,'/opt/kb-mcp')

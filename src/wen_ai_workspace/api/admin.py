@@ -26,6 +26,8 @@ class AdminWeb:
         self.password_slots = asyncio.Semaphore(2)
         self.attempts = {}
         self.streams = {}
+        from wen_ai_workspace.evaluation import EvalStore
+        self.evaluations = EvalStore()
         self.static = Path(__file__).resolve().parents[1] / 'web'
         self.web = Starlette(routes=[Route('/', self.home), Route('/admin', self.home),
             Route('/admin/', self.page), Route('/admin/{asset}', self.asset),
@@ -72,7 +74,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'style.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'style.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -152,6 +154,39 @@ class AdminWeb:
                 if len(choices)!=1:raise ValueError('请明确选择公司')
                 company=choices[0]['name']
             self.store.company(user['username'],company)
+            if action.startswith('eval/'):
+                if not admin:
+                    return JSONResponse({'error': '仅管理员可查看评测'}, 403)
+                if post:
+                    return JSONResponse({'error': '评测接口只支持读取'}, 405)
+                from wen_ai_workspace.evaluation import pagination
+                parts = action.split('/')
+                query = request.query_params
+                try:
+                    if action == 'eval/runs':
+                        return JSONResponse(await run_in_threadpool(self.evaluations.listing, company, query))
+                    if action == 'eval/compare':
+                        return JSONResponse(await run_in_threadpool(self.evaluations.compare, query.get('before', ''), query.get('after', ''), company))
+                    if len(parts) >= 3 and parts[1] == 'runs':
+                        row = await run_in_threadpool(self.evaluations.get, parts[2], company)
+                        if len(parts) == 3:
+                            return JSONResponse({**self.evaluations.overview(row), 'summary': row['summary']})
+                        if parts[3] == 'cases' and len(parts) == 4:
+                            page, size = pagination(query)
+                            cases = row['cases']
+                            if query.get('outcome') == 'failed':
+                                cases = [c for c in cases if not c['passed']]
+                            return JSONResponse({'cases': [{k:v for k,v in c.items() if k not in {'answer', 'citations', 'sources', 'hits', 'assertions', 'expected_sources', 'expected_checkpoints'}} for c in cases[(page-1)*size:page*size]],
+                                'total': len(cases), 'page': page, 'page_size': size, 'details_available': row['details_available']})
+                        if parts[3] == 'cases' and len(parts) == 5:
+                            for case in row['cases']:
+                                if case['case_id'] == parts[4]:
+                                    return JSONResponse(case)
+                    return JSONResponse({'error': '评测记录不存在'}, 404)
+                except FileNotFoundError:
+                    return JSONResponse({'error': '评测记录不存在或无权访问'}, 404)
+                except (OSError, ValueError, TypeError, KeyError):
+                    return JSONResponse({'error': '评测归档或查询参数无效，请检查同步与完整性校验'}, 400)
             if action=='connection' and not post:
                 from wen_ai_workspace.clients.catalog import catalog
                 return JSONResponse(catalog(self.origin,company,self.store.company(user['username'],company)['projects']))
