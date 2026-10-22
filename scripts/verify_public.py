@@ -13,8 +13,8 @@ if not authorization and os.name == 'nt':
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as key:
         authorization = winreg.QueryValueEx(key, 'WEN_KB_MCP_AUTH')[0]
-if not authorization or not authorization.startswith('Basic '):
-    raise SystemExit('Configure the password client first; no credential printed.')
+if not authorization or not authorization.startswith('Bearer kbm_'):
+    raise SystemExit('Install the Key client first; no credential printed.')
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                    urllib.request.HTTPSHandler(context=ssl.create_default_context()))
 

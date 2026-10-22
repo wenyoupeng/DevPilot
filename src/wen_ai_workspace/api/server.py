@@ -78,6 +78,7 @@ def kb_preview_save(path: str, content: str, knowledge_path: str = '', expected_
 def kb_save(path: str, content: str, preview_id: str, knowledge_path: str = '') -> dict:
     """After explicit user agreement queue the exact previewed NEW note. Never overwrite or push Git."""
     if role.get()!='write':raise ValueError('This credential is read-only')
+    tenants.authorize_write(principal.get(),knowledge_path,path)
     return tenants.save(principal.get(),knowledge_path,path,content,preview_id)
 
 
@@ -85,13 +86,15 @@ def kb_save(path: str, content: str, preview_id: str, knowledge_path: str = '') 
 def kb_propose_update(path: str, content: str, expected_sha256: str, preview_id: str, knowledge_path: str = '') -> dict:
     """After preview and user agreement queue a separate version-bound proposal; original remains unchanged."""
     if role.get()!='write':raise ValueError('This credential is read-only')
+    tenants.authorize_write(principal.get(),knowledge_path,path)
     return tenants.save(principal.get(),knowledge_path,path,content,preview_id,expected_sha256)
 
 
 @mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
 def kb_sync_status(knowledge_path: str = '') -> dict:
     """Read company-scoped import/mirror and Git snapshots; never pull, push or resolve conflicts."""
-    company,_,_=tenants.scope(principal.get(),knowledge_path)
+    company,info,_=tenants.scope(principal.get(),knowledge_path)
+    if info.get('restricted') or not info.get('shared_read',True):return {'knowledge_path':company,'state':'project_scoped','notice':'项目账号不公开公司级Git路径与同步日志；已授权项目通过浏览和检索核对入库状态。'}
     try:
         suffix='' if company=='中国旅游集团' else '-'+hashlib.sha256(company.encode()).hexdigest()[:16]
         data=metadata(Path(STATUS).with_name('sync'+suffix+'.json'));data['snapshot_stale']=time.time()-data['observed_at']>180
@@ -160,6 +163,44 @@ async def health(request: Request):
     return JSONResponse({'status': 'ok', 'service': 'kb-mcp'})
 
 
+@mcp.custom_route('/client/connection',methods=['GET'])
+async def client_connection(request: Request):
+    from wen_ai_workspace.clients.catalog import catalog
+    try:
+        company,info,_=tenants.scope(principal.get(),request.query_params.get('knowledge_path',''))
+        return JSONResponse(catalog('https://'+PUBLIC_HOST,company,info['projects']),headers={'Cache-Control':'no-store'})
+    except (ValueError,OSError):return JSONResponse({'error':'公司未授权或不可用'},403)
+
+
+@mcp.custom_route('/client/eval/{action}',methods=['GET','POST'])
+async def client_eval(request: Request):
+    """Key-authenticated eval adapter; never turns a Key into an admin login session."""
+    try:
+        from urllib.parse import unquote
+        actor=principal.get()
+        account=next((u for u in store.users() if u['username']==actor and u['enabled']),None)
+        company=unquote(request.headers.get('x-knowledge-path',''))
+        company,info,_=tenants.scope(actor,company)
+        if not account or account['role']!='admin' or info.get('restricted') or not info.get('shared_read'):
+            return JSONResponse({'error':'评测需要管理员及完整公司项目权限'},403)
+        action=request.path_params['action'];jobs=ai_jobs()
+        if action=='settings' and request.method=='GET':return JSONResponse(jobs.settings(),headers={'Cache-Control':'no-store'})
+        if action=='result' and request.method=='GET':
+            ident=request.query_params.get('id')
+            jobs.authorize_scope(actor,company,store.access_scope(actor,company),job_id=ident)
+            result=jobs.result(actor,ident,company=company)
+            if result['source']!='eval':return JSONResponse({'error':'仅可查询评测任务'},403)
+            return JSONResponse(result,headers={'Cache-Control':'no-store'})
+        if action=='jobs' and request.method=='POST' and role.get()=='write':
+            body=await request.json()
+            if not isinstance(body,dict):raise ValueError('无效请求')
+            return JSONResponse(jobs.submit(actor,body.get('kind'),body.get('question',''),
+                conversation_id=body.get('conversation_id',''),request_id=body.get('request_id',''),company=company,
+                source='eval',expected_config_revision=body.get('expected_config_revision',''),access_scope=store.access_scope(actor,company)))
+        return JSONResponse({'error':'接口或权限不支持'},403)
+    except (ValueError,TypeError,OSError):return JSONResponse({'error':'评测请求无效或权限已改变'},400)
+
+
 security = TransportSecuritySettings(
     allowed_hosts=[PUBLIC_HOST, PUBLIC_HOST + ':443', '127.0.0.1:18765', 'localhost:18765'],
     allowed_origins=['https://' + PUBLIC_HOST],
@@ -185,19 +226,16 @@ class BearerGate:
         if scope['path'] == '/healthz':
             return await self.wrapped(scope, receive, send)
         headers = scope.get('headers', [])
+        if scope['path'].startswith('/client/'):
+            hosts=[v.decode('latin1') for k,v in headers if k.lower()==b'host']
+            origins=[v.decode('latin1') for k,v in headers if k.lower()==b'origin']
+            if len(hosts)!=1 or hosts[0] not in security.allowed_hosts:
+                return await JSONResponse({'error':'Invalid host'},421)(scope,receive,send)
+            if origins and (len(origins)!=1 or origins[0] not in security.allowed_origins):
+                return await JSONResponse({'error':'Invalid origin'},403)(scope,receive,send)
         auths = [v for k, v in headers if k.lower() == b'authorization']
         granted, actor, is_legacy = 'none', 'unknown', False
-        if len(auths) == 1 and auths[0].startswith(b'Basic ') and len(auths[0]) < 1200:
-            if self.password_slots.locked():
-                return await JSONResponse({'error': 'busy'}, 429)(scope, receive, send)
-            try:
-                async with self.password_slots:
-                    identity = await run_in_threadpool(store.basic, auths[0][6:].decode('ascii'), scope.get('client', ['unknown'])[0])
-                if identity:
-                    granted, actor, digest = identity['role'], identity['actor'], identity['bucket']
-            except (ValueError, UnicodeError):
-                return await JSONResponse({'error': 'rate_limited'}, 429)(scope, receive, send)
-        if os.environ.get('KB_LEGACY_BEARER') == '1' and len(auths) == 1 and auths[0].startswith(b'Bearer ') and len(auths[0]) < 512:
+        if len(auths) == 1 and auths[0].startswith(b'Bearer ') and len(auths[0]) < 512:
             try:
                 identity=await run_in_threadpool(store.bearer,auths[0][7:].decode('ascii'))
                 if identity:
@@ -208,7 +246,7 @@ class BearerGate:
                 granted = 'none'
         if granted == 'none':
             return await JSONResponse({'error': 'unauthorized'}, 401,
-                                      headers={'WWW-Authenticate': 'Basic realm="kb-mcp", charset="UTF-8"'})(scope, receive, send)
+                                      headers={'WWW-Authenticate': 'Bearer realm="kb-mcp"'})(scope, receive, send)
         now = time.monotonic()
         window = [t for t in self.request_windows.get(digest, []) if t > now - 60]
         if len(window) >= 120:

@@ -15,6 +15,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 
 ORIGIN='https://39.105.127.172'
 BEGIN='<!-- WEN_KB_WORKFLOW_BEGIN -->'
@@ -22,7 +23,7 @@ END='<!-- WEN_KB_WORKFLOW_END -->'
 TRANSACTION=None
 
 class Transaction:
-    def __init__(self):self.files={};self.old_environment={name:user_env(name) for name in ['knowledgePath','WEN_KB_CLIENT']}
+    def __init__(self):self.files={};self.old_environment={name:user_env(name) for name in ['knowledgePath','WEN_KB_CLIENT','WEN_KB_MCP_AUTH']}
     def watch(self,path):
         path=Path(path)
         if path.is_symlink() or any(p.is_symlink() for p in path.parents):raise ValueError('配置为符号链接，停止安装')
@@ -70,22 +71,36 @@ def profile():
     if not path.is_file():raise ValueError('找不到client.json；请检查已登记的WEN_KB_CLIENT及其同目录配置，不要全局覆盖APPDATA')
     return json.loads(path.read_text(encoding='utf-8'))
 
-def fetch_catalog(company):
-    auth=user_env('WEN_KB_MCP_AUTH')
-    if not auth.startswith('Basic '):raise ValueError('请先按平台指南在本机配置WEN_KB_MCP_AUTH，禁止发送到聊天')
-    username,password=base64.b64decode(auth[6:],validate=True).decode().split(':',1)
-    client=opener()
-    req=urllib.request.Request(ORIGIN+'/api/admin/login',data=json.dumps({'username':username,'password':password}).encode(),headers={'Origin':ORIGIN,'Content-Type':'application/json'})
-    with client.open(req,timeout=20) as r:csrf=json.load(r)['csrf']
-    del password,auth
-    req=urllib.request.Request(ORIGIN+'/api/admin/connection',headers={'X-Knowledge-Path':urllib.parse.quote(company)})
-    try:
-        with client.open(req,timeout=20) as r:return json.load(r)
-    finally:
-        req=urllib.request.Request(ORIGIN+'/api/admin/logout',data=b'{}',headers={'Origin':ORIGIN,'Content-Type':'application/json','X-CSRF-Token':csrf})
-        try:
-            with client.open(req,timeout=10):pass
-        except Exception:pass
+def key_auth(value=None):
+    auth=value if value is not None else user_env('WEN_KB_MCP_AUTH')
+    if not isinstance(auth,str) or not re.fullmatch(r'Bearer kbm_[A-Za-z0-9_-]{43}',auth):
+        raise ValueError('需要账号绑定的 MCP Key；请运行 install 或 credential 在本地隐藏输入，旧 Basic 密码连接已停用')
+    return auth
+
+
+def fetch_catalog(company,authorization=None):
+    auth=key_auth(authorization)
+    req=urllib.request.Request(ORIGIN+'/client/connection?'+urllib.parse.urlencode({'knowledge_path':company}),headers={'Authorization':auth})
+    with opener().open(req,timeout=20) as response:return json.load(response)
+
+
+def input_key():
+    with warnings.catch_warnings():
+        warnings.simplefilter('error',getpass.GetPassWarning)
+        try:value=getpass.getpass('粘贴账号绑定的 MCP Key（隐藏输入，不要发送到聊天）：').strip()
+        except getpass.GetPassWarning:raise ValueError('当前终端不支持隐藏输入，请在交互 PowerShell 窗口运行') from None
+    return key_auth('Bearer '+value)
+
+
+def save_key(auth):
+    key_auth(auth)
+    if os.name=='nt':
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key,'WEN_KB_MCP_AUTH',0,winreg.REG_SZ,auth)
+    else:raise ValueError('此安装器仅负责 Windows 用户级凭据；其他系统请在本机安全设置 WEN_KB_MCP_AUTH')
+
+
 
 def managed(previous,rules,replace_legacy=False):
     block=BEGIN+'\n'+rules.strip()+'\n'+END
@@ -169,6 +184,7 @@ def _configure(args,data):
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,'Environment',0,winreg.KEY_SET_VALUE) as k:
             winreg.SetValueEx(k,'knowledgePath',0,winreg.REG_SZ,args.company)
             winreg.SetValueEx(k,'WEN_KB_CLIENT',0,winreg.REG_SZ,str(helper))
+            if getattr(args,'authorization',None):winreg.SetValueEx(k,'WEN_KB_MCP_AUTH',0,winreg.REG_SZ,args.authorization)
         try:
             import ctypes
             ctypes.windll.user32.SendMessageTimeoutW(0xffff,0x1a,0,'Environment',2,1000,None)
@@ -193,12 +209,11 @@ def context(args):
     if 'projects' not in scope:raise ValueError('服务器仍是旧接口，项目映射不可用；升级后再检查，不把它当成无历史案例')
     root=repo_root(args.repo or Path.cwd());mapping={k.casefold():v for k,v in scope['projects'].items()}
     project=mapping.get(root.name.casefold())
-    if not project:raise ValueError('项目未登记，请询问管理员添加映射')
+    if not project:raise ValueError('项目未登记或未授权，请询问管理员核对项目映射与账号权限')
     return {'knowledge_path':company,'project':project,'repository':str(root),'rule_version':data['version'],'project_spec':'项目/'+project+'/项目说明.md'}
 
 def relay(message):
-    auth=user_env('WEN_KB_MCP_AUTH')
-    if not auth.startswith('Basic '):raise ValueError('Missing local credential')
+    auth=key_auth()
     req=urllib.request.Request(ORIGIN+'/mcp',data=json.dumps(message).encode(),headers={'Authorization':auth,'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'})
     with opener().open(req,timeout=60) as r:
         raw=r.read(1024*1024)
@@ -215,12 +230,19 @@ def bridge():
             if isinstance(message,dict) and 'id' in message:print(json.dumps({'jsonrpc':'2.0','id':message['id'],'error':{'code':-32000,'message':'Knowledge bridge request failed; check local authentication/network, no credential logged.'}}),flush=True)
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','context','check','bridge']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','context','check','bridge']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
     args=parser.parse_args()
     if args.action=='bridge':bridge();return
+    if args.action=='credential':
+        if not args.company:raise ValueError('明确提供 --company')
+        auth=input_key();fetch_catalog(args.company,auth);save_key(auth)
+        print('Key 已验证并保存到本机用户环境变量；请重新打开客户端。');return
     if args.action=='install':
         if not args.company:raise ValueError('明确提供 --company，不猜测公司')
-        data=json.loads(Path(args.catalog).read_text(encoding='utf-8')) if args.catalog else fetch_catalog(args.company)
+        if not args.catalog:
+            try:args.authorization=key_auth()
+            except ValueError:args.authorization=input_key()
+        data=json.loads(Path(args.catalog).read_text(encoding='utf-8')) if args.catalog else fetch_catalog(args.company,args.authorization)
         if data['knowledge_path']!=args.company:raise ValueError('规则与所选公司不一致')
         configure(args,data);return
     result=context(args)

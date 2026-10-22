@@ -81,25 +81,14 @@ def mcp_call(auth, name, arguments, timeout=30):
 
 
 def platform_version(auth):
-    """经 /api/admin/login + /api/admin/connection 获取平台规则版本；失败返回 unavailable。"""
+    """使用账号 Key 获取只读接入版本；不交换后台会话。"""
     try:
-        if not auth.startswith('Basic '):
-            return 'unavailable'
-        user, pw = base64.b64decode(auth[6:]).decode().split(':', 1)
-        cj = http.cookiejar.CookieJar()
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                             urllib.request.HTTPCookieProcessor(cj))
-        req = urllib.request.Request(ORIGIN + '/api/admin/login',
-                                     data=json.dumps({'username': user, 'password': pw}).encode(),
-                                     headers={'Origin': ORIGIN, 'Content-Type': 'application/json'})
-        with opener.open(req, timeout=20) as r:
-            json.load(r)
-        req = urllib.request.Request(ORIGIN + '/api/admin/connection', headers={
-            'X-Knowledge-Path': urllib.parse.quote(user_env('knowledgePath') or '')})
-        with opener.open(req, timeout=20) as r:
-            return json.load(r).get('version', 'unavailable')
-    except Exception:
-        return 'unavailable'
+        if not re.fullmatch(r'Bearer kbm_[A-Za-z0-9_-]{43}',auth):return 'unavailable'
+        company=user_env('knowledgePath') or ''
+        req=urllib.request.Request(ORIGIN+'/client/connection?'+urllib.parse.urlencode({'knowledge_path':company}),headers={'Authorization':auth})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=20) as response:
+            return json.load(response).get('version','unavailable')
+    except Exception:return 'unavailable'
 
 
 def pct(values, p):
@@ -208,7 +197,7 @@ def main():
     auth = user_env('WEN_KB_MCP_AUTH')
     company = user_env('knowledgePath')
     server_index, observed = {'status': 'not_collected'}, None
-    if args.collect_remote and auth.startswith('Basic ') and company:
+    if args.collect_remote and re.fullmatch(r'Bearer kbm_[A-Za-z0-9_-]{43}',auth) and company:
         try:
             server_index = mcp_call(auth, 'kb_sync_status', {'knowledge_path': company})
             observed = server_index.get('observed_at')

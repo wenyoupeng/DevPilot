@@ -24,7 +24,7 @@ Set-Location $evalRoot
 # 1) 环境与凭据：只从 Windows 用户级环境变量注入，不落盘
 $auth = [Environment]::GetEnvironmentVariable('WEN_KB_MCP_AUTH', 'User')
 $kbPath = [Environment]::GetEnvironmentVariable('knowledgePath', 'User')
-if (-not $auth -or -not $auth.StartsWith('Basic ')) { Write-Error '缺少用户环境变量 WEN_KB_MCP_AUTH（MCP Basic 凭据）。请先在平台接入页配置本机凭据。'; exit 1 }
+if (-not $auth -or $auth -cnotmatch '^Bearer kbm_[A-Za-z0-9_-]{43}$') { Write-Error '缺少有效的用户环境变量 WEN_KB_MCP_AUTH（账号绑定的 Bearer Key）。请先在平台接入页重新安装 Key 客户端。'; exit 1 }
 if (-not $kbPath) { Write-Error '缺少用户环境变量 knowledgePath（公司命名空间）。'; exit 1 }
 $env:WEN_KB_MCP_AUTH = $auth
 $env:WEN_KB_PATH = $kbPath

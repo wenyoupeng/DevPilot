@@ -67,3 +67,12 @@ DeepSeek Key 只在本平台 HTTPS 页面输入。后端使用 Fernet 加密后�
 配置修改有版本校验，已有任务不随修改改变。新版评测 Provider 在一次运行开始时固定配置版本；评测中途配置变化时后续题目拒绝提交，避免混用模型，应重新启动整次评测。使用新功能前更新本机 Provider。API Key 未提供时只验证模拟传输，不宣称 DeepSeek 真实账号验证成功。
 
 官方接口参考：[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[JSON Output](https://api-docs.deepseek.com/guides/json_mode/)、[Codex app-server 模型目录说明](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)。
+
+## MCP Key 接入与权限管理（2026-10-22）
+
+1. 在账号与权限创建账号，点击“分配项目”选择公司、项目的只读/可写权限，以及是否允许公司共享知识。全项目授权会包含以后新增项目，默认建议逐项目授权。新账号没有项目权限。
+2. 点击该账号的“MCP Key”，填写用途，选择权限上限。明文只显示一次，复制后妥善保管；遗失或泄漏时撤销重建。普通用户也可在账号设置管理自己的 Key。
+3. 在客户端接入页下载 wen-kb-client.py，Windows 终端执行 `python wen-kb-client.py install --company "中国旅游集团"`。本地隐藏输入 Key，安装器验证授权后将 Bearer 头保存到 HKCU 的 WEN_KB_MCP_AUTH；不再把网页登录密码交给客户端。重启客户端后验证。
+4. 只更新 Key 时执行 `python wen-kb-client.py credential --company "中国旅游集团"`。请勿把 Key 作为命令参数或发到聊天中。账户密码变化影响网页会话；MCP Key 需单独撤销。停用账号会同时阻断所有 Key。
+5. 接入规则版本为 2026.10.22.2，复制、下载和安装内容均为中文。个人规则放在 WEN_KB_WORKFLOW 管理块以外；升级保留这些规则。
+6. 升级前备份认证库与 AI 队列。项目授权通过单次迁移保留已有访问范围，不重置账号或 Key。旧 Basic MCP 连接将在发布后返回 401，必须重新安装 Key 接入。应用代码与数据库可按发布备份同时回滚。

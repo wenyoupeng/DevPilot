@@ -37,10 +37,12 @@ def parts(path, directory=False):
 
 
 class Knowledge:
-    def __init__(self, root, state, enforce_quota=True):
+    def __init__(self, root, state, enforce_quota=True, allowed_projects=None, shared_read=True):
         self.root = Path(root)
         self.state = Path(state)
         self.enforce_quota = enforce_quota
+        self.allowed_projects=None if allowed_projects is None else frozenset(allowed_projects)
+        self.shared_read=shared_read
         self.state.mkdir(parents=True, exist_ok=True)
         if self.root.is_symlink() or not self.root.is_dir():
             raise ValueError('Knowledge directory is unavailable')
@@ -91,6 +93,7 @@ class Knowledge:
 
     def raw(self, path):
         p = parts(path)
+        if not self.visible(path):raise ValueError('无权访问此项目文档')
         with self.directory(p[:-1]) as fd:
             return self._read_fd(fd, p[-1])
 
@@ -106,6 +109,7 @@ class Knowledge:
                 'truncated': any(len(s) > 1500 for s in selected)}
 
     def listing(self, directory='', offset=0, limit=100):
+        if not self.visible(directory,True):raise ValueError('无权访问此项目目录')
         if not 0 <= offset <= 10000 or not 1 <= limit <= 200:
             raise ValueError('Invalid pagination')
         result = []
@@ -124,13 +128,21 @@ class Knowledge:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                     is_dir = stat.S_ISDIR(info.st_mode)
                     parts(path, directory=is_dir)
-                    if is_dir or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
+                    if self.visible(path,is_dir) and (is_dir or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
                         result.append({'path': path, 'kind': 'directory' if is_dir else 'note'})
                 except (ValueError, OSError):
                     continue
         return {'entries': result[offset:offset + limit],
                 'next_offset': offset + limit if len(result) > offset + limit else None,
                 'truncated': truncated}
+
+    def visible(self,path,directory=False):
+        p=parts(path,directory=directory)
+        if not p:return True
+        if p[0]=='共享知识':return self.shared_read
+        if self.allowed_projects is None:return True
+        if p[0]!='项目':return False
+        return bool(self.allowed_projects) if len(p)==1 else p[1] in self.allowed_projects
 
     def _notes(self, directory='', depth=0, budget=None, scan_state=None):
         budget = budget if budget is not None else [2000]

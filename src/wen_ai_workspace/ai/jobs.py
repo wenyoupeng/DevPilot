@@ -33,7 +33,7 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS worker (id INTEGER PRIMARY KEY, observed REAL, state TEXT, model TEXT);
             ''')
             columns = {row[1] for row in db.execute('PRAGMA table_info(jobs)')}
-            for name, default in [('conversation_id', "''"), ('request_id', "''"), ('context', "'[]'"), ('config', "'{}'"), ('draft_text', "''"),('claim_token',"''")]:
+            for name, default in [('conversation_id', "''"), ('request_id', "''"), ('context', "'[]'"), ('config', "'{}'"), ('draft_text', "''"),('claim_token',"''"),('access_scope',"''")]:
                 if name not in columns: db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {default}")
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
@@ -101,7 +101,7 @@ class Jobs:
         expected={(1,7 if directory else 6,undefined),(2,perm,uid),(4,perm,undefined),(16,perm,undefined),(32,0,undefined)}
         if entries!=expected:raise ValueError('Unexpected queue ACL principals or permissions')
 
-    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat', expected_config_revision=''):
+    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat', expected_config_revision='', access_scope=None):
         if source not in ('chat', 'eval'):
             raise ValueError('无效任务来源')
         if not isinstance(expected_config_revision,str) or (expected_config_revision and not re.fullmatch('[a-f0-9]{64}',expected_config_revision)):
@@ -130,15 +130,18 @@ class Jobs:
         if not isinstance(request_id,str) or (request_id and not re.fullmatch('[a-zA-Z0-9_-]{8,80}',request_id)): raise ValueError('无效请求编号')
         from wen_ai_workspace.knowledge.tenants import segment
         segment(company)
+        access=json.dumps(access_scope,sort_keys=True,ensure_ascii=False) if access_scope is not None else ''
+        legacy_scope_allowed=bool(access_scope and access_scope.get('unrestricted'))
         now, job_id = time.time(), secrets.token_hex(16)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             self._cleanup(db,now)
             if request_id:
-                old=db.execute('SELECT id,conversation_id,status,source,config FROM jobs WHERE owner=? AND request_id=?',(owner,request_id)).fetchone()
+                old=db.execute('SELECT id,conversation_id,status,source,config,access_scope FROM jobs WHERE owner=? AND request_id=?',(owner,request_id)).fetchone()
                 if old:
                     self._conversation(db,owner,old['conversation_id'],company)
                     if old['source'] != source: raise ValueError('请求编号的任务来源不匹配')
+                    if old['access_scope']!=access and not (not old['access_scope'] and legacy_scope_allowed):raise ValueError('项目权限已变化，请新建会话')
                     snapshot=json.loads(old['config'] or '{}');provider=snapshot.get('provider','codex')
                     return {'job_id':old['id'],'conversation_id':old['conversation_id'],'status':old['status'],
                             'provider':provider,'model':snapshot.get(provider+'_model',MODEL),
@@ -146,6 +149,7 @@ class Jobs:
             if conversation_id:
                 info=self._conversation(db,owner,conversation_id,company)
                 if info['source'] != source: raise ValueError('不能混用普通会话与评测会话')
+                if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND access_scope!=? AND NOT(access_scope='' AND ?)",(conversation_id,access,legacy_scope_allowed)).fetchone():raise ValueError('项目权限已变化，请新建会话')
                 if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')",(conversation_id,)).fetchone(): raise ValueError('本会话仍有待处理任务')
             else:
                 conversation_id=secrets.token_hex(16)
@@ -185,6 +189,7 @@ class Jobs:
             db.execute('INSERT INTO jobs(id,owner,kind,question,start_date,end_date,work_notes,status,created) '
                        "VALUES(?,?,?,?,?,?,?,'queued',?)", (job_id, owner, kind, question, start_date, end_date, work_notes, now))
             db.execute('UPDATE jobs SET company=?,source=? WHERE id=?',(company,source,job_id))
+            db.execute('UPDATE jobs SET access_scope=? WHERE id=?',(access,job_id))
             db.execute('UPDATE jobs SET conversation_id=?,request_id=?,context=?,config=? WHERE id=?',
                        (conversation_id,request_id,json.dumps(context,ensure_ascii=False),json.dumps(selected_config),job_id))
             db.execute('UPDATE conversations SET updated=? WHERE id=?',(now,conversation_id))
@@ -407,6 +412,17 @@ class Jobs:
     def models(self):
         with self.db() as db:
             return {r['provider']:dict(json.loads(r['value']),updated=r['updated']) for r in db.execute('SELECT * FROM model_catalog')}
+
+    def authorize_scope(self,owner,company,scope,job_id='',conversation_id=''):
+        """A permission change hides old context/results instead of trying to redact prose."""
+        expected=json.dumps(scope,sort_keys=True,ensure_ascii=False)
+        with self.db() as db:
+            query='SELECT access_scope FROM jobs WHERE owner=? AND company=?';args=[owner,company]
+            if job_id:query+=' AND id=?';args.append(job_id)
+            if conversation_id:query+=' AND conversation_id=?';args.append(conversation_id)
+            rows=db.execute(query,args).fetchall()
+        if any(r[0]!=expected and not (not r[0] and scope['unrestricted']) for r in rows):
+            raise ValueError('项目权限已变化，历史任务已隔离，请新建会话')
 
     def save_models(self, provider, value):
         with self.db() as db:

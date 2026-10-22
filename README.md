@@ -5,7 +5,7 @@
 ## 入口
 
 - 管理台：`https://39.105.127.172/admin/`
-- MCP：`https://39.105.127.172/mcp`，沿用 HTTPS 账号密码验证。
+- MCP：`https://39.105.127.172/mcp`，通过 HTTPS 使用账号绑定的 Bearer Key；网页登录仍用账号密码。
 - 服务器连接：`ssh aliyun`。
 - [逐目录、逐文件说明](docs/directory-guide.md)
 - [执行逻辑与接口](docs/architecture.md)
