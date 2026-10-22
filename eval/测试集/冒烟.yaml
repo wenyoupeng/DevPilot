@@ -1,0 +1,53 @@
+# 冒烟测试集：验证 provider/断言/中文路径，仅 3 题。正式基准见 基准集.yaml
+- id: SMOKE-001
+  description: '冒烟·命中：PII姓名不回显应命中账单明细案例'
+  vars:
+    query: '账单明细 PII 姓名不回显'
+    tool: kb_search
+    arguments:
+      query: '账单明细 PII 姓名不回显'
+      limit: 10
+    expected_path: '项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md'
+  assert:
+    - type: javascript
+      metric: hit_at_3
+      value: |
+        const o = typeof output === 'string' ? JSON.parse(output) : output;
+        const m = (o.structured && o.structured.matches) || [];
+        const top3 = m.slice(0, 3).map(x => x.path);
+        return { pass: top3.includes(context.vars.expected_path), score: top3.includes(context.vars.expected_path) ? 1 : 0, reason: 'expected=' + context.vars.expected_path + ' top3=' + JSON.stringify(top3) };
+    - type: javascript
+      metric: tool_ok
+      value: |
+        const o = typeof output === 'string' ? JSON.parse(output) : output;
+        return !o.isError;
+- id: SMOKE-002
+  description: '冒烟·无结果：无意义查询应返回空且无错误'
+  vars:
+    query: 'zzqqxx9281vbnm'
+    tool: kb_search
+    arguments:
+      query: 'zzqqxx9281vbnm'
+      limit: 10
+  assert:
+    - type: javascript
+      metric: no_result
+      value: |
+        const o = typeof output === 'string' ? JSON.parse(output) : output;
+        const m = (o.structured && o.structured.matches) || [];
+        return { pass: !o.isError && m.length === 0, score: !o.isError && m.length === 0 ? 1 : 0, reason: 'isError=' + o.isError + ' matches=' + m.length };
+- id: SMOKE-003
+  description: '冒烟·工具错误：非法 limit 应返回工具错误'
+  vars:
+    query: '非法limit测试'
+    tool: kb_search
+    arguments:
+      query: '测试'
+      limit: 99
+    expect_error: true
+  assert:
+    - type: javascript
+      metric: error_expected
+      value: |
+        const o = typeof output === 'string' ? JSON.parse(output) : output;
+        return { pass: !!o.isError, score: o.isError ? 1 : 0, reason: 'isError=' + o.isError + ' error=' + o.error };

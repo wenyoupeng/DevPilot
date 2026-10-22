@@ -31,3 +31,10 @@ workbench-bootstrap-command.txt
 *before-organization.json
 *diagnostic.json
 organization-move-report.json
+
+# eval 模块：依赖、历史数据与含原文摘录的报告不入库
+eval/node_modules/
+eval/.promptfoo/
+eval/报告/
+eval/.env
+eval/.env.*
