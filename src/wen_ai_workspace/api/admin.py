@@ -200,9 +200,11 @@ class AdminWeb:
                 jobs = self.jobs()
                 return JSONResponse({'jobs': jobs.listing(user['username'], admin, company), 'worker': jobs.worker_status()})
             if action == 'ai/jobs' and post:
+                if body.get('source', 'chat') == 'eval' and not admin:
+                    return JSONResponse({'error': '仅管理员可提交评测任务'}, 403)
                 result = self.jobs().submit(user['username'], body.get('kind'), body.get('question', ''),
                     body.get('start_date', ''), body.get('end_date', ''), body.get('work_notes', ''),
-                    body.get('conversation_id',''),body.get('request_id',''),company)
+                    body.get('conversation_id',''),body.get('request_id',''),company,body.get('source','chat'))
                 self.store.audit(user['username'], 'ai_submitted', True)
                 return JSONResponse(result)
             if action == 'ai/result' and not post:

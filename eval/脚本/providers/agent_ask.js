@@ -101,7 +101,7 @@ module.exports = class WenAgentAskProvider {
         'X-CSRF-Token': session.csrf,
         'X-Knowledge-Path': encodeURIComponent(kb),
       },
-      body: JSON.stringify({ kind: 'ask', question }),
+      body: JSON.stringify({ kind: 'ask', question, source: 'eval' }),
     });
     if (submit.authFail) return failOut(question, '会话建立失败（401 且重新登录失败）', { source: 'auth' });
     const subBody = await submit.res.json().catch(() => null);
