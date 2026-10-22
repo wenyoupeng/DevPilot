@@ -58,6 +58,8 @@ SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback�
 
 ## Eval 结果读取
 
+AI 任务和会话的 `source` 默认为 `chat`；评测 Provider 使用管理员专用 `source=eval`，仍走真实问答队列，普通列表和追问上下文仅使用 `chat`。任务结果接口保留账号与公司校验，允许 Provider 轮询评测结果。历史隔离只重分类经本地报告精确核对的任务，完整评测会话移出普通列表；人工消息不按相似标题移除。
+
 本机 Promptfoo 负责执行，平台只读已校验的文件归档，不开启额外模型任务。`evaluation.py` 维护导出契约、有限文件读取、指标聚合和版本对比。`/api/admin/eval/` 路由要求管理员及当前公司成员权限，结果页复用登录会话。
 
 每份运行位于 `/var/lib/kb-eval/runs/<runId>`，新版含 manifest、摘要、cases 和哈希清单；旧归档的逐题补充位于独立 `details/<runId>`，绑定原 manifest 哈希。目录、文件和包体积均有限制，链接和校验失败记录不可读取，原始 HTML 从不作为页面执行。

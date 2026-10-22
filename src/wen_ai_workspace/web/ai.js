@@ -179,5 +179,5 @@ async function renderAI(root){
   finally{submitting=false;if(valid())setBusy();}
  }
  form.onsubmit=event=>{event.preventDefault();send({kind,question:kind==='ask'?question.value:'',start_date:kind==='ask'?'':start.value,end_date:kind==='ask'?'':end.value,work_notes:kind==='ask'?'':notes.value});};
- try{await refreshList();if(!valid())return;const status=await api('ai/jobs');if(!valid())return;service.lastChild.textContent=status.worker.online?'服务在线':'服务未就绪';service.title=status.worker.online?'AI 任务服务运行正常':'请稍后重试或联系管理员';await openConversation(sessionStorage.getItem(storageKey)||'');}catch(e){if(valid())error.textContent=e.message;}
+ try{await refreshList();if(!valid())return;const status=await api('ai/jobs');if(!valid())return;service.lastChild.textContent=status.worker.online?'服务在线':'服务未就绪';service.title=status.worker.online?'AI 任务服务运行正常':'请稍后重试或联系管理员';const saved=sessionStorage.getItem(storageKey)||'';await openConversation(conversations.some(c=>c.id===saved)?saved:'');}catch(e){if(valid())error.textContent=e.message;}
 }
