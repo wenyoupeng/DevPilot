@@ -18,6 +18,8 @@ import urllib.request
 from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(EVAL_ROOT.parent / 'src'))
+from wen_ai_workspace.evaluation import export_cases, aggregate, clean
 MCP_URL = 'https://39.105.127.172/mcp'
 ORIGIN = 'https://39.105.127.172'
 
@@ -30,9 +32,10 @@ def shasum_paths(paths):
     h = hashlib.sha256()
     for p in sorted(paths):
         p = Path(p)
-        if p.exists() and p.is_file():
-            h.update(p.name.encode())
-            h.update(p.read_bytes())
+        if not p.is_file():
+            raise ValueError('评测规则文件缺失：' + p.name)
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
     return h.hexdigest()
 
 
@@ -173,8 +176,8 @@ def write_summary_md(run_dir, manifest, rows, metrics):
     for x in rows:
         reason = '<br>'.join(x['reasons']).replace('|', '｜')[:200]
         lines.append(f"| {x['id']} | {x['description'].replace('|','｜')[:50]} | {'通过' if x['passed'] else '失败'} | {x['latency_ms']} | {x['retries'] if x['retries'] is not None else ''} | {reason} |")
-    lines += ['', '> 摘要只含指标与失败题ID，不含原文摘录；完整数据见同目录 result.json / report.html（不同步）。', '']
-    (run_dir / '摘要.md').write_text('\n'.join(lines), encoding='utf-8')
+    lines += ['', '> 摘要含指标、题目描述及失败原因；网页逐题详情见 cases.json。原始 result.json / report.html 默认不同步。', '']
+    (run_dir / '摘要.md').write_text(clean('\n'.join(lines), 200000), encoding='utf-8')
 
 
 def main():
@@ -212,21 +215,28 @@ def main():
         except Exception as e:
             server_index = {'status': 'unavailable', 'error': str(e)[:200]}
 
-    rules_files = [EVAL_ROOT / 'promptfooconfig.yaml', EVAL_ROOT / 'promptfooconfig.agent.yaml',
+    rules_files = [EVAL_ROOT / 'promptfooconfig.yaml', EVAL_ROOT / 'promptfooconfig.agent.yaml', EVAL_ROOT / 'promptfooconfig.smoke.yaml',
                    EVAL_ROOT / '脚本' / 'providers' / 'mcp_tool.js',
                    EVAL_ROOT / '脚本' / 'providers' / 'agent_ask.js',
-                   EVAL_ROOT / '脚本' / 'lib' / 'eval_archive.py']
+                   EVAL_ROOT / '脚本' / 'lib' / 'eval_archive.py',
+                   EVAL_ROOT / '脚本' / 'lib' / '运行清单.py',
+                   EVAL_ROOT.parent / 'src' / 'wen_ai_workspace' / 'evaluation.py',
+                   EVAL_ROOT / 'package-lock.json']
 
     rows, metrics = summarize(args.result)
+    cases = export_cases(json.loads(args.result.read_text(encoding='utf-8-sig')), run_id, company)
+    metrics = aggregate(cases['cases'])
     manifest = {
         'run_id': run_id,
+        'schema_version': 2,
+        'knowledge_path': company,
+        'details_available': True,
         'suite': args.suite,
         'finished_at': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
         'test_set': str(args.test_set.name),
         'test_set_sha256': sha256_file(args.test_set) if args.test_set.exists() else 'unavailable',
         'eval_rules_sha256': shasum_paths(rules_files),
         'knowledge_base': {
-            'vault_path': str(args.vault) if args.vault else 'unavailable',
             **(git_info(args.vault) if args.vault else {'head': 'unavailable', 'dirty': None}),
             'server_index': server_index,
             'server_index_observed_at': observed or 'unavailable',
@@ -238,6 +248,7 @@ def main():
         'sanitized': True,
     }
     (run_dir / '清单.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding='utf-8')
+    (run_dir / 'cases.json').write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding='utf-8')
     write_summary_md(run_dir, manifest, rows, metrics)
     print(f'清单与摘要已写入 {run_dir}；通过 {metrics["passed"]}/{metrics["total"]}，Hit@3={metrics["hit_at_3"]}')
     return 0

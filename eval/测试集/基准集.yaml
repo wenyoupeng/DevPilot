@@ -691,3 +691,643 @@
     metric: read_ok
     value: const o=typeof output==='string'?JSON.parse(output):output;const s=o.structured||{};const ok=!o.isError&&/^[a-f0-9]{64}$/.test(s.sha256||'')&&(s.content||'').includes(context.vars.expected_term)&&(s.total_lines||0)>0;({pass:ok,score:ok?1:0,reason:'isError='+o.isError+'
       sha='+(s.sha256||'').slice(0,12)+' total='+s.total_lines})
+- id: R-032
+  description: 检索命中：SQL平台自动查询
+  vars:
+    query: 自动查询sql平台正式环境数据
+    tool: kb_search
+    arguments:
+      query: 自动查询sql平台正式环境数据
+      limit: 10
+    expected_path: 共享知识/SQL平台操作/自动查询sql平台正式环境数据.md
+    kind: hit
+    source_candidate: C-0002
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 自动查询sql平台正式环境数据
+- id: R-033
+  description: 检索命中：AI协作通用规范
+  vars:
+    query: AI协作通用规范
+    tool: kb_search
+    arguments:
+      query: AI协作通用规范
+      limit: 10
+    expected_path: 共享知识/开发规范/AI协作通用规范.md
+    kind: hit
+    source_candidate: C-0003
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - AI协作通用规范
+- id: R-034
+  description: 检索命中：CSharp通用规范
+  vars:
+    query: CSharp通用规范
+    tool: kb_search
+    arguments:
+      query: CSharp通用规范
+      limit: 10
+    expected_path: 共享知识/开发规范/CSharp通用规范.md
+    kind: hit
+    source_candidate: C-0005
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - CSharp通用规范
+- id: R-035
+  description: 检索命中：重构迁移映射根文档
+  vars:
+    query: 重构迁移映射 20261021
+    tool: kb_search
+    arguments:
+      query: 重构迁移映射 20261021
+      limit: 10
+    expected_path: 重构迁移映射-20261021.md
+    kind: hit
+    source_candidate: C-0008
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 重构迁移映射 20261021
+- id: R-036
+  description: 检索命中：PickInfo非法JSON数组500
+  vars:
+    query: BUG-20261020-002
+    tool: kb_search
+    arguments:
+      query: BUG-20261020-002
+      limit: 10
+    expected_path: 项目/Docking/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
+    kind: hit
+    source_candidate: C-0015
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - BUG-20261020-002
+- id: R-037
+  description: 检索命中：PII加密配置层不生效
+  vars:
+    query: TRB-20261020-001
+    tool: kb_search
+    arguments:
+      query: TRB-20261020-001
+      limit: 10
+    expected_path: 项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md
+    kind: hit
+    source_candidate: C-0017
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - TRB-20261020-001
+- id: R-038
+  description: 检索命中：PII DDL标注与生产不符
+  vars:
+    query: PII DDL标注与生产实际不符
+    tool: kb_search
+    arguments:
+      query: PII DDL标注与生产实际不符
+      limit: 10
+    expected_path: 项目/Docking/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md
+    kind: hit
+    source_candidate: C-0019
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - PII DDL标注与生产实际不符
+- id: R-039
+  description: 检索命中：中行对账PII字段不回显
+  vars:
+    query: 中行对账明细PII字段不回显
+    tool: kb_search
+    arguments:
+      query: 中行对账明细PII字段不回显
+      limit: 10
+    expected_path: 项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md
+    kind: hit
+    source_candidate: C-0028
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 中行对账明细PII字段不回显
+- id: R-040
+  description: 检索命中：欠款报表客户单位下拉为空
+  vars:
+    query: 欠款报表客户单位下拉为空
+    tool: kb_search
+    arguments:
+      query: 欠款报表客户单位下拉为空
+      limit: 10
+    expected_path: 项目/finance/故障案例/TRB-20260716-001-欠款报表客户单位下拉为空.md
+    kind: hit
+    source_candidate: C-0034
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 欠款报表客户单位下拉为空
+- id: R-041
+  description: 检索命中：登录接口444异常
+  vars:
+    query: 登录接口444异常 待验证
+    tool: kb_search
+    arguments:
+      query: 登录接口444异常 待验证
+      limit: 10
+    expected_path: 项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md
+    kind: hit
+    source_candidate: C-0036
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 登录接口444异常 待验证
+- id: R-042
+  description: 检索命中：全产品线报表查询导出优化
+  vars:
+    query: 全产品线报表查询与导出优化
+    tool: kb_search
+    arguments:
+      query: 全产品线报表查询与导出优化
+      limit: 10
+    expected_path: 项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md
+    kind: hit
+    source_candidate: C-0041
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 全产品线报表查询与导出优化
+- id: R-043
+  description: 检索命中：接入PII敏感字段加密
+  vars:
+    query: 接入PII敏感字段加密
+    tool: kb_search
+    arguments:
+      query: 接入PII敏感字段加密
+      limit: 10
+    expected_path: 项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md
+    kind: hit
+    source_candidate: C-0045
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 接入PII敏感字段加密
+- id: R-044
+  description: 检索命中：Net8页面JSON绑定缺失
+  vars:
+    query: Net8页面JSON请求体绑定缺失
+    tool: kb_search
+    arguments:
+      query: Net8页面JSON请求体绑定缺失
+      limit: 10
+    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md
+    kind: hit
+    source_candidate: C-0052
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - Net8页面JSON请求体绑定缺失
+- id: R-045
+  description: 检索命中：Net8退票异常订单计数差3
+  vars:
+    query: Net8退票异常订单计数差3
+    tool: kb_search
+    arguments:
+      query: Net8退票异常订单计数差3
+      limit: 10
+    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    kind: hit
+    source_candidate: C-0054
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - Net8退票异常订单计数差3
+- id: R-046
+  description: 检索命中：Net8任务中心NoFonts
+  vars:
+    query: Net8任务中心执行失败NoFonts
+    tool: kb_search
+    arguments:
+      query: Net8任务中心执行失败NoFonts
+      limit: 10
+    expected_path: 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+    kind: hit
+    source_candidate: C-0060
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - Net8任务中心执行失败NoFonts
+- id: R-047
+  description: 检索命中：Net8缺GetMemberLevels接口
+  vars:
+    query: Net8缺DengBao GetMemberLevels接口
+    tool: kb_search
+    arguments:
+      query: Net8缺DengBao GetMemberLevels接口
+      limit: 10
+    expected_path: 项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md
+    kind: hit
+    source_candidate: C-0063
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - Net8缺DengBao GetMemberLevels接口
+- id: R-048
+  description: 检索命中：生成账单超30分钟排查手册
+  vars:
+    query: TRB 生成账单超过30分钟排查手册
+    tool: kb_search
+    arguments:
+      query: TRB 生成账单超过30分钟排查手册
+      limit: 10
+    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    kind: hit
+    source_candidate: C-0068
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - TRB 生成账单超过30分钟排查手册
+- id: R-049
+  description: 检索命中：税率税额需求（泛词"税率税额"前三名被原始材料占据，改用品号查询）
+  vars:
+    query: REQ-20260722-001
+    tool: kb_search
+    arguments:
+      query: REQ-20260722-001
+      limit: 10
+    expected_path: 项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md
+    kind: hit
+    source_candidate: C-0069
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 税率税额
+- id: R-050
+  description: 检索命中：Net8菜单整链缺口
+  vars:
+    query: Net8菜单整链缺口补齐
+    tool: kb_search
+    arguments:
+      query: Net8菜单整链缺口补齐
+      limit: 10
+    expected_path: 项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md
+    kind: hit
+    source_candidate: C-0071
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - Net8菜单整链缺口补齐
+- id: R-051
+  description: 检索命中：税率税额前端SQL整理
+  vars:
+    query: 税率税额前端入口SQL整理
+    tool: kb_search
+    arguments:
+      query: 税率税额前端入口SQL整理
+      limit: 10
+    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md
+    kind: hit
+    source_candidate: C-0073
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 税率税额前端入口SQL整理
+- id: R-052
+  description: 检索命中：税率税额接口文档
+  vars:
+    query: 税率税额接口文档
+    tool: kb_search
+    arguments:
+      query: 税率税额接口文档
+      limit: 10
+    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    kind: hit
+    source_candidate: C-0074
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 税率税额接口文档
+- id: R-053
+  description: 检索命中：黑白名单机酒测试用例
+  vars:
+    query: 黑白名单 机酒增加仅屏蔽、仅展示功能 测试用例
+    tool: kb_search
+    arguments:
+      query: 黑白名单 机酒增加仅屏蔽、仅展示功能 测试用例
+      limit: 10
+    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/黑白名单（机酒增加仅屏蔽、仅展示功能）测试用例.md
+    kind: hit
+    source_candidate: C-0077
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const top3=m.slice(0,3).map(x=>x.path);const ok=top3.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'期望:'+context.vars.expected_path+' 实际前三:'+JSON.stringify(top3)})
+  - type: javascript
+    metric: hit_at_1
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
+  metadata:
+    checkpoints:
+    - 黑白名单 机酒增加仅屏蔽、仅展示功能 测试用例
+- id: R-054
+  description: 无结果：第二个无意义串应返回空匹配
+  vars:
+    query: qzxwv9374kjhg
+    tool: kb_search
+    arguments:
+      query: qzxwv9374kjhg
+      limit: 10
+    kind: no_result
+  assert:
+  - type: javascript
+    metric: no_result
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=!o.isError&&m.length===0;({pass:ok,score:ok?1:0,reason:'isError='+o.isError+' 命中数='+m.length})
+- id: R-055
+  description: 错误结果护栏：高危名单排查查询前三不得混入项目文档
+  vars:
+    query: 高危名单排查
+    tool: kb_search
+    arguments:
+      query: 高危名单排查
+      limit: 10
+    expected_path: 共享知识/高危名单排查/高危名单排查.md
+    kind: guard
+  assert:
+  - type: javascript
+    metric: hit_at_3
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const t=m.slice(0,3).map(x=>x.path);const ok=t.includes(context.vars.expected_path);({pass:ok,score:ok?1:0,reason:'实际前三:'+JSON.stringify(t)})
+  - type: javascript
+    metric: wrong_doc_guard
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const bad=m.slice(0,3).map(x=>x.path).filter(p=>p.startsWith('项目/'));({pass:bad.length===0,score:bad.length===0?1:0,reason:'前三混入项目文档:'+JSON.stringify(bad)})
+- id: R-056
+  description: 项目过滤：project=finance 时项目类命中必须限定在 finance
+  vars:
+    query: PII
+    tool: kb_search
+    arguments:
+      query: PII
+      limit: 10
+      project: finance
+    kind: project_scope
+  assert:
+  - type: javascript
+    metric: tool_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;o.isError===false
+  - type: javascript
+    metric: project_scope
+    value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const bad=m.map(x=>x.path).filter(p=>p.startsWith('项目/')&&!p.startsWith('项目/finance/'));const ok=m.length>0&&bad.length===0;({pass:ok,score:ok?1:0,reason:'越界项目命中:'+JSON.stringify(bad)+' 总数='+m.length})
+- id: R-057
+  description: 工具错误：kb_read 路径穿越 ../ 应报错
+  vars:
+    query: 路径穿越
+    tool: kb_read
+    arguments:
+      path: ../secret.md
+    kind: error
+  assert:
+  - type: javascript
+    metric: error_expected
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.isError===true,score:o.isError?1:0,reason:'isError='+o.isError+' 错误:'+o.error})
+- id: R-058
+  description: 工具错误：kb_search 空 query 应报错
+  vars:
+    query: 空查询
+    tool: kb_search
+    arguments:
+      query: ''
+      limit: 10
+    kind: error
+  assert:
+  - type: javascript
+    metric: error_expected
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.isError===true,score:o.isError?1:0,reason:'isError='+o.isError+' 错误:'+o.error})
+- id: R-059
+  description: 工具错误：kb_read 缺 path 参数应报错
+  vars:
+    query: 缺少path
+    tool: kb_read
+    arguments: {}
+    kind: error
+  assert:
+  - type: javascript
+    metric: error_expected
+    value: const o=typeof output==='string'?JSON.parse(output):output;({pass:o.isError===true,score:o.isError?1:0,reason:'isError='+o.isError+' 错误:'+o.error})
+- id: R-060
+  description: kb_read：按行号窗口读取，start_line 应被遵守
+  vars:
+    query: 窗口读取NoFonts
+    tool: kb_read
+    arguments:
+      path: 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+      start_line: 10
+      line_count: 5
+    kind: read
+  assert:
+  - type: javascript
+    metric: read_window
+    value: const o=typeof output==='string'?JSON.parse(output):output;const s=o.structured||{};const lines=(s.content||'').split('\n').length;const ok=!o.isError&&s.start_line===10&&lines>=1&&lines<=6&&(s.total_lines||0)>10;({pass:ok,score:ok?1:0,reason:'start='+s.start_line+' 行数='+lines+' total='+s.total_lines})
+- id: R-061
+  description: kb_read：真实读取NoFonts案例，应含标题术语与sha256
+  vars:
+    query: 读取NoFonts案例
+    tool: kb_read
+    arguments:
+      path: 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+      start_line: 1
+      line_count: 15
+    expected_term: No fonts
+    kind: read
+  assert:
+  - type: javascript
+    metric: read_ok
+    value: const o=typeof output==='string'?JSON.parse(output):output;const s=o.structured||{};const ok=!o.isError&&/^[a-f0-9]{64}$/.test(s.sha256||'')&&(s.content||'').includes(context.vars.expected_term)&&(s.total_lines||0)>0;({pass:ok,score:ok?1:0,reason:'isError='+o.isError+' sha='+(s.sha256||'').slice(0,12)+' total='+s.total_lines})

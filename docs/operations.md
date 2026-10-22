@@ -49,3 +49,9 @@
 工程远程：`https://gitee.com/wen155/wen-ai-workspace.git`；知识内容远程另行维护。推送前运行 `python scripts/check_repository.py`。使用本机凭据管理器或服务器已有 SSH 凭据，私钥不进入工程。
 
 `scripts/provider_probe.py` 和 `scripts/smoke_takeover.py` 是显式触发的真实调用测试，会使用模型额度；普通测试不会调用外部模型。
+
+## Eval 可视化
+
+管理员进入「评测结果」，查看当前公司的已归档运行；本机未同步的报告不展示。新部署自动安装归档入口，后台读取权限由受控目录 ACL 授予。代码、数据库、Eval 归档和 ACL 在升级前备份；安装失败恢复服务及旧归档入口。详情补充无需执行模型，操作及指标定义见 [Eval说明](../eval/README.md)。
+
+历史补充使用 `eval/脚本/补充详情.ps1 -RunId <编号>`；新运行沿用 `测评.ps1 -AutoSync` 或 `同步.ps1 -RunId <编号>`。不要通过重复运行评测解决归档或页面读取故障。归档已存在时拒绝覆盖，缺少明确公司信息时不展示。

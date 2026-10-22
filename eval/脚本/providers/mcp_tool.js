@@ -34,12 +34,13 @@ module.exports = class WenMcpToolProvider {
     }
     const url = process.env.MCP_URL || 'https://39.105.127.172/mcp';
     const started = Date.now();
-    const maxRetries = Number(process.env.EVAL_BUSY_RETRIES || 2);
+    const maxRetries = Number(process.env.EVAL_BUSY_RETRIES || 5);
     // 服务器 Basic 认证并发槽为 2（BearerGate.password_slots）：busy/rate_limited 属瞬时状态，有限重试并如实记录次数。
+    // 61+ 题批量跑会触发 MCP 侧限流窗口，递增退避（1.5s/3s/4.5s/6s/7.5s+抖动）覆盖该窗口。
     for (let attempt = 0; ; attempt++) {
       const once = await this._call(url, auth, tool, args);
       if (once.retryable && attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 1200 + attempt * 1500));
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 500));
         continue;
       }
       once.output.latency_ms = Date.now() - started;

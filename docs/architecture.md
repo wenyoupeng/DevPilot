@@ -55,3 +55,11 @@ SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback�
 认证库保持原位。共享 AI 队列在原表上增加会话、上下文、配置快照和草稿字段；新增 conversations、events、settings、circuit 表。仍使用 root 固定数据库文件和 TRUNCATE 日志，两个服务均无队列目录替换权限。
 
 每账号每分钟3次、全局每天50次、本人最多2个待处理任务；同一会话只允许一个活动任务。最多保留最近12轮且上下文不超过32000字符。30天历史通过 worker 和会话访问清理，原始知识文档不受影响。
+
+## Eval 结果读取
+
+本机 Promptfoo 负责执行，平台只读已校验的文件归档，不开启额外模型任务。`evaluation.py` 维护导出契约、有限文件读取、指标聚合和版本对比。`/api/admin/eval/` 路由要求管理员及当前公司成员权限，结果页复用登录会话。
+
+每份运行位于 `/var/lib/kb-eval/runs/<runId>`，新版含 manifest、摘要、cases 和哈希清单；旧归档的逐题补充位于独立 `details/<runId>`，绑定原 manifest 哈希。目录、文件和包体积均有限制，链接和校验失败记录不可读取，原始 HTML 从不作为页面执行。
+
+统计分别保留断言 pass 和 score；不同套件不合并评分，测试集与规则不同不计算整体改善幅度。详情与清单只读缓存最多16份，归档数量最多2000份，超过需运维分期归档。

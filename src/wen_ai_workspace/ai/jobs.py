@@ -146,16 +146,20 @@ class Jobs:
             pages = db.execute('PRAGMA page_count').fetchone()[0] - db.execute('PRAGMA freelist_count').fetchone()[0]
             if pages * db.execute('PRAGMA page_size').fetchone()[0] > 320 * 1024 * 1024:
                 raise ValueError('AI 历史存储接近上限，请等待历史过期或联系管理员')
-            if db.execute('SELECT count(*) FROM jobs WHERE created>?', (now - 86400,)).fetchone()[0] >= 50:
-                raise ValueError('今天的 AI 任务已达到 50 次上限')
+            # 评测等内部账号可通过 KB_AI_UNLIMITED_OWNERS 声明豁免配额（逗号分隔用户名）；
+            # 输入校验与 1500 条历史硬上限仍然生效。
+            unlimited = owner in {x.strip() for x in os.environ.get('KB_AI_UNLIMITED_OWNERS', '').split(',') if x.strip()}
             if db.execute('SELECT count(*) FROM jobs').fetchone()[0] >= 1500:
                 raise ValueError('任务历史已满，请稍后重试')
-            if db.execute('SELECT count(*) FROM jobs WHERE owner=? AND created>?', (owner, now - 60)).fetchone()[0] >= 3:
-                raise ValueError('每个账号每分钟最多提交 3 个任务')
-            if db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= 10:
-                raise ValueError('任务队列已满，请稍后重试')
-            if db.execute("SELECT count(*) FROM jobs WHERE owner=? AND status IN ('queued','running')", (owner,)).fetchone()[0] >= 2:
-                raise ValueError('你的待处理任务已达到上限，请等待完成')
+            if not unlimited:
+                if db.execute('SELECT count(*) FROM jobs WHERE created>?', (now - 86400,)).fetchone()[0] >= 50:
+                    raise ValueError('今天的 AI 任务已达到 50 次上限')
+                if db.execute('SELECT count(*) FROM jobs WHERE owner=? AND created>?', (owner, now - 60)).fetchone()[0] >= 3:
+                    raise ValueError('每个账号每分钟最多提交 3 个任务')
+                if db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= 10:
+                    raise ValueError('任务队列已满，请稍后重试')
+                if db.execute("SELECT count(*) FROM jobs WHERE owner=? AND status IN ('queued','running')", (owner,)).fetchone()[0] >= 2:
+                    raise ValueError('你的待处理任务已达到上限，请等待完成')
             db.execute('INSERT INTO jobs(id,owner,kind,question,start_date,end_date,work_notes,status,created) '
                        "VALUES(?,?,?,?,?,?,?,'queued',?)", (job_id, owner, kind, question, start_date, end_date, work_notes, now))
             db.execute('UPDATE jobs SET company=? WHERE id=?',(company,job_id))

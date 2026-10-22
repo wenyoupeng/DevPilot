@@ -1,6 +1,6 @@
 # Wen 知识库 Agent 端到端问答评测（B类）
-# 评测直跑模式：ssh 到服务器执行 eval_agent.py → process_job 管线（编目→选源→回答→引用校验），
-# 不经 /api/admin/ai/jobs 队列，不占账号配额。并发保守取 2，避免与线上 worker 争抢模型后端。
+# 走真实接口 /api/admin/ai/jobs + ai/result；评测账号在服务端 KB_AI_UNLIMITED_OWNERS 豁免配额。
+# 任务实际由服务器单一 worker 串行执行，并发只影响提交速度。
 # 运行入口：powershell -File 脚本/测评.ps1 -Agent
 description: 'Wen知识库 Agent端到端问答评测'
 prompts:
@@ -10,8 +10,8 @@ providers:
     label: 'Wen-Agent'
 tests: 'file://测试集/基准集-问答.yaml'
 evaluateOptions:
-  maxConcurrency: 2
-  delay: 1000
+  maxConcurrency: 6
+  delay: 200
 defaultTest:
   metadata:
     suite: '问答'

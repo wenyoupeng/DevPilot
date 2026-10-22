@@ -4,7 +4,7 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="theme-color" content="#F7F8FC"><title>文序 · 知识工作台</title>
  <link rel="stylesheet" href="/admin/style.css">
- <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/app.js" defer></script>
+ <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/app.js" defer></script>
 </head>
 <body>
 <section id="login" class="login-layout" hidden>
@@ -31,6 +31,7 @@
    <button data-view="ai"><span data-icon="chat"></span>知识问答</button>
    <button data-view="library"><span data-icon="book"></span>知识文档</button>
    <button data-view="overview"><span data-icon="grid"></span>服务概览</button>
+   <button data-view="eval" id="eval-nav" hidden><span data-icon="check"></span>评测结果</button>
    <div class="nav-label">服务管理</div>
    <button data-view="tools"><span data-icon="tools"></span>工具目录</button>
    <button data-view="events"><span data-icon="clock"></span>调用记录</button>
