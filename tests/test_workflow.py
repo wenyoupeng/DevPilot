@@ -211,7 +211,7 @@ def test_devin_inherited_cursor_http_gets_explicit_user_bridge(tmp_path,monkeypa
     monkeypatch.setattr(install.subprocess,'run',run)
     data=catalog('https://39.105.127.172','中国旅游集团',{'finance':'finance'})
     install.configure(argparse.Namespace(repo=None,company='中国旅游集团',replace_legacy=False),data)
-    assert any(c[1:5]==['mcp','add','--scope','user'] and c[-1]=='bridge' for c in calls)
+    assert any(c[1:5]==['mcp','add','--scope','user'] and c[-3:]==['bridge','--company','中国旅游集团'] for c in calls)
 
 
 def test_installed_helper_uses_colocated_profile_when_appdata_differs(tmp_path,monkeypatch):

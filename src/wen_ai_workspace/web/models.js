@@ -2,7 +2,7 @@
 async function renderModels(root){
  const epoch=navigationEpoch,live=()=>root.isConnected&&epoch===navigationEpoch&&currentView==='models';
  const config=await api('ai/settings');let catalog=await api('ai/models');if(!live())return;
- const form=el('form','model-form'),intro=el('div','model-intro');intro.append(el('h2','','让问答与评测使用同一套模型'),el('p','muted','这是管理员全局配置。新问答、日报周报和端到端问答评测统一使用这里的选择；检索评测不调用大模型。已有任务保留提交时的配置。'));root.append(intro);
+ const form=el('form','model-form'),intro=el('div','model-intro');intro.append(el('h2','','让问答与评测使用同一套模型'),el('p','muted','这是当前公司的独立模型配置，不影响其他公司。新问答、日报周报和端到端问答评测统一使用这里的选择；检索评测不调用大模型。已有任务保留提交时的配置。'));root.append(intro);if(config.configured===false)intro.append(el('p','guide','当前公司尚未配置模型，请选择后保存。不会继承其他公司的 API Key。'));
  const panel=card('选择引擎'),provider=el('select');provider.name='provider';
  const names={codex:'Codex CLI',devin:'Devin CLI',deepseek:'DeepSeek API'};
  Object.entries(names).forEach(([id,name])=>{const option=el('option','',name);option.value=id;provider.append(option);});provider.value=config.provider;

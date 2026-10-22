@@ -323,7 +323,7 @@ class Router:
                         from wen_ai_workspace.ai.deepseek import invoke_deepseek
                         # Injected calls remain available for isolated provider routing tests.
                         if call is invoke: call=invoke_deepseek
-                        kwargs['api_key']=self.jobs.api_key(self.credential_revision)
+                        kwargs['api_key']=self.jobs.api_key(self.credential_revision,self.job.get('company','中国旅游集团'))
                     result=call(provider,model,self.policy+'\n'+prompt+diagnostic,schema,self.root,self.binary,
                         self.cancelled, self.emit if stage=='answer' else lambda *_:None, **kwargs)
                     self.attempts.append({'provider':provider,'model':model,'stage':stage,'attempt':attempt,'at':stamp,'status':'done'})

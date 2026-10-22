@@ -22,8 +22,13 @@ $evalRoot = Split-Path -Parent $scriptDir
 Set-Location $evalRoot
 
 # 1) 环境与凭据：只从 Windows 用户级环境变量注入，不落盘
-$auth = [Environment]::GetEnvironmentVariable('WEN_KB_MCP_AUTH', 'User')
 $kbPath = [Environment]::GetEnvironmentVariable('knowledgePath', 'User')
+$companyHasher = [Security.Cryptography.SHA256]::Create()
+$companyId = ([BitConverter]::ToString($companyHasher.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$kbPath)))).Replace('-', '').ToLowerInvariant().Substring(0,16)
+$companyHasher.Dispose()
+$credentialName = if ($kbPath -eq '中国旅游集团') { 'WEN_KB_MCP_AUTH' } else { 'WEN_KB_MCP_AUTH_' + $companyId.ToUpperInvariant() }
+$auth = [Environment]::GetEnvironmentVariable($credentialName, 'User')
+$env:MCP_URL = 'https://39.105.127.172/mcp/' + $companyId
 if (-not $auth -or $auth -cnotmatch '^Bearer kbm_[A-Za-z0-9_-]{43}$') { Write-Error '缺少有效的用户环境变量 WEN_KB_MCP_AUTH（账号绑定的 Bearer Key）。请先在平台接入页重新安装 Key 客户端。'; exit 1 }
 if (-not $kbPath) { Write-Error '缺少用户环境变量 knowledgePath（公司命名空间）。'; exit 1 }
 $env:WEN_KB_MCP_AUTH = $auth

@@ -29,9 +29,9 @@ function showProjectAccess(user,companies){
  d.append(f);d.showModal();
 }
 async function showKeys(user){
- const d=accountDialog('MCP Key · '+user.username),list=el('div'),secret=el('div'),err=el('p','error');
+ const d=accountDialog('MCP Key · '+user.username+' · '+currentCompany),list=el('div'),secret=el('div'),err=el('p','error');
  const load=async()=>{const data=await api('keys?user_id='+user.id);list.replaceChildren(table(['名称','权限上限','末四位','状态','操作'],data.keys.map(k=>[k.name,k.role==='write'?'可写':'只读',k.suffix,k.enabled?'启用':'已撤销',k.enabled?button('撤销',async()=>{if(!confirm('撤销后使用此 Key 的客户端会立即无法连接，继续？'))return;await api('keys/revoke',{id:k.id});await load();},'text-button'):'—'])));};
  const f=el('form'),name=el('input'),role=el('select');name.required=true;name.maxLength=60;name.value='本地开发客户端';const l=el('label','','Key 名称');l.append(name);for(const [id,text] of [['read','只读'],['write','可读可写（仍受项目权限限制）']]){const o=el('option','',text);o.value=id;role.append(o);}const r=el('label','','权限上限');r.append(role);const create=el('button','primary','生成新 Key');create.type='submit';f.append(l,r,create);
  f.onsubmit=async e=>{e.preventDefault();create.disabled=true;err.textContent='';try{const data=await api('keys',{user_id:user.id,name:name.value,role:role.value});secret.replaceChildren(el('p','guide','此 Key 只显示本次，请复制到本地安装器。关闭后无法找回，丢失请撤销并重新生成。'));const input=el('input');input.value=data.token;input.readOnly=true;input.setAttribute('aria-label','新生成的 MCP Key');input.autocomplete='off';secret.append(input,button('复制 Key',()=>navigator.clipboard.writeText(input.value).then(()=>toast('已复制，请勿发送到聊天')),'secondary'));await load();}catch(error){err.textContent=error.message;}finally{create.disabled=false;}};
- d.append(el('p','muted','网页登录仍用账号密码。MCP 只接受 Bearer Key；服务器只保存 Key 哈希，不保存明文。'),list,f,secret,err,button('关闭',()=>{secret.replaceChildren();d.close();},'secondary'));d.showModal();try{await load();}catch(error){err.textContent=error.message;}
+ d.append(el('p','muted','网页登录仍用账号密码。MCP Key 仅适用于当前公司；服务器只保存 Key 哈希，不保存明文。'),list,f,secret,err,button('关闭',()=>{secret.replaceChildren();d.close();},'secondary'));d.showModal();try{await load();}catch(error){err.textContent=error.message;}
 }

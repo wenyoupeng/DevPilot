@@ -86,6 +86,8 @@ class AuthStore:
                 db.execute("INSERT OR IGNORE INTO project_access SELECT m.username,m.company,'*',CASE WHEN u.role='admin' THEN 'write' ELSE 'read' END FROM company_members m JOIN users u ON u.username=m.username")
                 db.execute("INSERT OR IGNORE INTO project_access SELECT username,company,'@shared','read' FROM company_members")
                 db.execute('INSERT INTO company_migrations VALUES(2)')
+            if 'company' not in {r[1] for r in db.execute('PRAGMA table_info(api_keys)')}:
+                db.execute("ALTER TABLE api_keys ADD COLUMN company TEXT NOT NULL DEFAULT '中国旅游集团'")
         self.path.chmod(0o600)
 
     @contextlib.contextmanager
@@ -162,7 +164,7 @@ class AuthStore:
     def companies(self, username=None):
         with self.db() as db:
             rows=db.execute('SELECT name,projects FROM companies ORDER BY name').fetchall() if username is None else db.execute('SELECT c.name,c.projects FROM companies c JOIN company_members m ON m.company=c.name WHERE m.username=? ORDER BY c.name',(username,)).fetchall()
-        return [{'name':r['name'],'projects':json.loads(r['projects'])} for r in rows]
+        return [{'name':r['name'],'company_id':self.company_id(r['name']),'projects':json.loads(r['projects'])} for r in rows]
 
     def company(self, username, name, _include_disabled=False):
         from wen_ai_workspace.knowledge.tenants import segment
@@ -174,9 +176,18 @@ class AuthStore:
         with self.db() as db:
             access={r['project']:r['permission'] for r in db.execute('SELECT project,permission FROM project_access WHERE username=? AND company=?',(username,name))}
         full=access.get('*','')
-        return {'name':name,'projects':{a:p for a,p in mapping.items() if full or p in access},
+        return {'name':name,'company_id':self.company_id(name),'projects':{a:p for a,p in mapping.items() if full or p in access},
                 'permissions':{p:access.get(p,full) for p in set(mapping.values()) if full or p in access},
                 'all_projects':full,'shared_read':'@shared' in access,'restricted':not bool(full)}
+
+    @staticmethod
+    def company_id(name):
+        return hashlib.sha256(name.encode()).hexdigest()[:16]
+
+    def company_name(self, ident):
+        for row in self.companies():
+            if row['company_id']==ident:return row['name']
+        raise ValueError('公司不存在')
 
     def project_permissions(self, username):
         return [self.company(username,c['name'],_include_disabled=True) for c in self.companies(username)]
@@ -340,7 +351,7 @@ class AuthStore:
             if key and key['enabled'] and key['user_enabled']:
                 db.execute('UPDATE api_keys SET last_used=? WHERE id=?', (time.time(), key['id']))
                 granted = key['role']
-                return {'role': granted, 'actor': key['username'], 'id': key['id'], 'bucket': digest}
+                return {'role': granted, 'actor': key['username'], 'id': key['id'], 'bucket': digest, 'company':key['company']}
             if os.environ.get('KB_LEGACY_BEARER')!='1':return None
             for index, entry in enumerate(self.legacy()):
                 if hmac.compare_digest(digest, entry['sha256']):
@@ -351,16 +362,16 @@ class AuthStore:
                                'ON CONFLICT(digest) DO UPDATE SET last_used=excluded.last_used',
                                (digest, time.time()))
                     return {'role': entry['role'], 'actor': '原有连接 · ' + entry['role'],
-                            'id': f'legacy-{index}', 'bucket': digest}
+                            'id': f'legacy-{index}', 'bucket': digest, 'company':'中国旅游集团'}
         return None
 
-    def keys(self, user_id, admin=False):
+    def keys(self, user_id, admin=False, company=None):
         with self.db() as db:
-            rows = db.execute('SELECT k.id,k.name,k.suffix,k.role,k.enabled,k.created,k.last_used,u.username '
+            rows = db.execute('SELECT k.id,k.name,k.suffix,k.role,k.enabled,k.created,k.last_used,k.company,u.username '
                               'FROM api_keys k JOIN users u ON u.id=k.user_id ' +
                               ('' if admin else 'WHERE k.user_id=? ') + 'ORDER BY k.created DESC',
                               () if admin else (user_id,)).fetchall()
-            result = [dict(r, legacy=False) for r in rows]
+            result = [dict(r, legacy=False) for r in rows if company is None or r['company']==company]
             if admin and os.environ.get('KB_LEGACY_BEARER')=='1':
                 for index, entry in enumerate(self.legacy()):
                     row = db.execute('SELECT enabled,last_used FROM legacy_state WHERE digest=?',
@@ -371,21 +382,22 @@ class AuthStore:
                                    'username': '兼容连接', 'legacy': True})
             return result
 
-    def create_key(self, user, name, role):
+    def create_key(self, user, name, role, company='中国旅游集团'):
         name = str(name).strip()
         if not 1 <= len(name) <= 60 or role not in {'read', 'write'}:
             raise ValueError('请填写密钥名称并选择有效权限')
-        if role == 'write' and not any('write' in c['permissions'].values() for c in self.project_permissions(user['username'])):
+        scope=self.company(user['username'],company)
+        if role == 'write' and 'write' not in scope['permissions'].values() and scope['all_projects']!='write':
             raise ValueError('账号没有可写项目，不能创建可写密钥')
         token = 'kbm_' + secrets.token_urlsafe(32)
         key_id = secrets.token_hex(12)
         with self.db() as db:
             if db.execute('SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1', (user['id'],)).fetchone()[0] >= 20:
                 raise ValueError('每个账号最多保留 20 个启用的访问密钥')
-            db.execute('INSERT INTO api_keys(id,user_id,name,digest,suffix,role,created) VALUES(?,?,?,?,?,?,?)',
-                       (key_id, user['id'], name, hashlib.sha256(token.encode()).hexdigest(), token[-4:], role, time.time()))
+            db.execute('INSERT INTO api_keys(id,user_id,name,digest,suffix,role,created,company) VALUES(?,?,?,?,?,?,?,?)',
+                       (key_id, user['id'], name, hashlib.sha256(token.encode()).hexdigest(), token[-4:], role, time.time(),company))
         self.audit(user['username'], 'key_created', True)
-        return {'id': key_id, 'token': token, 'name': name, 'role': role}
+        return {'id': key_id, 'token': token, 'name': name, 'role': role, 'company':company}
 
     def revoke_key(self, user, key_id):
         if not isinstance(key_id,str) or not re.fullmatch(r'(?:[a-f0-9]{24}|legacy-\d+)',key_id):raise ValueError('无效Key编号')

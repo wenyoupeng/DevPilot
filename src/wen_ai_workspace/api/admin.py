@@ -202,7 +202,7 @@ class AdminWeb:
             if action=='connection/installer' and not post:
                 return FileResponse(Path(__file__).resolve().parents[1]/'clients'/'install.py',media_type='text/x-python',filename='wen-kb-client.py')
             if action == 'overview' and not post:
-                return JSONResponse({'endpoint': self.origin + '/mcp', 'status': self.tools['kb_sync_status'](knowledge_path=company),
+                return JSONResponse({'endpoint': self.origin + '/mcp/'+self.store.company_id(company), 'status': self.tools['kb_sync_status'](knowledge_path=company),
                     'tools': self.catalog(), 'events': self.store.events(username=None if admin else user['username']),
                     'statistics': self.store.statistics(None if admin else user['username'])})
             if action == 'ai/jobs' and not post:
@@ -231,11 +231,11 @@ class AdminWeb:
             if action == 'ai/cancel' and post:
                 return JSONResponse(self.jobs().cancel(user['username'],body.get('id'),company))
             if action == 'ai/settings' and admin:
-                result=self.jobs().settings(body if post else None)
+                result=self.jobs().settings(body if post else None,company)
                 if post: self.store.audit(user['username'],'ai_settings_updated',True)
                 return JSONResponse(result)
             if action == 'ai/models' and admin:
-                return JSONResponse(self.jobs().request_models() if post else self.jobs().models())
+                return JSONResponse(self.jobs().request_models(company) if post else self.jobs().models(company))
             if action == 'ai/events' and not post:
                 from wen_ai_workspace.api.stream import response
                 owner=user['username']; ident=request.query_params.get('id','')
@@ -273,13 +273,13 @@ class AdminWeb:
             if action=='keys' and not post:
                 target=body.get('user_id') or request.query_params.get('user_id')
                 if target and (not admin and str(user['id'])!=str(target)):raise ValueError('无权管理其他账号Key')
-                return JSONResponse({'keys':self.store.keys(int(target) if target else user['id'])})
+                return JSONResponse({'keys':self.store.keys(int(target) if target else user['id'],company=company)})
             if action=='keys' and post:
                 target=body.get('user_id',user['id'])
                 if type(target) is not int or (target!=user['id'] and not admin):raise ValueError('无权管理其他账号Key')
                 account=next((u for u in self.store.users() if u['id']==target and u['enabled']),None)
                 if not account:raise ValueError('账号不存在或已停用')
-                return JSONResponse(self.store.create_key(account,body.get('name',''),body.get('role','read')))
+                return JSONResponse(self.store.create_key(account,body.get('name',''),body.get('role','read'),company))
             if action=='keys/revoke' and post:
                 self.store.revoke_key(user,body.get('id',''))
                 return JSONResponse({'ok':True})

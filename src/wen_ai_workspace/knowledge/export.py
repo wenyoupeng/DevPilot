@@ -221,13 +221,16 @@ def prune_empty(library, directory='', budget=None):
 def main():
     import hashlib
     from wen_ai_workspace.knowledge.tenants import DEFAULT,segment
-    repo=Path('/opt/agent-kb/wen-knowledge-base');mirror=Path('/var/lib/kb-mcp-library');inbox=Path('/var/lib/kb-mcp-inbox')
+    from wen_ai_workspace.knowledge.storage import repositories
+    registered=repositories();mirror=Path('/var/lib/kb-mcp-library');inbox=Path('/var/lib/kb-mcp-inbox')
     roster_path=inbox/'.companies.json'
     if roster_path.is_symlink() or roster_path.stat().st_size>65536:raise ValueError('Invalid company manifest')
     roster=json.loads(roster_path.read_text())
     if not isinstance(roster,list) or len(roster)>20:raise ValueError('Invalid company roster')
     for row in roster:
         name=segment(row['name'])
+        if name not in registered:continue
+        repo=Path(registered[name]['repo'])
         for parent in [repo,mirror,inbox]:
             store=Knowledge(parent,'/var/lib/kb-mcp-export',enforce_quota=False)
             with store.directory([name],create=True):pass
