@@ -118,6 +118,7 @@ def export_cases(raw, run_id, company):
             'outcome': kind, 'error': error,
             'latency_ms': number(output.get('latency_ms', row.get('latencyMs'))), 'retries': number(output.get('retries')),
             'answer': clean(output.get('markdown'), 32000), 'model': clean(output.get('model'), 200),
+            'runtime_provider':clean(output.get('provider'),100), 'config_revision':clean(output.get('config_revision'),100),
             'confidence': clean(confidence, 300), 'evidence_status': clean(output.get('evidence_status'), 300),
             'citations': references(output.get('citations')), 'sources': references(output.get('sources')),
             'hits': references(hits), 'assertions': assertions})
@@ -157,7 +158,7 @@ def validate_cases(data, run_id, company):
         if not isinstance(c, dict) or not re.fullmatch(r'[a-f0-9]{24}(?:-[0-9]+)?', str(c.get('case_id', ''))) or c['case_id'] in seen:
             raise ValueError('题目编号无效或重复')
         seen.add(c['case_id'])
-        if set(c) != {'case_id', 'test_id', 'provider', 'description', 'question', 'tool', 'expected_checkpoints',
+        if set(c)-{'runtime_provider','config_revision'} != {'case_id', 'test_id', 'provider', 'description', 'question', 'tool', 'expected_checkpoints',
                      'expected_sources', 'passed', 'score', 'outcome', 'error', 'latency_ms', 'retries', 'answer',
                      'model', 'confidence', 'evidence_status', 'citations', 'sources', 'hits', 'assertions'}:
             raise ValueError('逐题结果缺少必要字段或含非白名单字段')
@@ -168,7 +169,7 @@ def validate_cases(data, run_id, company):
                 raise ValueError('题目数值无效')
         for key, limit in {'test_id': 232, 'question': 8100, 'description': 532, 'answer': 32100,
                            'error': 2100, 'model': 232, 'provider': 332, 'tool': 152,
-                           'confidence': 400, 'evidence_status': 400}.items():
+                           'confidence': 400, 'evidence_status': 400, 'runtime_provider':132, 'config_revision':132}.items():
             if key in c and (not isinstance(c[key], str) or len(c[key]) > limit):
                 raise ValueError('题目文本格式或长度无效')
         if not isinstance(c.get('assertions'), list) or len(c['assertions']) > 100:
@@ -319,7 +320,7 @@ class EvalStore:
                     data, detail_error = None, True
         # No raw config, vault paths, transport headers or original HTML in API responses.
         keys = ('run_id', 'suite', 'finished_at', 'test_set', 'test_set_sha256', 'eval_rules_sha256',
-                'mcp_service_version', 'promptfoo_version', 'node_version', 'schema_version')
+                'mcp_service_version', 'promptfoo_version', 'node_version', 'schema_version', 'engine_config')
         result = {k: manifest.get(k) for k in keys}
         result['knowledge_path'] = company
         kb = manifest.get('knowledge_base') or {}

@@ -226,11 +226,18 @@ def main():
     rows, metrics = summarize(args.result)
     cases = export_cases(json.loads(args.result.read_text(encoding='utf-8-sig')), run_id, company)
     metrics = aggregate(cases['cases'])
+    raw_rows=json.loads(args.result.read_text(encoding='utf-8-sig')).get('results',{}).get('results',[])
+    engine_config=[]
+    for row in raw_rows:
+        metadata=row.get('metadata') or {}
+        item={k:metadata[k] for k in ('selected_provider','selected_model','fallback_enabled','config_revision') if k in metadata}
+        if item and item not in engine_config:engine_config.append(item)
     manifest = {
         'run_id': run_id,
         'schema_version': 2,
         'knowledge_path': company,
         'details_available': True,
+        'engine_config': engine_config,
         'suite': args.suite,
         'finished_at': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
         'test_set': str(args.test_set.name),

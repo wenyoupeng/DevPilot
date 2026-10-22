@@ -22,7 +22,7 @@ async function renderAI(root){
  const heading=el('div','chat-heading'),title=el('h2','','新会话'),subtitle=el('p','','从知识库中寻找依据');title.tabIndex=-1;heading.append(title,subtitle);
  const toolbarActions=el('div','chat-toolbar-actions'),service=el('span','chat-service');service.append(el('span','dot'),el('span','','正在连接'));
  toolbarActions.append(service,iconButton('plus','开始新会话',()=>openConversation('')));
- if(isAdmin){const settingsButton=iconButton('settings','AI 引擎设置',()=>openSettings(settingsButton));toolbarActions.append(settingsButton);}toolbar.append(toggle,heading,toolbarActions);
+ if(isAdmin){const settingsButton=iconButton('settings','AI 引擎设置',()=>navigate('models'));toolbarActions.append(settingsButton);}toolbar.append(toggle,heading,toolbarActions);
  const scrollWrap=el('div','chat-scroll-wrap'),transcript=el('div','chat-transcript');transcript.tabIndex=0;transcript.setAttribute('aria-label','对话消息');
  const latest=button('回到最新',()=>scrollBottom(true),'chat-scroll-latest');latest.prepend(icon('down',14));latest.hidden=true;scrollWrap.append(transcript,latest);
 
@@ -99,12 +99,6 @@ async function renderAI(root){
   const cancel=button('取消',()=>d.close()),confirm=button('确认删除',async()=>{
    try{await api('ai/conversations/delete',{id:c.id});if(!valid())return;d.close();if(conversation===c.id)await openConversation('');await refreshList();if(!valid())return;search.focus();toast('会话已删除');}catch(e){message.textContent=e.message;}
   },'primary danger-button');actions.append(cancel,confirm);d.append(name,hint,message,actions);d.showModal();cancel.focus();
- }
- async function openSettings(trigger){
-  const config=await api('ai/settings');if(!valid())return;const d=dialog('AI 引擎设置',trigger),f=el('form');
-  f.append(el('p','guide','选择主引擎与备用引擎。修改仅对新任务生效。'));
-  for(const [name,label] of [['codex_model','Codex 模型'],['devin_model','Devin 备用模型'],['retries','临时故障重试次数（0–2）']]){const l=el('label','',label),input=el('input');input.name=name;input.value=config[name];input.required=true;if(name==='retries'){input.type='number';input.min=0;input.max=2;}l.append(input);f.append(l);}
-  const message=el('p','error'),save=el('button','primary','保存设置');save.type='submit';f.append(message,save);d.append(f);f.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await api('ai/settings',{codex_model:f.codex_model.value,devin_model:f.devin_model.value,retries:Number(f.retries.value)});d.close();toast('设置已保存，新任务将使用新配置');}catch(e){message.textContent=e.message;}finally{save.disabled=false;}};d.showModal();
  }
  function statusText(value){return {queued:'排队中',running:'正在整理回答',done:'已完成',failed:'未完成',cancelled:'已停止'}[value]||value;}
  function friendlyError(value){try{const x=JSON.parse(value);return (x.code||'错误')+'：'+x.message+'\n追踪编号：'+(x.job_id||'')+'\n'+(x.attempts||[]).map(a=>a.provider+' / '+a.stage+' / 第'+a.attempt+'次：'+(a.message||a.status)).join('\n');}catch{return value;}}

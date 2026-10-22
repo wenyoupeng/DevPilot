@@ -212,6 +212,9 @@ def main():
         while True:
             job=jobs.claim()
             if not job:
+                if jobs.take_model_request():
+                    from wen_ai_workspace.ai.catalog import refresh_models
+                    refresh_models(jobs,run_root,binary)
                 time.sleep(2)
                 continue
             try:

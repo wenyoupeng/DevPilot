@@ -14,11 +14,28 @@ eval_root=/var/lib/kb-eval
 "$dest/venv/bin/python" - <<'PY'
 import sys,importlib.metadata as m
 assert sys.version_info >= (3,12)
-for name,version in {'mcp':'2.3.0','starlette':'1.9.0','uvicorn':'0.54.0','jsonschema':'4.26.0'}.items():
+for name,version in {'mcp':'2.3.0','starlette':'1.9.0','uvicorn':'0.54.0','jsonschema':'4.26.0','cryptography':'50.0.2','httpx':'0.28.1'}.items():
     assert m.version(name)==version,(name,'runtime differs from tested dependency')
 PY
 backup="/var/backups/wen-ai-workspace-$(date +%Y%m%d-%H%M%S)"
 install -d -m 700 "$backup/code"
+secret_root=/var/lib/kb-ai-secrets
+[[ ! -L "$secret_root" && ! -L "$secret_root/master.key" ]] || exit 1
+[[ ! -f "$secret_root/master.key" ]] || install -m 600 "$secret_root/master.key" "$backup/ai-master.key"
+install -d -o root -g kb-mcp -m 750 "$secret_root"
+if [[ ! -e "$secret_root/master.key" ]]; then
+    "$dest/venv/bin/python" - "$secret_root/master.key" <<'PY'
+import os,sys
+from cryptography.fernet import Fernet
+fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+with os.fdopen(fd,'wb') as stream:stream.write(Fernet.generate_key())
+PY
+fi
+[[ -f "$secret_root/master.key" && $(stat -c %u "$secret_root/master.key") == 0 && $(stat -c %h "$secret_root/master.key") == 1 && $(stat -c %s "$secret_root/master.key") == 44 ]] || exit 1
+chown root:kb-mcp "$secret_root/master.key"
+chmod 640 "$secret_root/master.key"
+setfacl -m u:agentops:rx "$secret_root"
+setfacl -m u:agentops:r "$secret_root/master.key"
 files=(server.py ai_worker.py ai_jobs.py kb.py admin_web.py admin_auth.py export_library.py status_snapshot.py)
 for file in "${files[@]}"; do [[ ! -e "$dest/$file" ]] || cp -a "$dest/$file" "$backup/code/$file"; done
 [[ ! -L "$dest/wen_ai_workspace" ]] || exit 1

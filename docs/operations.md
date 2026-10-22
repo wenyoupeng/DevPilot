@@ -55,3 +55,15 @@
 管理员进入「评测结果」，查看当前公司的已归档运行；本机未同步的报告不展示。新部署自动安装归档入口，后台读取权限由受控目录 ACL 授予。代码、数据库、Eval 归档和 ACL 在升级前备份；安装失败恢复服务及旧归档入口。详情补充无需执行模型，操作及指标定义见 [Eval说明](../eval/README.md)。
 
 历史补充使用 `eval/脚本/补充详情.ps1 -RunId <编号>`；新运行沿用 `测评.ps1 -AutoSync` 或 `同步.ps1 -RunId <编号>`。不要通过重复运行评测解决归档或页面读取故障。归档已存在时拒绝覆盖，缺少明确公司信息时不展示。
+
+## 全局模型配置
+
+管理员打开侧栏「模型配置」，选择 Codex CLI、Devin CLI 或 DeepSeek API，选择/填写模型并保存。新问答、日报周报、端到端问答评测统一使用这套配置；检索评测不调用模型。新选择默认严格使用所选引擎；只有显式勾选时，Codex 失败才允许 Devin 接管。历史存量的 Codex→Devin 策略保留，页面会显示该选项。
+
+模型目录由空闲 worker 只读获取，点击「刷新模型目录」不产生模型问答。Codex app-server 的目录可能来自缓存/客户端列表，不等于账号授权保证；Devin 通过 `models list --format json`；DeepSeek 通过官方 `/models`。模型标识允许手工填写，是否可用以运行结果为准。
+
+DeepSeek Key 只在本平台 HTTPS 页面输入。后端使用 Fernet 加密后写入共享 SQLite；主密钥位于 root 管理的 `/var/lib/kb-ai-secrets/master.key`，仅两个服务所需身份可读取。不要覆盖、重建或丢失主密钥；升级备份会同时保存已存在的主密钥与数据库。配置接口只返回是否已配置，任务快照不包含明文。Key 更换或清除后旧凭据版本失效，尚未执行的旧 DeepSeek 任务会明确失败，需要重新提交。
+
+配置修改有版本校验，已有任务不随修改改变。新版评测 Provider 在一次运行开始时固定配置版本；评测中途配置变化时后续题目拒绝提交，避免混用模型，应重新启动整次评测。使用新功能前更新本机 Provider。API Key 未提供时只验证模拟传输，不宣称 DeepSeek 真实账号验证成功。
+
+官方接口参考：[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[JSON Output](https://api-docs.deepseek.com/guides/json_mode/)、[Codex app-server 模型目录说明](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)。

@@ -74,7 +74,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'style.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'style.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -204,7 +204,7 @@ class AdminWeb:
                     return JSONResponse({'error': '仅管理员可提交评测任务'}, 403)
                 result = self.jobs().submit(user['username'], body.get('kind'), body.get('question', ''),
                     body.get('start_date', ''), body.get('end_date', ''), body.get('work_notes', ''),
-                    body.get('conversation_id',''),body.get('request_id',''),company,body.get('source','chat'))
+                    body.get('conversation_id',''),body.get('request_id',''),company,body.get('source','chat'),body.get('expected_config_revision',''))
                 self.store.audit(user['username'], 'ai_submitted', True)
                 return JSONResponse(result)
             if action == 'ai/result' and not post:
@@ -223,6 +223,8 @@ class AdminWeb:
                 result=self.jobs().settings(body if post else None)
                 if post: self.store.audit(user['username'],'ai_settings_updated',True)
                 return JSONResponse(result)
+            if action == 'ai/models' and admin:
+                return JSONResponse(self.jobs().request_models() if post else self.jobs().models())
             if action == 'ai/events' and not post:
                 from wen_ai_workspace.api.stream import response
                 owner=user['username']; ident=request.query_params.get('id','')

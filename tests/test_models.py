@@ -1,0 +1,156 @@
+import json
+import os
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from test_admin import accounts, login, ORIGIN
+from test_http import service
+from wen_ai_workspace.ai.jobs import Jobs
+from wen_ai_workspace.ai.providers import Router, InferenceError, settings
+from wen_ai_workspace.ai.deepseek import invoke_deepseek
+from wen_ai_workspace.ai.catalog import model_rows
+
+
+@pytest.fixture
+def queue(tmp_path, monkeypatch):
+    key=tmp_path/'master.key';key.write_bytes(Fernet.generate_key());key.chmod(0o600)
+    monkeypatch.setenv('KB_AI_KEY_FILE',str(key));monkeypatch.setenv('KB_AI_UNLIMITED_OWNERS','alice')
+    return Jobs(tmp_path/'queue')
+
+
+def test_secret_encrypted_not_in_snapshot_and_rotation_revokes(queue):
+    secret='synthetic-test-key-for-deepseek'
+    config=queue.settings({'provider':'deepseek','deepseek_model':'deepseek-flash','deepseek_api_key':secret})
+    assert config['deepseek_key_configured'] and secret not in json.dumps(config)
+    job=queue.submit('alice','ask','test',source='eval',expected_config_revision=config['config_revision'])
+    row=queue.claim();snapshot=json.loads(row['config'])
+    assert secret not in row['config'] and secret.encode() not in queue.path.read_bytes()
+    assert queue.api_key(snapshot['credential_revision'])==secret
+    assert job['model']=='deepseek-flash' and queue.result('alice',job['job_id'])['provider']=='deepseek'
+    newer=queue.settings({'deepseek_api_key':'synthetic-replacement-key'})
+    assert newer['config_revision']!=config['config_revision']
+    with pytest.raises(ValueError,match='更换'):queue.api_key(snapshot['credential_revision'])
+    with pytest.raises(ValueError,match='变化'):
+        queue.submit('alice','ask','test',source='eval',expected_config_revision=config['config_revision'])
+    cleared=queue.settings({'provider':'codex','clear_deepseek_key':True})
+    assert not cleared['deepseek_key_configured']
+
+
+@pytest.mark.parametrize('provider', ['codex','devin','deepseek'])
+def test_explicit_provider_model_used_at_all_stages(queue,provider):
+    values={'provider':provider,'fallback_enabled':False,'retries':0,
+            'codex_model':'my-codex','devin_model':'my-devin','deepseek_model':'my-deepseek'}
+    if provider=='deepseek':values['deepseek_api_key']='synthetic-deepseek-test-key'
+    queue.settings(values);queue.open_circuit(900)
+    queue.submit('alice','ask','test');job=queue.claim();calls=[]
+    def call(engine,model,*args,**kwargs):calls.append((engine,model));return {'files':[]}
+    router=Router(queue,job,queue.directory,'unused','policy',call=call)
+    router('select',{'properties':{'files':{}}});router('answer',{})
+    assert calls==[(provider,'my-'+provider)]*2
+
+
+def test_strict_choice_does_not_fall_back(queue):
+    queue.settings({'provider':'codex','fallback_enabled':False,'retries':0})
+    queue.submit('alice','ask','test');job=queue.claim();calls=[]
+    def fail(provider,*args,**kwargs):calls.append(provider);raise InferenceError('quota exhausted',provider)
+    with pytest.raises(InferenceError):Router(queue,job,queue.directory,'unused','policy',call=fail)('answer',{})
+    assert calls==['codex']
+
+
+def test_configuration_snapshot_and_compare_and_swap(queue):
+    old=queue.settings();queue.submit('alice','ask','test')
+    queue.settings({'provider':'devin','devin_model':'another-model','expected_config_revision':old['config_revision']})
+    with pytest.raises(ValueError,match='刷新'):
+        queue.settings({'provider':'codex','expected_config_revision':old['config_revision']})
+    job=queue.claim();assert json.loads(job['config'])['provider']=='codex'
+    with pytest.raises(ValueError):queue.settings({'provider':'shell'})
+    with pytest.raises(ValueError):queue.settings({'deepseek_model':'bad;curl'})
+    with pytest.raises(ValueError):queue.settings({'provider':'deepseek'})
+
+
+def response_stream(content,finish='stop',done=True):
+    frames=[]
+    for chunk in (content[:12],content[12:]):
+        frames.append('data: '+json.dumps({'choices':[{'delta':{'content':chunk},'finish_reason':None}]})+'\n\n')
+    frames.append('data: '+json.dumps({'choices':[{'delta':{},'finish_reason':finish}]})+'\n\n')
+    if done:frames.append('data: [DONE]\n\n')
+    return ''.join(frames).encode()
+
+
+def test_deepseek_stream_json_and_no_tool_or_key_in_content(tmp_path):
+    seen=[];events=[]
+    def transport(request):
+        body=json.loads(request.content);seen.append(body)
+        assert request.url==httpx.URL('https://api.deepseek.com/chat/completions')
+        assert 'synthetic-test-key' not in request.content.decode() and 'tools' not in body
+        return httpx.Response(200,content=response_stream(json.dumps({'markdown':'你好，世界'})))
+    result=invoke_deepseek('deepseek','deepseek-flash','test',{'type':'object','required':['markdown']},tmp_path,'unused',lambda:False,lambda kind,payload:events.append(payload),api_key='synthetic-test-key',transport=httpx.MockTransport(transport))
+    assert result['markdown']=='你好，世界' and ''.join(e['text'] for e in events)=='你好，世界'
+    assert seen[0]['thinking']=={'type':'disabled'} and seen[0]['response_format']=={'type':'json_object'}
+
+
+@pytest.mark.parametrize('status,finish,done',[(401,'stop',True),(429,'stop',True),(200,'length',True),(200,'stop',False)])
+def test_deepseek_errors_do_not_leak_key(tmp_path,status,finish,done):
+    key='synthetic-private-key'
+    transport=httpx.MockTransport(lambda _:httpx.Response(status,content=response_stream('{}',finish,done) if status==200 else key.encode()))
+    with pytest.raises(InferenceError) as error:
+        invoke_deepseek('deepseek','model','test',{},tmp_path,'unused',lambda:False,lambda *_:None,api_key=key,transport=transport)
+    assert key not in str(error.value)
+    if status==401:assert error.value.code=='auth_failed'
+    if status==429:assert error.value.code=='rate_limited'
+
+
+def test_model_catalog_whitelist():
+    assert model_rows([{'id':'gpt-6-luna','name':'Luna'},{'id':'bad;curl'},{'id':'valid','secret':'never-export'}])==[{'id':'gpt-6-luna','name':'Luna'},{'id':'valid','name':'valid'}]
+
+
+def test_idempotent_submit_preserves_model_snapshot(queue):
+    queue.settings({'provider':'devin','devin_model':'chosen-model'})
+    first=queue.submit('alice','ask','test',request_id='retry-same-request')
+    queue.settings({'provider':'codex'})
+    again=queue.submit('alice','ask','test',request_id='retry-same-request')
+    assert again['job_id']==first['job_id']
+    assert (again['provider'],again['model'],again['config_revision'])==('devin','chosen-model',first['config_revision'])
+
+
+def test_catalog_devin_environment_isolated(tmp_path,monkeypatch):
+    from wen_ai_workspace.ai import catalog
+    for name in ('WEN_KB_MCP_AUTH','OPENAI_API_KEY','DEVIN_API_KEY','KB_AI_KEY_FILE'):
+        monkeypatch.setenv(name,'secret-must-not-propagate')
+    def capture(command,env,folder):
+        assert not any('secret-must-not-propagate'==value for value in env.values())
+        assert env['HOME']==folder and env['XDG_DATA_HOME'].startswith(folder)
+        return b'{"families":[]}'
+    monkeypatch.setattr(catalog,'bounded_cli',capture)
+    assert catalog.devin_models(tmp_path)==[]
+
+
+@pytest.mark.parametrize('code,timeout,limit',[
+    ('import time; time.sleep(10)',0.1,1024),
+    ('import sys; sys.stderr.write("x"*10000)',2,100),
+])
+def test_catalog_cli_deadline_and_output_limit(tmp_path,code,timeout,limit):
+    import sys,time
+    from wen_ai_workspace.ai.catalog import bounded_cli
+    start=time.monotonic()
+    with pytest.raises(ValueError):bounded_cli([sys.executable,'-c',code],{},tmp_path,timeout,limit)
+    assert time.monotonic()-start<4
+
+
+@pytest.mark.asyncio
+async def test_model_settings_admin_only_key_never_returned(accounts,tmp_path,monkeypatch):
+    key=tmp_path/'master.key';key.write_bytes(Fernet.generate_key());key.chmod(0o600);monkeypatch.setenv('KB_AI_KEY_FILE',str(key))
+    server,_,_=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
+        signed=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
+        assert (await client.get('/api/admin/ai/models')).status_code==403
+        assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'devin'})).status_code==403
+        signed=await login(client);headers['X-CSRF-Token']=signed.json()['csrf']
+        secret='synthetic-web-deepseek-key'
+        r=await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'deepseek','deepseek_api_key':secret})
+        assert r.status_code==200,r.text
+        assert r.json()['deepseek_key_configured'] and secret not in r.text
+        assert secret not in (await client.get('/api/admin/ai/settings')).text
+        assert (await client.get('/admin/models.js')).status_code==200
