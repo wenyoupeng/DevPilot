@@ -1,7 +1,8 @@
 import sys
 import types
+import os
 
-if sys.platform != 'posix':
+if os.name != 'posix':
     if 'fcntl' not in sys.modules:
         fcntl = types.ModuleType('fcntl')
         fcntl.LOCK_EX = fcntl.LOCK_NB = fcntl.LOCK_UN = 0

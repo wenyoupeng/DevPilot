@@ -1,12 +1,13 @@
 import asyncio
 import json
 import sys
+import os
 from pathlib import Path
 
 import httpx
 import pytest
 
-posix = pytest.mark.skipif(sys.platform != 'posix', reason='server runtime requires POSIX filesystem APIs')
+posix = pytest.mark.skipif(os.name != 'posix', reason='server runtime requires POSIX filesystem APIs')
 
 from test_admin import accounts, ORIGIN, login
 from test_http import service

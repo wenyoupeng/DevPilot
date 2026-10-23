@@ -29,7 +29,9 @@ async def test_company_endpoint_key_and_parameter_binding(accounts):
             r=await c.post(endpoint,headers=headers(new['token']),json=request)
             assert r.status_code==200 and not r.json()['result'].get('isError'),r.text
             assert (await c.post(endpoint,headers=headers(old['token']),json=request)).status_code==403
-            assert (await c.post('/mcp',headers=headers(new['token']),json=request)).status_code==403
+            common=await c.post('/mcp',headers=headers(new['token']),json=request)
+            assert common.status_code==200 and not common.json()['result'].get('isError')
+            assert 'personal only' in common.text
             request['params']['arguments']['knowledge_path']='中国旅游集团'
             r=await c.post(endpoint,headers=headers(new['token']),json=request);assert r.json()['result']['isError']
             r=await c.get('/client/connection?knowledge_path=中国旅游集团',headers=headers(new['token']));assert r.status_code==403

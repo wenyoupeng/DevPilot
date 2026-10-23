@@ -148,10 +148,11 @@ class Tenants:
                       'original_sha256':original,'content_sha256':hashlib.sha256(content.encode()).hexdigest()}
             packet='<!-- WEN_KB_SUBMISSION '+json.dumps(envelope,ensure_ascii=False)+' -->\n'+content
             queued='MCP收件箱/提交/'+preview_id+'.md'
-            try:result=incoming.save(queued,packet)
-            except (FileExistsError,ValueError):
-                if incoming.raw(queued)!=packet.encode():raise ValueError('收件箱已存在不同内容，未覆盖')
-                result={'path':queued,'sha256':hashlib.sha256(packet.encode()).hexdigest()}
+            with incoming.locked():
+                try:result=incoming.save(queued,packet)
+                except (FileExistsError,ValueError):
+                    if incoming.raw(queued)!=packet.encode():raise ValueError('收件箱已存在不同内容，未覆盖')
+                    result={'path':queued,'sha256':hashlib.sha256(packet.encode()).hexdigest()}
             result['target_path']=destination
             result.update(status='queued',knowledge_path=company,original_path=path,preview_id=preview_id,
                           notice='已提交收件箱；尚不代表已入库或已推送Gitee。')

@@ -77,77 +77,78 @@ def queue_notes(store, destination, report, directory='', budget=None):
 def run(repo_root, library_root, inbox_root, state_root, status_file, company_info=None):
     state = Path(state_root)
     state.mkdir(parents=True, exist_ok=True)
+    incoming = Knowledge(inbox_root, state)
     with (state / 'bridge.lock').open('a+b') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         source = Knowledge(repo_root, state, enforce_quota=False)
-        incoming = Knowledge(inbox_root, state)
         library = Knowledge(library_root, state, enforce_quota=False)
         if shutil.disk_usage(repo_root).free < 1024 * 1024 * 1024:
             raise RuntimeError('Less than 1 GiB disk free; import paused')
         imported, conflicts, rejected, case_conflicts = 0, 0, 0, 0
         queue_report = {'quarantined': 0, 'queue_scan_incomplete': False}
-        for path in queue_notes(incoming, state / 'quarantine', queue_report):
-            if imported >= 100:
-                break
-            try:
-                raw = incoming.raw(path)
-                text = raw.decode('utf-8-sig')
-            except (ValueError, OSError, UnicodeError):
-                quarantine(incoming, path, state / 'quarantine')
-                queue_report['quarantined'] += 1
-                rejected += 1
-                continue
-            destination=path
-            receipt=''
-            if company_info is not None:
+        with incoming.locked():
+            for path in queue_notes(incoming, state / 'quarantine', queue_report):
+                if imported >= 100:
+                    break
                 try:
-                    marker='<!-- WEN_KB_SUBMISSION '
-                    if not text.startswith(marker) or ' -->\n' not in text:raise ValueError('Missing submission envelope')
-                    header,text=text[len(marker):].split(' -->\n',1)
-                    meta=json.loads(header);receipt=meta['preview_id']
-                    if not isinstance(receipt,str) or not re.fullmatch('[a-f0-9]{48}',receipt) or path!='MCP收件箱/提交/'+receipt+'.md':raise ValueError('Invalid submission identity')
-                    if hashlib.sha256(text.encode()).hexdigest()!=meta['content_sha256']:raise ValueError('Submission content changed')
-                    from wen_ai_workspace.knowledge.tenants import Tenants
-                    Tenants.validate(company_info,meta['requested_path'],text)
-                    if meta['operation']=='create':destination=meta['requested_path']
-                    elif meta['operation']=='proposal':
-                        if not re.fullmatch('[a-f0-9]{64}',meta['original_sha256']):raise ValueError('Missing proposal version')
-                        destination='MCP收件箱/待审稿/'+receipt+'.md'
-                        text='---\noriginal_path: '+json.dumps(meta['requested_path'],ensure_ascii=False)+'\noriginal_sha256: '+meta['original_sha256']+'\nstatus: pending_review\n---\n\n'+text
-                    else:raise ValueError('Unknown submission operation')
-                except (ValueError,KeyError,TypeError,AttributeError):
-                    quarantine(incoming,path,state/'quarantine');queue_report['quarantined']+=1;rejected+=1;continue
-            try:
-                try:existing=source.raw(destination)
-                except FileNotFoundError:existing=None
-                saved={'case_conflict':False} if existing==text.encode() else source.save(destination, text)
-                case_conflicts += int(saved.get('case_conflict', False))
-            except (ValueError, FileExistsError, IsADirectoryError, NotADirectoryError):
-                # Never replace the existing source. Preserve a conflicting submission as a draft.
-                draft = 'MCP收件箱/冲突稿/' + (receipt if receipt else str(time.time_ns()) + '-' + secrets.token_hex(6)) + '.md'
-                body = ('---\nrequested_path: ' + json.dumps(destination, ensure_ascii=False) +
-                        '\nstatus: name_conflict_original_unchanged\n---\n\n' + text)
-                if len(body.encode()) > 512 * 1024:
+                    raw = incoming.raw(path)
+                    text = raw.decode('utf-8-sig')
+                except (ValueError, OSError, UnicodeError):
                     quarantine(incoming, path, state / 'quarantine')
                     queue_report['quarantined'] += 1
                     rejected += 1
                     continue
-                try:prior=source.raw(draft)
-                except FileNotFoundError:prior=None
-                if prior!=body.encode():source.save(draft, body)
-                conflicts += 1
-            # This is the private queue, not the real note. Remove only a successfully imported item.
-            if incoming.raw(path) == raw:
-                p = parts(path)
-                with incoming.directory(p[:-1]) as fd:
-                    os.unlink(p[-1], dir_fd=fd)
-                for depth in range(len(p) - 1, 0, -1):
+                destination=path
+                receipt=''
+                if company_info is not None:
                     try:
-                        with incoming.directory(p[:depth - 1]) as fd:
-                            os.rmdir(p[depth - 1], dir_fd=fd)
-                    except OSError:
-                        break
-            imported += 1
+                        marker='<!-- WEN_KB_SUBMISSION '
+                        if not text.startswith(marker) or ' -->\n' not in text:raise ValueError('Missing submission envelope')
+                        header,text=text[len(marker):].split(' -->\n',1)
+                        meta=json.loads(header);receipt=meta['preview_id']
+                        if not isinstance(receipt,str) or not re.fullmatch('[a-f0-9]{48}',receipt) or path!='MCP收件箱/提交/'+receipt+'.md':raise ValueError('Invalid submission identity')
+                        if hashlib.sha256(text.encode()).hexdigest()!=meta['content_sha256']:raise ValueError('Submission content changed')
+                        from wen_ai_workspace.knowledge.tenants import Tenants
+                        Tenants.validate(company_info,meta['requested_path'],text)
+                        if meta['operation']=='create':destination=meta['requested_path']
+                        elif meta['operation']=='proposal':
+                            if not re.fullmatch('[a-f0-9]{64}',meta['original_sha256']):raise ValueError('Missing proposal version')
+                            destination='MCP收件箱/待审稿/'+receipt+'.md'
+                            text='---\noriginal_path: '+json.dumps(meta['requested_path'],ensure_ascii=False)+'\noriginal_sha256: '+meta['original_sha256']+'\nstatus: pending_review\n---\n\n'+text
+                        else:raise ValueError('Unknown submission operation')
+                    except (ValueError,KeyError,TypeError,AttributeError):
+                        quarantine(incoming,path,state/'quarantine');queue_report['quarantined']+=1;rejected+=1;continue
+                try:
+                    try:existing=source.raw(destination)
+                    except FileNotFoundError:existing=None
+                    saved={'case_conflict':False} if existing==text.encode() else source.save(destination, text)
+                    case_conflicts += int(saved.get('case_conflict', False))
+                except (ValueError, FileExistsError, IsADirectoryError, NotADirectoryError):
+                    # Never replace the existing source. Preserve a conflicting submission as a draft.
+                    draft = 'MCP收件箱/冲突稿/' + (receipt if receipt else str(time.time_ns()) + '-' + secrets.token_hex(6)) + '.md'
+                    body = ('---\nrequested_path: ' + json.dumps(destination, ensure_ascii=False) +
+                            '\nstatus: name_conflict_original_unchanged\n---\n\n' + text)
+                    if len(body.encode()) > 512 * 1024:
+                        quarantine(incoming, path, state / 'quarantine')
+                        queue_report['quarantined'] += 1
+                        rejected += 1
+                        continue
+                    try:prior=source.raw(draft)
+                    except FileNotFoundError:prior=None
+                    if prior!=body.encode():source.save(draft, body)
+                    conflicts += 1
+                # This is the private queue, not the real note. Remove only a successfully imported item.
+                if incoming.raw(path) == raw:
+                    p = parts(path)
+                    with incoming.directory(p[:-1]) as fd:
+                        os.unlink(p[-1], dir_fd=fd)
+                    for depth in range(len(p) - 1, 0, -1):
+                        try:
+                            with incoming.directory(p[:depth - 1]) as fd:
+                                os.rmdir(p[depth - 1], dir_fd=fd)
+                        except OSError:
+                            break
+                imported += 1
         # The public service reads only this filtered mirror; it cannot reach the source repository.
         seen, copied, read_errors = set(), 0, 0
         scan_state = {}
