@@ -248,8 +248,8 @@ class BearerGate:
             return await JSONResponse({'error': 'unauthorized'}, 401,
                                       headers={'WWW-Authenticate': 'Bearer realm="kb-mcp"'})(scope, receive, send)
         bound=identity.get('company','中国旅游集团')
-        if scope['path']=='/mcp' and bound!='中国旅游集团':
-            return await JSONResponse({'error':'Use the company MCP endpoint'},403)(scope,receive,send)
+        # The common endpoint also uses the authenticated Key's company. A URL or
+        # tool argument can narrow/check that binding, never select another company.
         if scope['path'].startswith('/mcp/'):
             try:requested=store.company_name(scope['path'][5:])
             except ValueError:return await JSONResponse({'error':'Company not found'},404)(scope,receive,send)

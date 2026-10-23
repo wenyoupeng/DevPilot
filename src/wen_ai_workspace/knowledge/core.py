@@ -58,7 +58,9 @@ class Knowledge:
                 if create and index >= len(root_parts):
                     self.check_name(fd, component)
                     try:
-                        os.mkdir(component, 0o2770, dir_fd=fd)
+                        # Group/setgid inheritance comes from the provisioned parent.
+                        # Requesting setgid here is blocked by RestrictSUIDSGID.
+                        os.mkdir(component, 0o770, dir_fd=fd)
                     except FileExistsError:
                         pass
                 child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
@@ -78,6 +80,13 @@ class Knowledge:
                     raise ValueError('Directory is too large for a safe write')
                 if entry.name != name and entry.name.casefold() == name.casefold():
                     raise ValueError('Conflict: case-insensitive Windows filename collision')
+
+    @contextlib.contextmanager
+    def locked(self):
+        """Coordinate queue writers/importers without another shared writable file."""
+        with self.directory([]) as fd:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
 
     def _read_fd(self, fd, leaf):
         f = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
