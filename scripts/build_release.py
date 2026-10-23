@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'.release'
 
 
-def build():
+def build(employees=False):
     OUT.mkdir(exist_ok=True)
     files={}
     for source in sorted((ROOT/'src/wen_ai_workspace').rglob('*'),key=lambda path:path.as_posix()):
@@ -25,6 +25,8 @@ def build():
     files['upgrade-workspace.sh']=(ROOT/'ops/linux/upgrade-workspace.sh').read_text(encoding='utf-8').encode()
     files['kb-ai.service']=(ROOT/'ops/linux/kb-ai.service').read_text(encoding='utf-8').encode()
     files['kb-mcp-ai.conf']=(ROOT/'ops/linux/kb-mcp-ai.conf').read_text(encoding='utf-8').encode()
+    files['kb-employee.service']=(ROOT/'ops/linux/kb-employee.service').read_text(encoding='utf-8').encode()
+    files['install-boss-employee.sh']=(ROOT/'ops/linux/install-boss-employee.sh').read_text(encoding='utf-8').encode()
     files['eval_archive.py']=(ROOT/'eval/脚本/lib/eval_archive.py').read_text(encoding='utf-8').encode()
     manifest={}
     for name,data in files.items():
@@ -46,9 +48,11 @@ try:
         dest=snapshot/name;dest.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         with dest.open('xb') as stream:stream.write(data)
         dest.chmod(0o600)
+    if EMPLOYEES:subprocess.run(['/bin/bash',str(snapshot/'install-boss-employee.sh'),'prepare'],check=True)
     subprocess.run(['/bin/bash',str(snapshot/'upgrade-workspace.sh')],check=True)
+    if EMPLOYEES:subprocess.run(['/bin/bash',str(snapshot/'install-boss-employee.sh'),'enable'],check=True)
 finally:shutil.rmtree(snapshot)
-'''.replace('MANIFEST',repr(manifest))
+'''.replace('MANIFEST',repr(manifest)).replace('EMPLOYEES',repr(employees))
     (OUT/'upgrade-verified.py').write_bytes(loader.encode('utf-8'))
     digest=hashlib.sha256(loader.encode()).hexdigest()
     command='''sudo bash -c 'set -e; d=$(mktemp -d /var/tmp/wen-loader.XXXXXX); trap "rm -f $d/run.py; rmdir $d" EXIT; install -m 600 /opt/agent-kb/workspace-release/upgrade-verified.py "$d/run.py"; echo "DIGEST  $d/run.py" | sha256sum -c -; python3 "$d/run.py"' '''.replace('DIGEST',digest).strip()
@@ -57,4 +61,7 @@ finally:shutil.rmtree(snapshot)
     print(f'Release prepared: {len(files)} explicit files; launcher SHA256 {digest}')
 
 
-if __name__=='__main__':build()
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser();parser.add_argument('--employees',action='store_true')
+    build(parser.parse_args().employees)

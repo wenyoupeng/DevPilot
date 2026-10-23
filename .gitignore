@@ -38,3 +38,5 @@ eval/.promptfoo/
 eval/报告/
 eval/.env
 eval/.env.*
+.probe-profile/
+boss-qr.png
