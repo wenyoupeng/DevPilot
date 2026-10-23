@@ -38,7 +38,7 @@
    <button data-view="tools"><span data-icon="tools"></span>工具目录</button>
    <button data-view="events"><span data-icon="clock"></span>调用记录</button>
    <button data-view="connection"><span data-icon="link"></span>客户端接入</button>
-   <button data-view="users" id="users-nav"><span data-icon="users"></span>账号与权限</button>
+   <button data-view="users" id="users-nav"><span data-icon="users"></span>账号与公司</button>
    <button data-view="settings"><span data-icon="settings"></span>账号设置</button>
   </nav>
   <div class="sidebar-bottom"><span class="dot"></span><span>私有空间<small>账号验证与加密连接</small></span><span data-icon="shield"></span></div>
@@ -49,5 +49,5 @@
  </div>
 </div>
 <div id="toast" role="status" hidden></div>
-<dialog id="account-dialog"><form id="account-form"><div class="dialog-title"><h2>创建账号</h2><button type="button" id="close-dialog" class="text-button">关闭</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">普通账号（项目权限单独分配）</option><option value="admin">管理员</option></select></label><p id="account-error" class="error"></p><button class="primary wide" type="submit">创建账号</button></form></dialog>
+<dialog id="account-dialog"><form id="account-form"><div class="dialog-title"><h2>创建账号</h2><button type="button" id="close-dialog" class="text-button">关闭</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">普通账号（公司访问单独分配）</option><option value="admin">管理员</option></select></label><p id="account-error" class="error"></p><button class="primary wide" type="submit">创建账号</button></form></dialog>
 </body></html>

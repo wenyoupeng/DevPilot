@@ -79,13 +79,6 @@ class AuthStore:
             if not db.execute('SELECT 1 FROM company_migrations WHERE id=1').fetchone():
                 db.execute("INSERT OR IGNORE INTO company_members SELECT username,? FROM users",('中国旅游集团',))
                 db.execute('INSERT INTO company_migrations VALUES(1)')
-            if not db.execute('SELECT 1 FROM company_migrations WHERE id=2').fetchone():
-                for row in db.execute('SELECT projects FROM companies'):
-                    mapping=json.loads(row[0])
-                    if any(v.casefold()=='@shared' for v in [*mapping,*mapping.values()]):raise ValueError('已有项目使用权限保留名称 @shared，请先更名后升级')
-                db.execute("INSERT OR IGNORE INTO project_access SELECT m.username,m.company,'*',CASE WHEN u.role='admin' THEN 'write' ELSE 'read' END FROM company_members m JOIN users u ON u.username=m.username")
-                db.execute("INSERT OR IGNORE INTO project_access SELECT username,company,'@shared','read' FROM company_members")
-                db.execute('INSERT INTO company_migrations VALUES(2)')
             if 'company' not in {r[1] for r in db.execute('PRAGMA table_info(api_keys)')}:
                 db.execute("ALTER TABLE api_keys ADD COLUMN company TEXT NOT NULL DEFAULT '中国旅游集团'")
         self.path.chmod(0o600)
@@ -150,13 +143,9 @@ class AuthStore:
             if db.execute('SELECT count(*) FROM users').fetchone()[0] >= 20:
                 raise ValueError('账号数量已达到上限')
             try:
-                first=not db.execute('SELECT 1 FROM users').fetchone()
                 cursor = db.execute('INSERT INTO users(username,password,role,created) VALUES(?,?,?,?)',
                                     (username, encoded, role, time.time()))
                 db.execute('INSERT INTO company_members VALUES(?,?)',(username,'中国旅游集团'))
-                if first and role=='admin':
-                    db.execute("INSERT INTO project_access VALUES(?,?,'*','write')",(username,'中国旅游集团'))
-                    db.execute("INSERT INTO project_access VALUES(?,?,'@shared','read')",(username,'中国旅游集团'))
             except sqlite3.IntegrityError:
                 raise ValueError('账号已存在') from None
         return cursor.lastrowid
@@ -166,19 +155,13 @@ class AuthStore:
             rows=db.execute('SELECT name,projects FROM companies ORDER BY name').fetchall() if username is None else db.execute('SELECT c.name,c.projects FROM companies c JOIN company_members m ON m.company=c.name WHERE m.username=? ORDER BY c.name',(username,)).fetchall()
         return [{'name':r['name'],'company_id':self.company_id(r['name']),'projects':json.loads(r['projects'])} for r in rows]
 
-    def company(self, username, name, _include_disabled=False):
+    def company(self, username, name):
         from wen_ai_workspace.knowledge.tenants import segment
         segment(name)
         with self.db() as db:
-            row=db.execute('SELECT c.projects FROM companies c JOIN company_members m ON m.company=c.name JOIN users u ON u.username=m.username WHERE m.username=? AND m.company=?'+('' if _include_disabled else ' AND u.enabled=1'),(username,name)).fetchone()
+            row=db.execute('SELECT c.projects FROM companies c JOIN company_members m ON m.company=c.name JOIN users u ON u.username=m.username WHERE m.username=? AND m.company=? AND u.enabled=1',(username,name)).fetchone()
         if not row:raise ValueError('无权访问此公司知识库')
-        mapping=json.loads(row['projects'])
-        with self.db() as db:
-            access={r['project']:r['permission'] for r in db.execute('SELECT project,permission FROM project_access WHERE username=? AND company=?',(username,name))}
-        full=access.get('*','')
-        return {'name':name,'company_id':self.company_id(name),'projects':{a:p for a,p in mapping.items() if full or p in access},
-                'permissions':{p:access.get(p,full) for p in set(mapping.values()) if full or p in access},
-                'all_projects':full,'shared_read':'@shared' in access,'restricted':not bool(full)}
+        return {'name':name,'company_id':self.company_id(name),'projects':json.loads(row['projects'])}
 
     @staticmethod
     def company_id(name):
@@ -189,29 +172,9 @@ class AuthStore:
             if row['company_id']==ident:return row['name']
         raise ValueError('公司不存在')
 
-    def project_permissions(self, username):
-        return [self.company(username,c['name'],_include_disabled=True) for c in self.companies(username)]
-
     def access_scope(self,username,company):
         info=self.company(username,company)
-        return {'projects':sorted(set(info['projects'].values())), 'shared_read':info['shared_read'], 'unrestricted':not info['restricted'] and info['shared_read']}
-
-    def set_project_permissions(self, actor, username, company, projects, shared_read=False, all_projects=''):
-        if actor['role']!='admin':raise ValueError('需要管理员权限')
-        if not isinstance(projects,dict) or len(projects)>100 or type(shared_read) is not bool or all_projects not in {'','read','write'}:
-            raise ValueError('项目权限格式无效')
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row=db.execute('SELECT projects FROM companies WHERE name=?',(company,)).fetchone()
-            if not row or not db.execute('SELECT 1 FROM company_members WHERE username=? AND company=?',(username,company)).fetchone():raise ValueError('请先分配账号的公司访问权限')
-            known=set(json.loads(row[0]).values())
-            if any(p not in known or role not in {'read','write'} for p,role in projects.items()):raise ValueError('存在未登记项目或无效权限')
-            db.execute('DELETE FROM project_access WHERE username=? AND company=?',(username,company))
-            grants=dict(projects)
-            if all_projects:grants['*']=all_projects
-            if shared_read:grants['@shared']='read'
-            db.executemany('INSERT INTO project_access VALUES(?,?,?,?)',[(username,company,p,r) for p,r in grants.items()])
-        self.audit(actor['username'],'project_permissions_updated',True)
+        return {'projects':sorted(set(info['projects'].values())), 'shared_read':True, 'unrestricted':True}
 
     def configure_company(self, actor, name, projects):
         from wen_ai_workspace.knowledge.tenants import segment
@@ -237,8 +200,6 @@ class AuthStore:
             db.execute('INSERT INTO companies VALUES(?,?) ON CONFLICT(name) DO UPDATE SET projects=excluded.projects',(name,json.dumps(projects,ensure_ascii=False)))
             if new_company:
                 db.execute('INSERT OR IGNORE INTO company_members VALUES(?,?)',(actor,name))
-                db.execute("INSERT OR IGNORE INTO project_access VALUES(?,?,'*','write')",(actor,name))
-                db.execute("INSERT OR IGNORE INTO project_access VALUES(?,?,'@shared','read')",(actor,name))
 
     def company_membership(self, username, company, enabled):
         from wen_ai_workspace.knowledge.tenants import segment
@@ -252,7 +213,7 @@ class AuthStore:
                 admin=db.execute("SELECT 1 FROM users WHERE username=? AND role='admin'",(username,)).fetchone()
                 if admin and db.execute('SELECT count(*) FROM company_members WHERE username=?',(username,)).fetchone()[0]<=1:raise ValueError('管理员至少保留一个公司入口，避免管理锁定')
                 db.execute('DELETE FROM company_members WHERE username=? AND company=?',(username,company))
-                db.execute('DELETE FROM project_access WHERE username=? AND company=?',(username,company))
+                # Keep legacy grants for database rollback; they no longer authorize access.
 
     def verify_password(self, username, password, ip='unknown'):
         username = username.strip().lower()[:100] if isinstance(username, str) else ''
@@ -348,10 +309,11 @@ class AuthStore:
             key = db.execute('SELECT k.*,u.enabled AS user_enabled,u.username,u.role AS user_role '
                              'FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.digest=?',
                              (digest,)).fetchone()
-            if key and key['enabled'] and key['user_enabled']:
+            if key and key['enabled'] and key['user_enabled'] and db.execute(
+                    'SELECT 1 FROM company_members WHERE username=? AND company=?',
+                    (key['username'], key['company'])).fetchone():
                 db.execute('UPDATE api_keys SET last_used=? WHERE id=?', (time.time(), key['id']))
-                granted = key['role']
-                return {'role': granted, 'actor': key['username'], 'id': key['id'], 'bucket': digest, 'company':key['company']}
+                return {'role': 'write', 'actor': key['username'], 'id': key['id'], 'bucket': digest, 'company':key['company']}
             if os.environ.get('KB_LEGACY_BEARER')!='1':return None
             for index, entry in enumerate(self.legacy()):
                 if hmac.compare_digest(digest, entry['sha256']):
@@ -367,7 +329,7 @@ class AuthStore:
 
     def keys(self, user_id, admin=False, company=None):
         with self.db() as db:
-            rows = db.execute('SELECT k.id,k.name,k.suffix,k.role,k.enabled,k.created,k.last_used,k.company,u.username '
+            rows = db.execute('SELECT k.id,k.name,k.suffix,k.enabled,k.created,k.last_used,k.company,u.username '
                               'FROM api_keys k JOIN users u ON u.id=k.user_id ' +
                               ('' if admin else 'WHERE k.user_id=? ') + 'ORDER BY k.created DESC',
                               () if admin else (user_id,)).fetchall()
@@ -377,27 +339,26 @@ class AuthStore:
                     row = db.execute('SELECT enabled,last_used FROM legacy_state WHERE digest=?',
                                      (entry['sha256'],)).fetchone()
                     result.append({'id': f'legacy-{index}', 'name': '本机 Codex / Cursor' if entry['role'] == 'read' else '初始可写连接',
-                                   'suffix': '原有密钥', 'role': entry['role'], 'enabled': row['enabled'] if row else 1,
+                                   'suffix': '原有密钥', 'enabled': row['enabled'] if row else 1,
                                    'created': None, 'last_used': row['last_used'] if row else None,
                                    'username': '兼容连接', 'legacy': True})
             return result
 
-    def create_key(self, user, name, role, company='中国旅游集团'):
+    def create_key(self, user, name, company='中国旅游集团'):
         name = str(name).strip()
-        if not 1 <= len(name) <= 60 or role not in {'read', 'write'}:
-            raise ValueError('请填写密钥名称并选择有效权限')
-        scope=self.company(user['username'],company)
-        if role == 'write' and 'write' not in scope['permissions'].values() and scope['all_projects']!='write':
-            raise ValueError('账号没有可写项目，不能创建可写密钥')
+        if not 1 <= len(name) <= 60:
+            raise ValueError('请填写密钥名称')
+        self.company(user['username'],company)
         token = 'kbm_' + secrets.token_urlsafe(32)
         key_id = secrets.token_hex(12)
         with self.db() as db:
             if db.execute('SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1', (user['id'],)).fetchone()[0] >= 20:
                 raise ValueError('每个账号最多保留 20 个启用的访问密钥')
+            # Keep the legacy column for rollback; authorization ignores its value.
             db.execute('INSERT INTO api_keys(id,user_id,name,digest,suffix,role,created,company) VALUES(?,?,?,?,?,?,?,?)',
-                       (key_id, user['id'], name, hashlib.sha256(token.encode()).hexdigest(), token[-4:], role, time.time(),company))
+                       (key_id, user['id'], name, hashlib.sha256(token.encode()).hexdigest(), token[-4:], 'write', time.time(),company))
         self.audit(user['username'], 'key_created', True)
-        return {'id': key_id, 'token': token, 'name': name, 'role': role, 'company':company}
+        return {'id': key_id, 'token': token, 'name': name, 'company':company}
 
     def revoke_key(self, user, key_id):
         if not isinstance(key_id,str) or not re.fullmatch(r'(?:[a-f0-9]{24}|legacy-\d+)',key_id):raise ValueError('无效Key编号')

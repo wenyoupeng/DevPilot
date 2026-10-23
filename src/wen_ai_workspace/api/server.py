@@ -95,7 +95,6 @@ def kb_propose_update(path: str, content: str, expected_sha256: str, preview_id:
 def kb_sync_status(knowledge_path: str = '') -> dict:
     """Read company-scoped import/mirror and Git snapshots; never pull, push or resolve conflicts."""
     company,info,_=tenants.scope(principal.get(),knowledge_path)
-    if info.get('restricted') or not info.get('shared_read',True):return {'knowledge_path':company,'state':'project_scoped','notice':'项目账号不公开公司级Git路径与同步日志；已授权项目通过浏览和检索核对入库状态。'}
     try:
         suffix='' if company=='中国旅游集团' else '-'+hashlib.sha256(company.encode()).hexdigest()[:16]
         data=metadata(Path(STATUS).with_name('sync'+suffix+'.json'));data['snapshot_stale']=time.time()-data['observed_at']>180
@@ -182,8 +181,8 @@ async def client_eval(request: Request):
         account=next((u for u in store.users() if u['username']==actor and u['enabled']),None)
         company=unquote(request.headers.get('x-knowledge-path',''))
         company,info,_=tenants.scope(actor,company)
-        if not account or account['role']!='admin' or info.get('restricted') or not info.get('shared_read'):
-            return JSONResponse({'error':'评测需要管理员及完整公司项目权限'},403)
+        if not account or account['role']!='admin':
+            return JSONResponse({'error':'评测需要管理员权限'},403)
         action=request.path_params['action'];jobs=ai_jobs()
         if action=='settings' and request.method=='GET':return JSONResponse(jobs.settings(company=company),headers={'Cache-Control':'no-store'})
         if action=='result' and request.method=='GET':
