@@ -14,7 +14,8 @@ def service(tmp_path, monkeypatch):
     inbox = tmp_path / 'inbox'
     inbox.mkdir()
     (inbox/'中国旅游集团').mkdir()
-    (root / 'test.md').write_text('knowledge example')
+    (root / '00-知识库首页.md').write_text('knowledge example')
+    (root / 'test.md').write_text('unregistered root note')
     auth = tmp_path / 'auth.json'
     auth.write_text(json.dumps({'credentials': [
         {'sha256': hashlib.sha256(b'read-token').hexdigest(), 'role': 'read'},
@@ -56,8 +57,9 @@ async def test_auth_and_protocol(service):
             assert listed.status_code == 200, listed.text
             names = {t['name'] for t in listed.json()['result']['tools']}
             assert names == {'kb_list', 'kb_search', 'kb_read', 'kb_preview_save', 'kb_save', 'kb_sync_status', 'kb_propose_update'}
-            data = await call(c, 'kb_read', {'path': 'test.md'})
+            data = await call(c, 'kb_read', {'path': '00-知识库首页.md'})
             assert not data['result'].get('isError')
+            assert (await call(c, 'kb_read', {'path': 'test.md'}))['result']['isError']
             denied = await call(c, 'kb_save', {'path': 'new.md', 'content': 'x'})
             assert denied['result']['isError']
             from test_workflow import case
@@ -69,10 +71,10 @@ async def test_auth_and_protocol(service):
             queued=list((service.inbox.root/'中国旅游集团'/'MCP收件箱'/'提交').glob('*.md'))
             assert len(queued)==1 and queued[0].read_text().endswith(content)
             assert not (service.kb.root/path).exists()
-            before=service.kb.raw('test.md')
+            before=service.kb.raw('00-知识库首页.md')
             denied_overwrite=await call(c,'kb_save',{'path':'test.md','content':'no','preview_id':receipt},'write-token')
             assert denied_overwrite['result']['isError']
-            assert service.kb.raw('test.md')==before
+            assert service.kb.raw('00-知识库首页.md')==before
             denied_path = await call(c, 'kb_read', {'path': '../outside.md'})
             assert denied_path['result']['isError']
             hostile = headers()

@@ -13,7 +13,7 @@ from wen_ai_workspace.clients.catalog import catalog,VERSION
 
 
 def notes(s):
-    for path,body in [('项目/finance/故障案例/a.md',case()),('项目/Docking/故障案例/b.md','private docking needle'),('共享知识/common.md','shared needle')]:
+    for path,body in [('项目/finance/故障案例/a.md',case()),('项目/Docking/故障案例/b.md','private docking needle'),('共享知识/common.md','shared needle'),('项目/unregistered/故障案例/hidden.md','unregistered secret needle')]:
         p=s.kb.root/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(body,encoding='utf-8')
 
 
@@ -22,6 +22,9 @@ def test_company_member_sees_all_projects_and_shared(accounts):
     company,info,kb=s.tenants.scope('qa_viewer','中国旅游集团')
     assert {'finance','Docking'}<=set(info['projects'].values())
     assert {'项目/finance','项目/Docking'}<=set(r['path'] for r in kb.listing('项目')['entries'])
+    assert '项目/unregistered' not in {r['path'] for r in kb.listing('项目')['entries']}
+    with pytest.raises(ValueError):kb.raw('项目/unregistered/故障案例/hidden.md')
+    assert not kb.search('unregistered secret')['matches']
     assert kb.search('needle')['matches']
     assert kb.raw('项目/Docking/故障案例/b.md') and kb.raw('共享知识/common.md')
     assert any('/finance/' in r['path'] for r in ai_catalog(kb)[0])
