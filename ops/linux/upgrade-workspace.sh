@@ -49,6 +49,7 @@ fi
 dropin=/etc/systemd/system/kb-mcp.service.d/50-workspace.conf
 [[ ! -f "$dropin" ]] || cp -a "$dropin" "$backup/50-workspace.conf"
 ai_active=$(systemctl is-active kb-ai.service || true)
+employee_active=$(systemctl is-active kb-employee.service || true)
 https_active=$(systemctl is-active kb-https.service || true)
 https_changed=0
 https_config=/etc/kb-https/Caddyfile
@@ -67,6 +68,7 @@ db=/var/lib/kb-ai-queue/jobs.sqlite3
 rollback(){
     status=$?; trap - ERR
     systemctl stop kb-ai.service kb-mcp.service || true
+    [[ "$employee_active" != active ]] || systemctl stop kb-employee.service || true
     for file in "${files[@]}"; do [[ ! -f "$backup/code/$file" ]] || cp -a "$backup/code/$file" "$dest/$file"; done
     # Keep the failed tree for diagnostics and restore the exact previous tree.
     if [[ -d "$dest/wen_ai_workspace" && ! -L "$dest/wen_ai_workspace" ]]; then mv -T "$dest/wen_ai_workspace" "$dest/.failed-package-$(basename "$backup")"; fi
@@ -84,6 +86,11 @@ import sqlite3,sys
 source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);source.backup(target);target.close();source.close()
 PY
     fi
+    if [[ -f "$backup/employees.sqlite3" ]]; then python3 - "$backup/employees.sqlite3" /var/lib/kb-employees/tasks.sqlite3 <<'PY'
+import sqlite3,sys
+source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);source.backup(target);target.close();source.close()
+PY
+    fi
     [[ ! -f "$backup/eval-acl.txt" ]] || setfacl --restore="$backup/eval-acl.txt"
     if [[ -f "$backup/eval_archive.py" ]]; then cp -a "$backup/eval_archive.py" "$eval_root/bin/eval_archive.py"; fi
     if [[ -d "$backup/inbox" ]]; then mv /var/lib/kb-mcp-inbox "$backup/failed-inbox"; cp -a "$backup/inbox" /var/lib/kb-mcp-inbox; fi
@@ -94,6 +101,7 @@ PY
     systemctl daemon-reload; systemctl start kb-mcp.service || true
     if [[ "$https_changed" == 1 ]]; then cp -a "$backup/Caddyfile" "$https_config"; [[ "$https_active" != active ]] || systemctl restart kb-https.service || true; fi
     [[ "$ai_active" != active ]] || systemctl start kb-ai.service || true
+    [[ "$employee_active" != active ]] || systemctl start kb-employee.service || true
     [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer || true
     systemctl is-active --quiet kb-mcp.service || echo 'WARNING: backend restoration needs administrator attention' >&2
     echo "Upgrade failed; restored previous release. Backup: $backup" >&2; exit "$status"
@@ -121,6 +129,14 @@ cmp -s "$backup/Caddyfile" "$https_config" || https_changed=1
 "$dest/caddy" adapt --config "$https_config" --adapter caddyfile >/dev/null
 [[ "$timer_active" != active ]] || statusctl stop kb-status-snapshot.timer kb-status-snapshot.service
 systemctl stop kb-ai.service kb-mcp.service
+[[ "$employee_active" != active ]] || systemctl stop kb-employee.service
+if [[ -f /var/lib/kb-employees/tasks.sqlite3 ]]; then
+    [[ ! -L /var/lib/kb-employees/tasks.sqlite3 ]] || false
+    python3 - /var/lib/kb-employees/tasks.sqlite3 "$backup/employees.sqlite3" <<'PY'
+import sqlite3,sys
+source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);source.backup(target);target.close();source.close()
+PY
+fi
 cp -a /var/lib/kb-mcp-inbox "$backup/inbox"
 python3 - "$backup/admin.sqlite3" <<'PY'
 import sqlite3,sys
@@ -195,7 +211,11 @@ import sqlite3,time,sys
 db=sqlite3.connect('/var/lib/kb-ai-queue/jobs.sqlite3');row=db.execute('SELECT observed FROM worker WHERE id=1').fetchone()
 raise SystemExit(0 if row and row[0]>float(sys.argv[1]) and time.time()-row[0]<15 else 1)
 PY
-    then [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer; echo; echo "Wen AI Workspace ready. Backup: $backup"; exit 0; fi
+    then
+        [[ "$employee_active" != active ]] || systemctl start kb-employee.service
+        [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer
+        echo; echo "Wen AI Workspace ready. Backup: $backup"; exit 0
+    fi
     sleep 1
 done
 false

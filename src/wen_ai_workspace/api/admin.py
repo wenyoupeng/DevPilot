@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
@@ -62,7 +62,7 @@ class AdminWeb:
             if message['type'] == 'http.response.start':
                 message['headers'] += [(b'cache-control', b'no-store'),
                     (b'x-content-type-options', b'nosniff'), (b'referrer-policy', b'no-referrer'),
-                    (b'content-security-policy', b"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")]
+                    (b'content-security-policy', b"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")]
             await send(message)
         await self.web(scope, replay, secured)
 
@@ -74,7 +74,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'accounts.js', 'style.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'accounts.js', 'employees.js', 'style.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -155,6 +155,59 @@ class AdminWeb:
                 company=choices[0]['name']
             company_info=self.store.company(user['username'],company)
             access=self.store.access_scope(user['username'],company)
+            if action.startswith('employees/'):
+                from wen_ai_workspace.employees.store import Tasks, COMPANY, EMPLOYEES
+                if company!=COMPANY:
+                    if action=='employees/catalog' and not post:return JSONResponse({'employees':[]})
+                    return JSONResponse({'error':'当前公司未启用这位员工'},403)
+                if not admin:
+                    return JSONResponse({'error':'该员工仅对当前公司有完整授权的管理员开放'},403)
+                tasks=Tasks();owner=user['username']
+                if action=='employees/catalog' and not post:
+                    descriptions={'boss_jobs':'按关键词筛选、去重并汇总职位；遇到访问限制或安全验证时暂停。'}
+                    employees=[{'id':ident,'name':name,'read_only':True,'description':descriptions.get(ident,''),
+                        'config':tasks.config(company,owner,ident)} for ident,name in EMPLOYEES.items()]
+                    return JSONResponse({'employees':employees,**tasks.listing(company,owner)})
+                if action=='employees/config' and post:
+                    saved=tasks.save_config(company,owner,body);self.store.audit(owner,'employee_configured',True)
+                    return JSONResponse({'config':saved})
+                if action=='employees/run' and post:
+                    cfg=tasks.config(company,owner,body.get('employee','boss_jobs'))
+                    import hashlib,datetime as dt
+                    stamp=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime('%Y%m%d%H')
+                    submitted=[];skipped=[]
+                    for word in cfg['keywords']:
+                        digest=hashlib.sha256((cfg['employee']+':'+word).encode()).hexdigest()[:8]
+                        item={'keyword':word,'employee':cfg['employee'],'request_id':f'manual-{stamp}-{digest}','city':cfg['city'],
+                            'degree':cfg['degree'],'experience':cfg['experience'],'limit':cfg['limit'],
+                            'salary_min':cfg['salary_min'],'salary_max':cfg['salary_max']}
+                        try:submitted.append(tasks.submit(company,owner,item))
+                        except ValueError as exc:skipped.append({'keyword':word,'error':str(exc)})
+                    if submitted:self.store.audit(owner,'employee_submitted',True)
+                    return JSONResponse({'submitted':submitted,'skipped':skipped})
+                if action=='employees/tasks' and post:
+                    result=tasks.submit(company,owner,body);self.store.audit(owner,'employee_submitted',True)
+                    return JSONResponse(result)
+                parts=action.split('/')
+                if len(parts)>=3 and parts[1]=='tasks':
+                    row=tasks.row(parts[2],company,owner)
+                    if len(parts)==3 and not post:
+                        changed=request.query_params.get('after')!=str(row['updated'])
+                        return JSONResponse({**tasks.public(row),'result':json.loads(row['result']) if row['result'] and changed else None})
+                    if len(parts)==4 and parts[3] in ('check','cancel') and post:
+                        return JSONResponse(tasks.action(parts[2],company,owner,parts[3]))
+                    if len(parts)==4 and parts[3]=='qr' and not post:
+                        if not row['qr'] or row['status']!='needs_login':return JSONResponse({'error':'二维码未就绪或已失效'},404)
+                        return Response(row['qr'],media_type='image/png')
+                    if len(parts)==4 and parts[3] in ('json','markdown') and not post:
+                        if not row['result']:return JSONResponse({'error':'尚无可下载结果'},404)
+                        data=json.loads(row['result']);is_json=parts[3]=='json'
+                        import datetime as dt
+                        date=dt.datetime.fromtimestamp(row['created'],dt.timezone(dt.timedelta(hours=8))).strftime('%Y-%m-%d')
+                        filename='jobs-'+date+('.json' if is_json else '.md')
+                        content=json.dumps({k:v for k,v in data.items() if k!='report'},ensure_ascii=False,indent=2) if is_json else data['report']
+                        return Response(content,media_type='application/json' if is_json else 'text/markdown',headers={'Content-Disposition':'attachment; filename="'+filename+'"'})
+                return JSONResponse({'error':'员工接口不存在'},404)
             def authorized_job(ident='',conversation=''):
                 self.jobs().authorize_scope(user['username'],company,self.store.access_scope(user['username'],company),ident,conversation)
                 return True
