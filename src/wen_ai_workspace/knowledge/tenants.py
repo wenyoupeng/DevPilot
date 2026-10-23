@@ -52,6 +52,8 @@ class Tenants:
     def authorize_write(self,owner,company,path):
         company,info,_=self.scope(owner,company)
         p=parts(path)
+        if p==['00-知识库首页.md']:
+            return company
         if len(p)<3 or p[0]!='项目' or p[1] not in set(info['projects'].values()):
             raise ValueError('仅可写入当前公司已登记项目')
         return company
@@ -74,6 +76,8 @@ class Tenants:
         if not isinstance(content,str) or len(content.encode())>512*1024:raise ValueError('内容过长或格式无效')
         from wen_ai_workspace.sync.engine import sensitive_text
         if sensitive_text(content):raise ValueError('内容疑似包含凭据或未脱敏信息，请本地检查')
+        if p==['00-知识库首页.md']:
+            return
         projects=set(info['projects'].values())
         if len(p)<3 or p[0]!='项目' or p[1] not in projects:raise ValueError('仅可写入当前公司已登记项目')
         if p[2]=='项目说明.md' and len(p)==3:kind='project-spec'
@@ -104,7 +108,9 @@ class Tenants:
         if original and result['expected_sha256']!=original:raise ValueError('原文已改变，请重新读取')
         if result['expected_sha256'] and not original:raise ValueError('已有文档需要提供原文SHA256并提交修改建议')
         title=re.search(r'^title:\s*(.+)$',content,re.M)
-        related=kb.search((title[1] if title else Path(path).stem)[:200],3,project=path.split('/')[1])
+        path_parts=parts(path)
+        project=path_parts[1] if len(path_parts)>1 and path_parts[0]=='项目' else ''
+        related=kb.search((title[1] if title else Path(path).stem)[:200],3,project=project)
         result['related_notes']=related['matches']
         if not original:
             for old in kb._notes():
