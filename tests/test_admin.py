@@ -53,7 +53,7 @@ async def test_key_only_mcp_and_revocation(accounts):
             admin={'id':a,'role':'admin','username':'qa_admin'}
             viewer_account={'id':b,'role':'viewer','username':'qa_viewer'}
             h=headers(s.store.create_key(admin,'test')['token'])
-            request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'test.md'}}}
+            request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'00-知识库首页.md'}}}
             assert (await c.post('/mcp',headers=headers(),json=request)).status_code==401
             assert (await c.post('/mcp',headers=dict(h,Authorization=basic()),json=request)).status_code==401
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
@@ -79,7 +79,7 @@ async def test_viewer_csrf_and_tools(accounts):
         h={'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
         assert (await c.get('/api/admin/users')).status_code==403
         assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_save','arguments':{'path':'x.md','content':'x'},'confirmed':True})).status_code==400
-        r=await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'test.md'}})
+        r=await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'00-知识库首页.md'}})
         assert r.json()['result']['content']=='knowledge example'
         assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_read','arguments':{'path':'../outside.md'}})).status_code==400
         r=await c.post('/api/admin/tool',headers=dict(h,Origin='https://evil.example'),json={'name':'kb_list'})
