@@ -98,7 +98,7 @@
 | [src/wen_ai_workspace/sync/engine.py](../src/wen_ai_workspace/sync/engine.py) | 检查敏感资料、处理Git同步和冲突，保留原始知识文档。 |
 | [src/wen_ai_workspace/web/ai.js](../src/wen_ai_workspace/web/ai.js) | 持续问答、真实 SSE、证据来源和模型设置界面。 |
 | [src/wen_ai_workspace/web/app.js](../src/wen_ai_workspace/web/app.js) | 管理台导航、账号、知识库与工具交互。 |
-| [src/wen_ai_workspace/web/connection.js](../src/wen_ai_workspace/web/connection.js) | 接入指南、版本规则下载及公司项目权限管理界面。 |
+| [src/wen_ai_workspace/web/connection.js](../src/wen_ai_workspace/web/connection.js) | 接入指南、版本规则下载及公司与项目登记界面。 |
 | [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
 | [src/wen_ai_workspace/web/style.css](../src/wen_ai_workspace/web/style.css) | 管理台与会话页面的响应式样式。 |
 | [src/wen_ai_workspace/web/ui.js](../src/wen_ai_workspace/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |

@@ -238,7 +238,7 @@ def context(args):
     if 'projects' not in scope:raise ValueError('服务器仍是旧接口，项目映射不可用；升级后再检查，不把它当成无历史案例')
     root=repo_root(args.repo or Path.cwd());mapping={k.casefold():v for k,v in scope['projects'].items()}
     project=mapping.get(root.name.casefold())
-    if not project:raise ValueError('项目未登记或未授权，请询问管理员核对项目映射与账号权限')
+    if not project:raise ValueError('项目未登记，请询问管理员核对当前公司的项目映射')
     return {'knowledge_path':company,'project':project,'repository':str(root),'rule_version':data['version'],'project_spec':'项目/'+project+'/项目说明.md'}
 
 def relay(message,company=None):

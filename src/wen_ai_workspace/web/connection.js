@@ -13,10 +13,10 @@ async function renderConnection(root){
  code.textContent=data.rules[selected];commands.append(button('复制规则',()=>navigator.clipboard.writeText(data.rules[selected]).then(()=>toast('规则已复制'))),button('下载规则',()=>downloadText('wen-knowledge-'+selected+'-'+data.version+'.md',data.rules[selected])));
  rules.append(tabs,code,commands,el('p','guide','配置文件检查不能证明AI每次都遵守。安装后必须新建会话检查规则版本、公司项目，以及实际检索调用。'));body.append(rules);
  if(session.user.role==='admin'){
-  const management=el('section','connection-section');management.append(el('h2','','公司、项目与访问权限'),el('p','muted','登记不代表授予所有账号权限。新公司将在下一次镜像刷新时初始化。'));
+  const management=el('section','connection-section');management.append(el('h2','','公司与项目登记'),el('p','muted','项目用于组织知识；公司访问由账号管理分配。新公司将在下一次镜像刷新时初始化。'));
   const f=el('form'),name=el('input'),mapping=el('textarea'),message=el('p','error');name.value=company;name.required=true;name.setAttribute('aria-label','公司名称');mapping.value=JSON.stringify(data.management_projects||data.projects,null,2);mapping.rows=7;mapping.required=true;mapping.setAttribute('aria-label','项目别名映射');const l=el('label','','公司名称'),m=el('label','','仓库目录名 → 项目名称（JSON）');l.append(name);m.append(mapping);const save=el('button','primary','保存公司与项目');save.type='submit';f.append(l,m,message,save);
   f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await api('companies',{name:name.value,projects:JSON.parse(mapping.value)});toast('配置已保存，稍后重新安装客户端以更新项目映射');}catch(err){message.textContent=err.message;}finally{save.disabled=false;}};
-  management.append(f,button('前往账号管理分配公司与项目权限',()=>navigate('users'),'secondary'));body.append(management);
+  management.append(f,button('前往账号管理分配公司',()=>navigate('users'),'secondary'));body.append(management);
  }
  layout.append(nav,body);root.append(layout);
 }

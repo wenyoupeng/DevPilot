@@ -139,7 +139,7 @@ class AdminWeb:
             user = {'id': session['user_id'], 'username': session['username'], 'role': session['role']}
             admin = user['role'] == 'admin'
             request_actor=self.principal.set(user['username'])
-            request_role=self.role.set('write' if admin else 'read')
+            request_role=self.role.set('write')
             company=__import__('urllib.parse',fromlist=['unquote']).unquote(request.headers.get('x-knowledge-path','')) or body.get('knowledge_path') or request.query_params.get('knowledge_path','')
             if action=='companies' and not post:
                 return JSONResponse({'companies':[self.store.company(user['username'],c['name']) for c in self.store.companies(user['username'])], 'all_companies':self.store.companies() if admin else [], 'version':__import__('wen_ai_workspace.clients.catalog',fromlist=['VERSION']).VERSION})
@@ -162,7 +162,7 @@ class AdminWeb:
                 try:return authorized_job(conversation=row['id']) if conversation else authorized_job(row['job_id'])
                 except ValueError:return False
             if action.startswith('eval/'):
-                if not admin or company_info['restricted'] or not company_info['shared_read']:
+                if not admin:
                     return JSONResponse({'error': '仅管理员可查看评测'}, 403)
                 if post:
                     return JSONResponse({'error': '评测接口只支持读取'}, 405)
@@ -266,10 +266,7 @@ class AdminWeb:
                     await run_in_threadpool(self.store.change_password, user['id'], body.get('current'), body.get('password'))
                 return JSONResponse({'ok': True, 'reauthenticate': True})
             if action == 'users' and admin and not post:
-                return JSONResponse({'users': [dict(u,companies=self.store.project_permissions(u['username'])) for u in self.store.users()], 'companies':self.store.companies()})
-            if action=='users/projects' and admin and post:
-                self.store.set_project_permissions(user,body.get('username'),body.get('company'),body.get('projects'),body.get('shared_read',False),body.get('all_projects',''))
-                return JSONResponse({'ok':True})
+                return JSONResponse({'users': [dict(u,companies=[c['name'] for c in self.store.companies(u['username'])]) for u in self.store.users()], 'companies':self.store.companies()})
             if action=='keys' and not post:
                 target=body.get('user_id') or request.query_params.get('user_id')
                 if target and (not admin and str(user['id'])!=str(target)):raise ValueError('无权管理其他账号Key')
@@ -279,7 +276,7 @@ class AdminWeb:
                 if type(target) is not int or (target!=user['id'] and not admin):raise ValueError('无权管理其他账号Key')
                 account=next((u for u in self.store.users() if u['id']==target and u['enabled']),None)
                 if not account:raise ValueError('账号不存在或已停用')
-                return JSONResponse(self.store.create_key(account,body.get('name',''),body.get('role','read'),company))
+                return JSONResponse(self.store.create_key(account,body.get('name',''),company))
             if action=='keys/revoke' and post:
                 self.store.revoke_key(user,body.get('id',''))
                 return JSONResponse({'ok':True})
@@ -310,7 +307,7 @@ class AdminWeb:
                     raise ValueError('工具或参数无效')
                 write = name in {'kb_save', 'kb_propose_update'}
                 if write and body.get('confirmed') is not True:
-                    return JSONResponse({'error': '写入需要项目权限和明确确认'}, 403)
+                    return JSONResponse({'error': '写入需要明确确认'}, 403)
                 args.setdefault('knowledge_path',company)
                 fn = self.tools[name]
                 inspect.signature(fn).bind(**args)

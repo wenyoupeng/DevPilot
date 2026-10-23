@@ -30,7 +30,7 @@ eval/
 ## 快速开始
 
 ```powershell
-# 前置：本机已配置用户环境变量 WEN_KB_MCP_AUTH（账号绑定的 Bearer Key，运行问答评测需管理员及完整公司项目/共享权限、可写 Key）与 knowledgePath（公司命名空间）
+# 前置：本机已配置用户环境变量 WEN_KB_MCP_AUTH（绑定公司的 Bearer Key，运行问答评测需管理员账号）与 knowledgePath（公司命名空间）
 powershell -ExecutionPolicy Bypass -File 脚本\测评.ps1            # A类检索
 powershell -ExecutionPolicy Bypass -File 脚本\测评.ps1 -Smoke     # 3题冒烟
 powershell -ExecutionPolicy Bypass -File 脚本\测评.ps1 -Agent     # B类问答（ai/jobs 接口，评测账号不限额）

@@ -141,6 +141,7 @@ class Knowledge:
         if not p:return True
         if p[0]=='共享知识':return self.shared_read
         if self.allowed_projects is None:return True
+        if p==['00-知识库首页.md']:return True
         if p[0]!='项目':return False
         return bool(self.allowed_projects) if len(p)==1 else p[1] in self.allowed_projects
 

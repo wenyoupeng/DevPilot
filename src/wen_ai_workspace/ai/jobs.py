@@ -153,7 +153,7 @@ class Jobs:
                 if old:
                     self._conversation(db,owner,old['conversation_id'],company)
                     if old['source'] != source: raise ValueError('请求编号的任务来源不匹配')
-                    if old['access_scope']!=access and not (not old['access_scope'] and legacy_scope_allowed):raise ValueError('项目权限已变化，请新建会话')
+                    if old['access_scope']!=access and not (not old['access_scope'] and legacy_scope_allowed):raise ValueError('公司项目配置已变化，请新建会话')
                     snapshot=json.loads(old['config'] or '{}');provider=snapshot.get('provider','codex')
                     return {'job_id':old['id'],'conversation_id':old['conversation_id'],'status':old['status'],
                             'provider':provider,'model':snapshot.get(provider+'_model',MODEL),
@@ -161,7 +161,7 @@ class Jobs:
             if conversation_id:
                 info=self._conversation(db,owner,conversation_id,company)
                 if info['source'] != source: raise ValueError('不能混用普通会话与评测会话')
-                if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND access_scope!=? AND NOT(access_scope='' AND ?)",(conversation_id,access,legacy_scope_allowed)).fetchone():raise ValueError('项目权限已变化，请新建会话')
+                if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND access_scope!=? AND NOT(access_scope='' AND ?)",(conversation_id,access,legacy_scope_allowed)).fetchone():raise ValueError('公司项目配置已变化，请新建会话')
                 if db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')",(conversation_id,)).fetchone(): raise ValueError('本会话仍有待处理任务')
             else:
                 conversation_id=secrets.token_hex(16)
@@ -435,7 +435,7 @@ class Jobs:
             if conversation_id:query+=' AND conversation_id=?';args.append(conversation_id)
             rows=db.execute(query,args).fetchall()
         if any(r[0]!=expected and not (not r[0] and scope['unrestricted']) for r in rows):
-            raise ValueError('项目权限已变化，历史任务已隔离，请新建会话')
+            raise ValueError('公司项目配置已变化，历史任务已隔离，请新建会话')
 
     def save_models(self, provider, value,company='中国旅游集团'):
         with self.db() as db:

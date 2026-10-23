@@ -47,13 +47,13 @@ class Tenants:
         else:info=self.store.company(owner,company)
         root=self.root if company==DEFAULT else self.root.parent/company
         return company,info,Knowledge(root,self.state,enforce_quota=False,
-            allowed_projects=set(info['projects'].values()) if info.get('restricted') or not info.get('shared_read',True) else None,shared_read=info.get('shared_read',True))
+            allowed_projects=set(info['projects'].values()),shared_read=True)
 
     def authorize_write(self,owner,company,path):
         company,info,_=self.scope(owner,company)
         p=parts(path)
-        if len(p)<3 or p[0]!='项目' or info.get('permissions',{}).get(p[1],info.get('all_projects'))!='write':
-            if not self.legacy_check():raise ValueError('此账号没有该项目的写入权限')
+        if len(p)<3 or p[0]!='项目' or p[1] not in set(info['projects'].values()):
+            raise ValueError('仅可写入当前公司已登记项目')
         return company
 
     def incoming(self,company):

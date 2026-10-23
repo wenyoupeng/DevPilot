@@ -21,7 +21,7 @@ def personal(s):
 async def test_company_endpoint_key_and_parameter_binding(accounts):
     s,a,b=accounts;personal(s)
     owner={'id':a,'username':'qa_admin','role':'admin'}
-    old=s.store.create_key(owner,'original','read');new=s.store.create_key(owner,'personal','write','个人项目')
+    old=s.store.create_key(owner,'original');new=s.store.create_key(owner,'personal','个人项目')
     ident=s.store.company_id('个人项目');endpoint='/mcp/'+ident
     request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'00-知识库首页.md'}}}
     async with s.mcp.session_manager.run():
@@ -98,7 +98,7 @@ def test_personal_sync_rejects_foreign_namespace(tmp_path):
 
 def test_legacy_key_migrates_only_to_original_company(accounts):
     from wen_ai_workspace.auth.store import AuthStore
-    s,a,b=accounts;key=s.store.create_key({'id':a,'username':'qa_admin','role':'admin'},'legacy','read')
+    s,a,b=accounts;key=s.store.create_key({'id':a,'username':'qa_admin','role':'admin'},'legacy')
     with s.store.db() as db:db.execute('ALTER TABLE api_keys DROP COLUMN company')
     restarted=AuthStore(s.store.path.parent,s.store.legacy_file)
     assert restarted.bearer(key['token'])['company']=='中国旅游集团'

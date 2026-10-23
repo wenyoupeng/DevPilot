@@ -17,7 +17,6 @@ def accounts(service, monkeypatch):
     monkeypatch.delenv('KB_LEGACY_BEARER', raising=False)
     a=service.store.create_user('qa_admin',PASS,'admin')
     b=service.store.create_user('qa_viewer',PASS,'viewer')
-    service.store.set_project_permissions({'role':'admin','username':'qa_admin'},'qa_viewer','中国旅游集团',{},True,'read')
     return service, a, b
 
 async def login(c, username='qa_admin', password=PASS):
@@ -53,13 +52,13 @@ async def test_key_only_mcp_and_revocation(accounts):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
             admin={'id':a,'role':'admin','username':'qa_admin'}
             viewer_account={'id':b,'role':'viewer','username':'qa_viewer'}
-            h=headers(s.store.create_key(admin,'test','write')['token'])
+            h=headers(s.store.create_key(admin,'test')['token'])
             request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'test.md'}}}
             assert (await c.post('/mcp',headers=headers(),json=request)).status_code==401
             assert (await c.post('/mcp',headers=dict(h,Authorization=basic()),json=request)).status_code==401
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
-            viewer=headers(s.store.create_key(viewer_account,'test','read')['token'])
+            viewer=headers(s.store.create_key(viewer_account,'test')['token'])
             write={'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'kb_save','arguments':{'path':'new.md','content':'x'}}}
             r=await c.post('/mcp',headers=viewer,json=write)
             assert r.json()['result']['isError']
