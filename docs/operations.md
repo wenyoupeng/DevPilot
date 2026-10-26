@@ -58,15 +58,17 @@
 
 ## 全局模型配置
 
-管理员打开侧栏「模型配置」，选择 Codex CLI、Devin CLI 或 DeepSeek API，选择/填写模型并保存。新问答、日报周报、端到端问答评测统一使用这套配置；检索评测不调用模型。新选择默认严格使用所选引擎；只有显式勾选时，Codex 失败才允许 Devin 接管。历史存量的 Codex→Devin 策略保留，页面会显示该选项。
+管理员打开侧栏「模型配置」，选择 Codex CLI、Devin CLI、DeepSeek API 或智谱 API（GLM），选择/填写模型并保存。当前公司的新问答、日报周报、端到端问答评测及使用平台推理队列的数字员工统一使用这套配置；检索评测不调用模型。新选择默认严格使用所选引擎；只有显式勾选时，Codex 失败才允许 Devin 接管。历史存量的 Codex→Devin 策略保留，页面会显示该选项。
 
-模型目录由空闲 worker 只读获取，点击「刷新模型目录」不产生模型问答。Codex app-server 的目录可能来自缓存/客户端列表，不等于账号授权保证；Devin 通过 `models list --format json`；DeepSeek 通过官方 `/models`。模型标识允许手工填写，是否可用以运行结果为准。
+模型目录由空闲 worker 只读获取，点击「刷新模型目录」不产生模型问答。Codex app-server 的目录可能来自缓存/客户端列表，不等于账号授权保证；Devin 通过 `models list --format json`；DeepSeek 通过官方 `/models`。智谱提供从官方文档整理的文本模型候选，并标注来源，不冒充账号授权目录；默认 `glm-4.7-flash`，支持手工填写其他 GLM 模型标识。是否可用以运行结果为准。
 
-DeepSeek Key 只在本平台 HTTPS 页面输入。后端使用 Fernet 加密后写入共享 SQLite；主密钥位于 root 管理的 `/var/lib/kb-ai-secrets/master.key`，仅两个服务所需身份可读取。不要覆盖、重建或丢失主密钥；升级备份会同时保存已存在的主密钥与数据库。配置接口只返回是否已配置，任务快照不包含明文。Key 更换或清除后旧凭据版本失效，尚未执行的旧 DeepSeek 任务会明确失败，需要重新提交。
+DeepSeek 和智谱 Key 只在本平台 HTTPS 页面输入，按公司和引擎分别保存。后端使用 Fernet 加密后写入共享 SQLite；主密钥位于 root 管理的 `/var/lib/kb-ai-secrets/master.key`，仅两个服务所需身份可读取。不要覆盖、重建或丢失主密钥；升级备份会同时保存已存在的主密钥与数据库。配置接口只返回是否已配置，任务快照不包含明文。Key 更换或清除后对应旧凭据版本失效，尚未执行的旧 API 任务会明确失败，需要重新提交；不会把另一家公司的 Key 作为备用。
+
+智谱使用标准接口 `https://open.bigmodel.cn/api/paas/v4/chat/completions`，采用 Bearer 认证、SSE 流式 JSON 输出，并在本地校验结果结构。使用「模型标准 API」Key；GLM Coding Plan 套餐有独立用途，不能作为本平台普通问答 API 的替代。不会自动切换到 Coding Plan 地址。认证、余额不足、模型权限和临时限流会分别显示，不把所有 HTTP 429 都当作可重试限流。显式连接测试：`python scripts/provider_probe.py zhipu --model glm-4.7-flash`，Key 通过隐藏输入读取。
 
 配置修改有版本校验，已有任务不随修改改变。新版评测 Provider 在一次运行开始时固定配置版本；评测中途配置变化时后续题目拒绝提交，避免混用模型，应重新启动整次评测。使用新功能前更新本机 Provider。API Key 未提供时只验证模拟传输，不宣称 DeepSeek 真实账号验证成功。
 
-官方接口参考：[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[JSON Output](https://api-docs.deepseek.com/guides/json_mode/)、[Codex app-server 模型目录说明](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)。
+官方接口参考：[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[JSON Output](https://api-docs.deepseek.com/guides/json_mode/)、[智谱 OpenAI 兼容接口](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[智谱结构化输出](https://docs.bigmodel.cn/cn/guide/capabilities/struct-output)、[智谱错误码](https://docs.bigmodel.cn/cn/api/api-code)、[Codex app-server 模型目录说明](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)。
 
 ## MCP Key 接入与公司访问（2026-10-23）
 
