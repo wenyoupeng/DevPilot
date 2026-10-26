@@ -21,7 +21,9 @@ class Jobs:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.path = self.directory / 'jobs.sqlite3'
-        self.directory.mkdir(mode=0o2770, parents=True, exist_ok=True)
+        # Production roots and their ACLs are provisioned by the installer. The
+        # application must not request SGID bits under RestrictSUIDSGID services.
+        self.directory.mkdir(mode=0o770, parents=True, exist_ok=True)
         with self.db() as db:
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -179,8 +181,8 @@ class Jobs:
                 raise ValueError('模型配置已变化，请重新启动整次评测，避免混用引擎')
             if not public['configured']:raise ValueError('请先配置当前公司的模型')
             selected_config['config_revision']=public['config_revision']
-            if selected_config['provider']=='deepseek':
-                if not public['deepseek_key_configured']: raise ValueError('请先在模型配置保存 DeepSeek API Key')
+            if selected_config['provider'] in ('deepseek','zhipu'):
+                if not public[selected_config['provider']+'_key_configured']: raise ValueError('请先在模型配置保存所选引擎的 API Key')
                 selected_config['credential_revision']=public['credential_revision']
             pages = db.execute('PRAGMA page_count').fetchone()[0] - db.execute('PRAGMA freelist_count').fetchone()[0]
             if pages * db.execute('PRAGMA page_size').fetchone()[0] > 320 * 1024 * 1024:
@@ -373,10 +375,14 @@ class Jobs:
     @classmethod
     def _public_settings(cls, db,company='中国旅游集团'):
         config=cls._settings(db,company)
-        credential=db.execute("SELECT revision FROM company_secrets WHERE company=? AND provider='deepseek'",(company,)).fetchone()
-        revision=credential[0] if credential else ''
-        config_revision=hashlib.sha256(json.dumps([company,config,revision],sort_keys=True).encode()).hexdigest()
-        return dict(config,configured=company=='中国旅游集团' or bool(db.execute('SELECT 1 FROM company_settings WHERE company=?',(company,)).fetchone()),deepseek_key_configured=bool(credential),credential_revision=revision,config_revision=config_revision)
+        revisions={r['provider']:r['revision'] for r in db.execute("SELECT provider,revision FROM company_secrets WHERE company=? AND provider IN ('deepseek','zhipu')",(company,))}
+        revision=revisions.get(config['provider'] if config['provider']=='zhipu' else 'deepseek','')
+        config_revision=hashlib.sha256(json.dumps([company,config,revisions],sort_keys=True).encode()).hexdigest()
+        flags={}
+        for provider in ('deepseek','zhipu'):
+            flags[provider+'_key_configured']=provider in revisions
+            flags[provider+'_credential_revision']=revisions.get(provider,'')
+        return dict(config,**flags,configured=company=='中国旅游集团' or bool(db.execute('SELECT 1 FROM company_settings WHERE company=?',(company,)).fetchone()),credential_revision=revision,config_revision=config_revision)
 
     def settings(self, value=None, company='中国旅游集团'):
         with self.db() as db:
@@ -384,28 +390,29 @@ class Jobs:
                 db.execute('BEGIN IMMEDIATE')
                 if not isinstance(value,dict):raise ValueError('无效模型配置')
                 value=dict(value)
-                supplied=value.pop('deepseek_api_key',None)
-                clear=value.pop('clear_deepseek_key',False)
+                credentials={p:(value.pop(p+'_api_key',None),value.pop('clear_'+p+'_key',False)) for p in ('deepseek','zhipu')}
                 expected=value.pop('expected_config_revision',None)
                 current=self._public_settings(db,company)
                 if expected is not None and expected != current['config_revision']:raise ValueError('设置已被修改，请刷新页面后重试')
-                if type(clear) is not bool or (clear and supplied):raise ValueError('不能同时保存与清除 API Key')
                 selected=settings(dict(self._settings(db,company),**value))
-                if supplied is not None and not isinstance(supplied,str):raise ValueError('API Key 格式无效')
-                if supplied:
-                    from wen_ai_workspace.ai.credentials import encrypt
-                    encrypted=encrypt(supplied)
-                    db.execute("INSERT INTO company_secrets VALUES(?,'deepseek',?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",(company,encrypted,secrets.token_hex(16)))
-                elif clear:db.execute("DELETE FROM company_secrets WHERE company=? AND provider='deepseek'",(company,))
-                if selected['provider']=='deepseek' and not db.execute("SELECT 1 FROM company_secrets WHERE company=? AND provider='deepseek'",(company,)).fetchone():
-                    raise ValueError('选择 DeepSeek 前请保存 API Key；清除时请切换到其他引擎')
+                for provider,(supplied,clear) in credentials.items():
+                    if type(clear) is not bool or (clear and supplied):raise ValueError('不能同时保存与清除 API Key')
+                    if supplied is not None and not isinstance(supplied,str):raise ValueError('API Key 格式无效')
+                    if supplied:
+                        from wen_ai_workspace.ai.credentials import encrypt
+                        encrypted=encrypt(supplied)
+                        db.execute('INSERT INTO company_secrets VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision',(company,provider,encrypted,secrets.token_hex(16)))
+                    elif clear:db.execute('DELETE FROM company_secrets WHERE company=? AND provider=?',(company,provider))
+                if selected['provider'] in credentials and not db.execute('SELECT 1 FROM company_secrets WHERE company=? AND provider=?',(company,selected['provider'])).fetchone():
+                    raise ValueError('选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎')
                 db.execute('INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value',(company,json.dumps(selected)))
             return self._public_settings(db,company)
 
-    def api_key(self, revision,company='中国旅游集团'):
+    def api_key(self, revision,company='中国旅游集团',provider='deepseek'):
+        if provider not in ('deepseek','zhipu'):raise ValueError('无效 API 引擎')
         with self.db() as db:
-            row=db.execute("SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider='deepseek'",(company,)).fetchone()
-        if not row or not revision or row['revision']!=revision:raise ValueError('DeepSeek API Key 已清除或更换，请重新提交任务')
+            row=db.execute('SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
+        if not row or not revision or row['revision']!=revision:raise ValueError('API Key 已清除或更换，请重新提交任务')
         from wen_ai_workspace.ai.credentials import decrypt
         return decrypt(row['ciphertext'])
 

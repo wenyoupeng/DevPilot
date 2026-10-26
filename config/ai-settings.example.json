@@ -1,5 +1,9 @@
 {
+  "provider": "codex",
   "codex_model": "gpt-6-luna",
   "devin_model": "swe-2-high",
-  "retries": 2
+  "deepseek_model": "deepseek-flash",
+  "zhipu_model": "glm-4.7-flash",
+  "retries": 2,
+  "fallback_enabled": false
 }

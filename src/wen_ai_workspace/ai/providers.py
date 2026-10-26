@@ -15,7 +15,7 @@ import time
 from jsonschema import validate, ValidationError
 
 DEFAULTS = {'provider': 'codex', 'codex_model': 'gpt-6-luna', 'devin_model': 'swe-2-high',
-            'deepseek_model': 'deepseek-flash', 'retries': 2, 'fallback_enabled': False}
+            'deepseek_model': 'deepseek-flash', 'zhipu_model': 'glm-4.7-flash', 'retries': 2, 'fallback_enabled': False}
 
 
 def settings(value):
@@ -24,9 +24,9 @@ def settings(value):
     result = dict(DEFAULTS, **value)
     if 'provider' not in value and 'fallback_enabled' not in value:
         result['fallback_enabled']=True  # Preserve historical queued/configured takeover policy.
-    if result['provider'] not in ('codex', 'devin', 'deepseek') or type(result['fallback_enabled']) is not bool:
+    if result['provider'] not in ('codex', 'devin', 'deepseek', 'zhipu') or type(result['fallback_enabled']) is not bool:
         raise ValueError('无效引擎或备用引擎设置')
-    for key in ('codex_model', 'devin_model', 'deepseek_model'):
+    for key in ('codex_model', 'devin_model', 'deepseek_model', 'zhipu_model'):
         if not isinstance(result[key], str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,79}', result[key]):
             raise ValueError('模型名称只能包含小写字母、数字、点、下划线和短横线')
     if type(result['retries']) is not int or not 0 <= result['retries'] <= 2:
@@ -41,6 +41,7 @@ def redact(message):
     text = re.sub(r'(?i)((?:api[_-]?key|token|password|secret|authorization|code_challenge|code)\s*[=:]\s*["\']?)[^\s,"\'}]+', r'\1[已隐藏]', text)
     text = re.sub(r'''(?i)(["']?(?:access_token|refresh_token|id_token|api_?key|authorization|password|secret)["']?\s*[:=]\s*["']?)[^\s,"'}]+''',r'\1[已隐藏]',text)
     text = re.sub(r'\b(?:sk-|ghp_|gsk_)[A-Za-z0-9_-]+', '[已隐藏]', text)
+    text = re.sub(r'\b[a-fA-F0-9]{32}\.[A-Za-z0-9_-]{16,}\b', '[已隐藏]', text)
     text = re.sub(r'-----BEGIN [\s\S]*?-----END [^-]+-----', '[私钥已隐藏]', text)
     return text[:1600]
 
@@ -293,6 +294,10 @@ class Router:
         self.credential_revision=snapshot.pop('credential_revision', '')
         snapshot.pop('config_revision', None)
         self.config = settings(snapshot)
+        # Internal inference requests snapshot configuration when claimed, rather than
+        # entering the public jobs queue. Bind their API credential at the same point.
+        if not self.credential_revision and job.get('id','').startswith('inbox-') and self.config['provider'] in ('deepseek','zhipu'):
+            self.credential_revision=jobs.settings(company=job['company'])[self.config['provider']+'_credential_revision']
         self.provider = self.config['provider']
         if self.provider == 'codex' and self.config['fallback_enabled'] and jobs.circuit_open(): self.provider='devin'
         self.attempts=[]; self.started=time.monotonic(); self.last_error=None
@@ -319,11 +324,11 @@ class Router:
                 try:
                     kwargs={'timeout':min(180,remaining)}
                     call=self.call
-                    if provider=='deepseek':
-                        from wen_ai_workspace.ai.deepseek import invoke_deepseek
+                    if provider in ('deepseek','zhipu'):
+                        from wen_ai_workspace.ai.chat_completions import invoke_api
                         # Injected calls remain available for isolated provider routing tests.
-                        if call is invoke: call=invoke_deepseek
-                        kwargs['api_key']=self.jobs.api_key(self.credential_revision,self.job.get('company','中国旅游集团'))
+                        if call is invoke: call=invoke_api
+                        kwargs['api_key']=self.jobs.api_key(self.credential_revision,self.job.get('company','中国旅游集团'),provider=provider)
                     result=call(provider,model,self.policy+'\n'+prompt+diagnostic,schema,self.root,self.binary,
                         self.cancelled, self.emit if stage=='answer' else lambda *_:None, **kwargs)
                     self.attempts.append({'provider':provider,'model':model,'stage':stage,'attempt':attempt,'at':stamp,'status':'done'})
@@ -343,6 +348,10 @@ class Router:
                     for _ in range(wait*4):
                         if self.cancelled(): raise ValueError('任务已取消')
                         self.sleep(.25)
-            if provider!='codex' or not self.config['fallback_enabled']: raise InferenceError(json.dumps(self.last_error,ensure_ascii=False),provider)
+            if provider!='codex' or not self.config['fallback_enabled']:
+                failure=InferenceError(json.dumps(self.last_error,ensure_ascii=False),provider)
+                failure.code=self.last_error['code'];failure.retryable=self.last_error['retryable']
+                failure.provider_code=self.last_error.get('provider_code');failure.retry_after=self.last_error.get('retry_after')
+                raise failure
             self.provider='devin'
             self.emit('fallback',{'from':'codex','to':'devin','model':self.config['devin_model'],'error':self.last_error})
