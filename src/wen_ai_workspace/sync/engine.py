@@ -22,6 +22,7 @@ ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
 def sensitive_text(text):
     """Reject common live credentials without logging the matching value."""
     patterns=[r'-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----',
+              r'\bkbm_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])',
               r'\b(?:sk-proj-|gh[pousr]_|github_pat_|LTAI)[A-Za-z0-9_-]{16,}',
               r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',
               r'\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}',

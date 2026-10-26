@@ -89,7 +89,7 @@ def key_auth(value=None):
     return auth
 
 
-def fetch_catalog(company,authorization=None):
+def fetch_catalog(company='',authorization=None):
     auth=key_auth(authorization)
     req=urllib.request.Request(ORIGIN+'/client/connection?'+urllib.parse.urlencode({'knowledge_path':company}),headers={'Authorization':auth})
     with opener().open(req,timeout=20) as response:return json.load(response)
@@ -120,6 +120,15 @@ def managed(previous,rules,replace_legacy=False):
     if replace_legacy and previous.startswith(('# 项目开发与本地知识库规则','# 项目开发与 Obsidian 知识沉淀规则')):return block+'\n'
     if any(s in previous for s in ['knowledge_base_path:','默认少写','每次修改前必须执行']):raise ValueError('发现旧知识库规则。核对备份后使用 --replace-legacy；不会自动删除其他规范')
     return previous.rstrip()+'\n\n'+block+'\n'
+
+
+def cursor_rules(previous,rules):
+    updated=managed(previous,rules)
+    if not updated.startswith('---\n'):return '---\nalwaysApply: true\n---\n'+updated
+    if '\n---\n' not in updated[4:]:raise ValueError('Cursor规则 front matter 未闭合，未覆盖')
+    header,body=updated[4:].split('\n---\n',1)
+    if not re.search(r'^alwaysApply\s*:',header,re.M):header+='\nalwaysApply: true'
+    return '---\n'+header+'\n---\n'+body
 
 def write(path,text,backup):
     path=Path(path)
@@ -188,7 +197,7 @@ def _configure(args,data):
         root=repo_root(args.repo);path=root/'.cursor/rules/wen-knowledge.mdc'
         old=path.read_text(encoding='utf-8-sig') if path.exists() else ''
         if old and BEGIN not in old:raise ValueError('已有同名Cursor规则，未覆盖')
-        write(path,'---\nalwaysApply: true\n---\n'+managed('',data['workflow']),backup)
+        write(path,cursor_rules(old,data['workflow']),backup)
         for filename in ['AGENTS.md','AGENTS.override.md']:
             project_rules=root/filename
             if project_rules.exists():
@@ -267,16 +276,15 @@ def main():
     args=parser.parse_args()
     if args.action=='bridge':bridge(args.company);return
     if args.action=='credential':
-        if not args.company:raise ValueError('明确提供 --company')
-        auth=input_key();fetch_catalog(args.company,auth);save_key(auth,args.company)
+        auth=input_key();data=fetch_catalog(args.company,auth);args.company=data['knowledge_path'];save_key(auth,args.company)
         print('Key 已验证并保存到本机用户环境变量；请重新打开客户端。');return
     if args.action=='install':
-        if not args.company:raise ValueError('明确提供 --company，不猜测公司')
         if not args.catalog:
-            try:args.authorization=key_auth(user_env(credential_env(args.company)))
+            try:args.authorization=key_auth(user_env(credential_env(args.company)) if args.company else user_env('WEN_KB_MCP_AUTH'))
             except ValueError:args.authorization=input_key()
         data=json.loads(Path(args.catalog).read_text(encoding='utf-8')) if args.catalog else fetch_catalog(args.company,args.authorization)
-        if data['knowledge_path']!=args.company:raise ValueError('规则与所选公司不一致')
+        if args.company and data['knowledge_path']!=args.company:raise ValueError('规则与所选公司不一致')
+        args.company=data['knowledge_path']
         configure(args,data);return
     if args.action=='select':
         if not args.company:raise ValueError('明确提供 --company')
