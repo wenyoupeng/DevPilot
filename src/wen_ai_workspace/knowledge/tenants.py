@@ -1,5 +1,6 @@
 """Explicit company authorization, strict write schema and expiring preview receipts."""
 import hashlib
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -51,11 +52,7 @@ class Tenants:
 
     def authorize_write(self,owner,company,path):
         company,info,_=self.scope(owner,company)
-        p=parts(path)
-        if p==['00-知识库首页.md']:
-            return company
-        if len(p)<3 or p[0]!='项目' or p[1] not in set(info['projects'].values()):
-            raise ValueError('仅可写入当前公司已登记项目')
+        self.document_kind(info,path)
         return company
 
     def incoming(self,company):
@@ -71,39 +68,83 @@ class Tenants:
         os.replace(temporary,target)
 
     @staticmethod
-    def validate(info,path,content):
+    def document_kind(info,path):
         p=parts(path)
-        if not isinstance(content,str) or len(content.encode())>512*1024:raise ValueError('内容过长或格式无效')
         from wen_ai_workspace.sync.engine import sensitive_text
-        if sensitive_text(content):raise ValueError('内容疑似包含凭据或未脱敏信息，请本地检查')
-        if p==['00-知识库首页.md']:
-            return
-        projects=set(info['projects'].values())
-        if len(p)<3 or p[0]!='项目' or p[1] not in projects:raise ValueError('仅可写入当前公司已登记项目')
-        if p[2]=='项目说明.md' and len(p)==3:kind='project-spec'
-        elif len(p)==4 and p[2] in {'故障案例','需求规格'}:kind='bug' if p[2]=='故障案例' else 'requirement'
-        else:raise ValueError('仅支持项目说明、故障案例和需求规格，不能创建其他知识结构')
-        if not content.startswith('---\n') or '\n---\n' not in content[4:]:raise ValueError('需要Markdown YAML元数据')
+        if sensitive_text(path):raise ValueError('知识路径疑似包含凭据，请更换不含秘密的文件名。')
+        if len(path.encode('utf-16-le'))//2>200:raise ValueError('目标路径超过 Windows 知识库的 200 字符限制，请缩短目录或文件名。')
+        if p==['00-知识库首页.md']:return 'home'
+        if len(p)>=2 and p[0]=='共享知识':return 'shared'
+        if len(p)<3 or p[0]!='项目' or p[1] not in set(info['projects'].values()):
+            raise ValueError('目标项目未登记，仅可写入已登记项目。请先用 kb_list 查看本公司 projects 映射，使用 项目/<登记项目>/需求规格/<文件名>.md；公司由 Key 绑定。')
+        if p[2]=='项目说明.md' and len(p)==3:return 'project-spec'
+        if len(p)>=4 and p[2] in {'故障案例','需求规格'}:return 'case' if p[2]=='故障案例' else 'requirement'
+        raise ValueError('目标目录不支持。请使用 项目/<项目>/项目说明.md、项目/<项目>/需求规格/<可选子目录>/<文件名>.md、项目/<项目>/故障案例/<文件名>.md 或 共享知识/<文件名>.md。')
+
+    @staticmethod
+    def metadata(content):
+        if not content.startswith('---\n') or '\n---\n' not in content[4:]:raise ValueError('Markdown 元数据未闭合；请使用独占一行的 --- 包住文档元数据。')
         header=content.split('\n---\n',1)[0][4:]
         meta={}
         for line in header.splitlines():
-            if ':' in line:
-                k,v=line.split(':',1);meta[k.strip()]=v.strip().strip('"\'')
-        if meta.get('project')!=p[1] or meta.get('type')!=kind:raise ValueError('项目或文档类型与目标路径不一致')
-        if kind=='bug':
+            if line and not line[0].isspace() and not line.startswith('#') and ':' in line:
+                k,v=line.split(':',1);k=k.strip()
+                if k in meta:raise ValueError('文档元数据字段重复，请保留每个字段的一份定义。')
+                meta[k]=v.strip().strip('"\'')
+        return header,meta
+
+    @classmethod
+    def prepare(cls,info,path,content,at):
+        if not isinstance(content,str) or len(content.encode())>512*1024:raise ValueError('内容过长或格式无效')
+        from wen_ai_workspace.sync.engine import sensitive_text
+        if sensitive_text(content):raise ValueError('内容疑似包含凭据或未脱敏信息，请本地检查')
+        kind=cls.document_kind(info,path)
+        text=content.lstrip('\ufeff').replace('\r\n','\n').replace('\r','\n')
+        if not text.strip():raise ValueError('文档正文不能为空')
+        if kind in {'home','shared'}:return text
+        stamp=dt.datetime.fromtimestamp(at,dt.timezone(dt.timedelta(hours=8))).date().isoformat()
+        if text.startswith('---\n'):
+            header,meta=cls.metadata(text)
+            body=text.split('\n---\n',1)[1]
+        else:header,meta,body='',{},'\n'+text
+        default_type='investigation' if kind=='case' else kind
+        defaults={'type':default_type,'project':parts(path)[1],'updated':stamp}
+        if kind=='case' and meta.get('type',default_type)=='investigation':
+            defaults.update(status='investigating',created=stamp)
+        additions=[key+': '+value for key,value in defaults.items() if key not in meta]
+        if not additions:return text
+        return '---\n'+header+('\n' if header else '')+'\n'.join(additions)+'\n---\n'+body
+
+    @classmethod
+    def validate(cls,info,path,content):
+        kind=cls.document_kind(info,path)
+        if not isinstance(content,str) or len(content.encode())>512*1024:raise ValueError('内容过长或格式无效')
+        from wen_ai_workspace.sync.engine import sensitive_text
+        if sensitive_text(content):raise ValueError('内容疑似包含凭据或未脱敏信息，请本地检查')
+        if not content.strip():raise ValueError('文档正文不能为空')
+        if kind in {'home','shared'}:return
+        _,meta=cls.metadata(content)
+        allowed={'bug','investigation'} if kind=='case' else {kind}
+        if meta.get('project')!=parts(path)[1] or meta.get('type') not in allowed:raise ValueError('元数据 project/type 与目标路径不一致；请保留预览返回的 content，或更正字段后重新预览。')
+        if meta.get('type')=='investigation' and meta.get('status') not in {'investigating','blocked'}:
+            raise ValueError('排查记录必须标记 investigating 或 blocked，不能冒充已验证案例。')
+        if meta.get('type')=='bug':
             if not meta.get('title','').strip():raise ValueError('缺少案例标题')
             if meta.get('status') not in {'resolved','已解决'}:raise ValueError('正式故障案例必须已解决并验证')
             for heading in ['现象','根因','排查步骤','解决方案','验证结果','适用范围','来源']:
                 match=re.search(r'^## '+heading+r'\s*\n(.+?)(?=^## |\Z)',content,re.M|re.S)
                 if not match or not match[1].strip() or match[1].strip() in {'待补充','未知','无','未验证'}:raise ValueError('缺少有效章节：'+heading)
-        for field in (['created','updated'] if kind=='bug' else ['updated']):
+        for field in (['created','updated'] if kind=='case' else ['updated']):
             if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',meta.get(field,'')):raise ValueError('需要有效的updated日期')
             try:__import__('datetime').date.fromisoformat(meta[field])
             except ValueError:raise ValueError('日期不存在') from None
 
     def preview(self,owner,company,path,content,original=''):
         if not isinstance(original,str) or (original and not re.fullmatch('[a-f0-9]{64}',original)):raise ValueError('无效原文版本')
-        company,info,kb=self.scope(owner,company);self.validate(info,path,content)
+        company,info,kb=self.scope(owner,company)
+        issued=time.time();submitted=content
+        content=self.prepare(info,path,content,issued);self.validate(info,path,content)
+        if len(content.encode())>508*1024:raise ValueError('文档需小于 508 KiB，以保留提交信封与审核记录空间；请拆分文档。')
         result=kb.preview(path,content)
         if original and result['expected_sha256']!=original:raise ValueError('原文已改变，请重新读取')
         if result['expected_sha256'] and not original:raise ValueError('已有文档需要提供原文SHA256并提交修改建议')
@@ -121,19 +162,22 @@ class Tenants:
             db.execute('DELETE FROM receipts WHERE expires<? AND result IS NULL',(time.time(),))
             db.execute('DELETE FROM receipts WHERE expires<?',(time.time()-30*86400,))
             if db.execute('SELECT count(*) FROM receipts WHERE owner=? AND company=? AND result IS NULL',(owner,company)).fetchone()[0]>=30:raise ValueError('当前账号预览过多，请等待过期后重试')
-            db.execute('INSERT INTO receipts VALUES(?,?,?,?,?,?,?,NULL)',(receipt,owner,company,path,hashlib.sha256(content.encode()).hexdigest(),original,time.time()+900))
+            db.execute('INSERT INTO receipts VALUES(?,?,?,?,?,?,?,NULL)',(receipt,owner,company,path,hashlib.sha256(content.encode()).hexdigest(),original,issued+900))
         result.update(preview_id=receipt,knowledge_path=company,mode='proposal' if original else 'create',expires_in=900,
+                      content=content,normalized=content!=submitted,
                       notice='预览编号只校验内容一致性，不代表用户已同意；须展示预览并获得明确确认。')
         return result
 
     def save(self,owner,company,path,content,preview_id,original=''):
         if not isinstance(preview_id,str) or not re.fullmatch('[a-f0-9]{48}',preview_id):raise ValueError('缺少有效预览编号')
         self.authorize_write(owner,company,path)
-        company,info,kb=self.scope(owner,company);self.validate(info,path,content)
+        company,info,kb=self.scope(owner,company)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT * FROM receipts WHERE id=?',(preview_id,)).fetchone()
-            if not row or row[1:6]!=(owner,company,path,hashlib.sha256(content.encode()).hexdigest(),original):raise ValueError('缺少匹配的预览，请先预览并确认')
+            if not row or (row[1],row[2],row[3],row[5])!=(owner,company,path,original):raise ValueError('缺少匹配的预览，请先预览并确认')
+            content=self.prepare(info,path,content,row[6]-900);self.validate(info,path,content)
+            if row[4]!=hashlib.sha256(content.encode()).hexdigest():raise ValueError('内容与预览不一致，请使用预览返回的 content，或重新预览并确认。')
             if row[7]:return json.loads(row[7])
             if row[6]<time.time():raise ValueError('预览已过期，请重新预览')
             incoming=self.incoming(company)

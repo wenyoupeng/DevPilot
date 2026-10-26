@@ -1,4 +1,4 @@
-"""Agentops-only import/export bridge. Never overwrites a real knowledge document."""
+"""Import/export bridge. Only version-bound administrator reviews may replace a source."""
 import fcntl
 import json
 import os
@@ -109,19 +109,25 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                         if not isinstance(receipt,str) or not re.fullmatch('[a-f0-9]{48}',receipt) or path!='MCP收件箱/提交/'+receipt+'.md':raise ValueError('Invalid submission identity')
                         if hashlib.sha256(text.encode()).hexdigest()!=meta['content_sha256']:raise ValueError('Submission content changed')
                         from wen_ai_workspace.knowledge.tenants import Tenants
-                        Tenants.validate(company_info,meta['requested_path'],text)
+                        if meta['operation']!='review':Tenants.validate(company_info,meta['requested_path'],text)
                         if meta['operation']=='create':destination=meta['requested_path']
                         elif meta['operation']=='proposal':
                             if not re.fullmatch('[a-f0-9]{64}',meta['original_sha256']):raise ValueError('Missing proposal version')
                             destination='MCP收件箱/待审稿/'+receipt+'.md'
                             text='---\noriginal_path: '+json.dumps(meta['requested_path'],ensure_ascii=False)+'\noriginal_sha256: '+meta['original_sha256']+'\nstatus: pending_review\n---\n\n'+text
+                        elif meta['operation']=='review':
+                            from wen_ai_workspace.knowledge.reviews import apply_decision
+                            apply_decision(source,company_info,meta,text)
+                            destination=None
                         else:raise ValueError('Unknown submission operation')
                     except (ValueError,KeyError,TypeError,AttributeError):
                         quarantine(incoming,path,state/'quarantine');queue_report['quarantined']+=1;rejected+=1;continue
                 try:
-                    try:existing=source.raw(destination)
-                    except FileNotFoundError:existing=None
-                    saved={'case_conflict':False} if existing==text.encode() else source.save(destination, text)
+                    existing=None
+                    if destination is not None:
+                        try:existing=source.raw(destination)
+                        except FileNotFoundError:pass
+                    saved={'case_conflict':False} if destination is None or existing==text.encode() else source.save(destination, text)
                     case_conflicts += int(saved.get('case_conflict', False))
                 except (ValueError, FileExistsError, IsADirectoryError, NotADirectoryError):
                     # Never replace the existing source. Preserve a conflicting submission as a draft.
@@ -238,7 +244,15 @@ def main():
         suffix='' if name==DEFAULT else '-'+hashlib.sha256(name.encode()).hexdigest()[:16]
         if not isinstance(row.get('projects'),dict) or len(row['projects'])>100:raise ValueError('Invalid company project map')
         for alias,project in row['projects'].items():segment(alias);segment(project)
-        run(repo/name,mirror/name,inbox/name,'/var/lib/kb-mcp-export'+suffix,'/var/lib/kb-mcp-status/library'+suffix+'.json',row)
+        # Share the Git synchronizer's repository lock before applying reviewed changes.
+        sync_state=Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local/state')))/'WenKnowledgeSync'
+        if sync_state.is_symlink():raise ValueError('Invalid sync state directory')
+        sync_state.mkdir(parents=True,exist_ok=True,mode=0o700)
+        repo_id=hashlib.sha256(str(repo.resolve()).encode()).hexdigest()[:16]
+        with (sync_state/(repo_id+'.lock')).open('a+b') as sync_lock:
+            try:fcntl.flock(sync_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:continue
+            run(repo/name,mirror/name,inbox/name,'/var/lib/kb-mcp-export'+suffix,'/var/lib/kb-mcp-status/library'+suffix+'.json',row)
 
 
 if __name__ == '__main__':main()
