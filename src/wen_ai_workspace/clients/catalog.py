@@ -79,6 +79,16 @@ MCP仅提供7个知识操作工具；分析由本地客户端完成。网页AI�
 **同步失败／冲突**：保留本地与远程内容，暂停覆盖，检查状态日志与Git差异。完整扫描成功才清理镜像旧文档和空目录；服务器独有非空目录先备份核查。知识目录不含密码和账号管理目录。
 
 **不能保存**：按工具返回的具体原因处理；普通 Markdown 的必要元数据由预览自动补齐，提交预览返回的 content 即可。需求支持嵌套子目录；未完成排查会标记 investigation，正式 bug 案例仍需真实验证和完整章节。项目未登记、敏感信息、内容变更、预览过期及原文版本冲突会明确报错。不要把文档格式错误推断为 Key 没有写权限。'''}]
+    sections.append({'id':'skills','title':'Skills 与本地 AI','body':'''在 Skills 中选择已发布版本，复制“给本地 AI”的读取说明。更新本页的本地接入工具后，沿用当前公司的 MCP Key，无需配置 Gitee 凭据。
+
+```sh
+python wen-kb-client.py skills list --company "公司名"
+python wen-kb-client.py skills read --url "版本 manifest 地址" --company "公司名"
+python wen-kb-client.py skills read --id "技能编号" --version 1 --path SKILL.md --company "公司名"
+python wen-kb-client.py skills download --url "版本 manifest 地址" --output "skill.zip" --company "公司名"
+```
+
+读取与下载均检查当前公司授权，下载会核对文件清单与哈希；不会自动安装或运行脚本。打开网页只展示内容。已下载或克隆的文件不能通过撤销平台授权收回。'''})
     return {'company_id':company_id,'mcp_url':mcp_url,'version':VERSION,'knowledge_path':company,'projects':projects,'tools':TOOLS,'sections':sections,
             'review_url':origin+'/admin/reviews','write_schema':{'preview_content':'Submit plain Markdown; display and save the returned content unchanged.',
             'paths':['00-知识库首页.md','共享知识/<文件名>.md','项目/<登记项目>/项目说明.md','项目/<登记项目>/需求规格/<可选子目录>/<文件名>.md','项目/<登记项目>/故障案例/<可选子目录>/<文件名>.md'],

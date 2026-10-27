@@ -9,6 +9,13 @@ async function employeeDownload(id,format){
  if(!response.ok)throw Error('下载失败，请确认当前公司、登录状态和结果是否就绪');
  const blob=await response.blob(),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=(response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)||[])[1]||'jobs.'+(format==='json'?'json':'md');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function judgeCell(judge){
+ const cell=el('div','employee-judge');
+ if(!judge){cell.append(badge('未判断','gray'));return cell;}
+ cell.append(badge(judge.verdict,judge.verdict==='推荐'?'':judge.verdict==='不建议'?'warn':'gray'),el('small','','加班风险 '+judge.overtime_risk+' · 技术匹配 '+judge.tech_match),el('p','',judge.reason));
+ for(const flag of judge.red_flags||[])cell.append(el('small','employee-flag',flag.type+'：“'+flag.quote+'”'));
+ return cell;
+}
 function employeeBadges(emp,tasks){
  const cfg=emp.config||{},mine=tasks.filter(t=>(t.parameters.employee||'boss_jobs')===emp.id),active=mine.filter(t=>!employeeTerminal.includes(t.status));
  const login=mine.some(t=>t.status==='needs_login')?'expired':(cfg.login_state||'unknown');
@@ -46,12 +53,13 @@ async function renderEmployees(root){
   select('experience','经验',['不限','经验不限','在校/应届','1年以内','1-3年','3-5年','5-10年','10年以上'],cfg.experience||'不限');
   for(const [name,label] of [['salary_min','月薪下限（千元，0不限）'],['salary_max','月薪上限（千元，0不限）']]){const f=input(name,label,cfg[name]||0,'number');f.min=0;f.max=300;f.step=1;}
   const kwLabel=el('label','','采集方向（每行一个关键词）'),kw=el('textarea');kw.name='keywords';kw.value=(cfg.keywords||[]).join('\n');kw.rows=4;kw.maxLength=360;kwLabel.append(kw);
+  const profileLabel=el('label','','求职者画像（填写后由平台模型逐条判断职位；留空则不判断）'),profile=el('textarea');profile.name='profile';profile.value=cfg.profile||'';profile.rows=3;profile.maxLength=1000;profile.placeholder='例如：北京，28岁，.NET 背景，正在做 AI 应用项目，期望月薪下限 17K';profileLabel.append(profile);
   const enableLabel=el('label','employee-check',''),enable=el('input');enable.type='checkbox';enable.name='enabled';enable.checked=cfg.enabled!==false;enableLabel.append(enable,document.createTextNode('启用每天定时采集'));
   const error=el('p','error'),actions=el('div','actions'),save=el('button','primary','保存设置');save.type='submit';
   const runNow=button('立即采集一次',async()=>{const result=await api('employees/run',{employee:emp.id});
    toast('已提交 '+result.submitted.length+' 个采集任务'+(result.skipped.length?'，'+result.skipped.length+' 个未能入队：'+result.skipped[0].error:''));await refresh();},'secondary');
   actions.append(save,runNow);
-  form.append(fields,kwLabel,enableLabel,error,actions,el('p','guide','“立即采集”会按上面的方向各提交一条任务；同一小时内重复点击只会复用已有任务，不会产生重复。任务串行执行，接口间隔约7–9秒。'));
+  form.append(fields,kwLabel,profileLabel,enableLabel,error,actions,el('p','guide','“立即采集”会按上面的方向各提交一条任务；同一小时内重复点击只会复用已有任务，不会产生重复。任务串行执行，接口间隔约7–9秒。'));
   form.onsubmit=async e=>{e.preventDefault();save.disabled=true;error.textContent='';
    try{const body={employee:emp.id,enabled:enable.checked,keywords:kw.value.split('\n').map(x=>x.trim()).filter(Boolean)};
     for(const item of new FormData(form)){const [k,v]=item;if(['enabled','keywords'].includes(k))continue;body[k]=['limit','salary_min','salary_max'].includes(k)?Number(v):v;}
@@ -76,7 +84,9 @@ async function renderEmployees(root){
   body.replaceChildren(el('p','',badge(employeeStates[latest.status]||latest.status),' ',latest.parameters.keyword+' · '+timeText(latest.created)+' · '+result.count+' 条职位'+(reports>1?'（共 '+reports+' 个方向已出汇报）':'')));
   if(result.daily_diff&&result.daily_diff.baseline_available){const n=(result.daily_diff.new_ids||[]).length;body.append(el('p','employee-diff',n?'较昨日样本新增 '+n+' 个职位':'与昨日样本一致，无新增职位'));}
   else body.append(el('p','muted','昨日无同条件记录，首次采集不标注新增。'));
-  body.append(table(['职位 / 公司','薪资','学历 / 经验'],result.jobs.map(j=>[j.jobName+' / '+j.brandName,j.salaryDesc,(j.jobDegree||'—')+' / '+(j.jobExperience||'—')])));
+  if(result.judge_summary){const s=result.judge_summary;body.append(el('p','','模型判断：推荐 '+s['推荐']+' · 一般 '+s['一般']+' · 不建议 '+s['不建议']+(s['未判断']?' · 未判断 '+s['未判断']:'')+(result.judge_pending?'（还有 '+result.judge_pending+' 条在排队判断）':'')));}
+  else if(result.judge_pending)body.append(el('p','muted','已提交 '+result.judge_pending+' 条给平台模型判断，完成后自动显示。'));
+  body.append(table(['判断','职位 / 公司','薪资','学历 / 经验'],result.jobs.map(j=>[judgeCell(j.judge),j.jobName+' / '+j.brandName,j.salaryDesc,(j.jobDegree||'—')+' / '+(j.jobExperience||'—')])));
   const actions=el('div','actions');actions.append(button('下载 JSON',()=>employeeDownload(latest.id,'json')),button('下载 Markdown',()=>employeeDownload(latest.id,'markdown')));
   const full=el('details');full.append(el('summary','','查看完整汇总报告'),el('pre','employee-report',result.report));
   body.append(actions,full);
@@ -94,7 +104,7 @@ async function renderEmployees(root){
   if(r.status==='needs_verification')body.append(el('p','guide','需要在官方页面完成人工验证；请勿反复提交相同任务触发更多限流。'));
   if(r.result){
    const actions=el('div','actions');actions.append(button('下载 JSON',()=>employeeDownload(r.id,'json')),button('下载 Markdown',()=>employeeDownload(r.id,'markdown')));body.append(actions);
-   body.append(table(['职位 / 公司','薪资','学历 / 经验'],r.result.jobs.map(j=>[j.jobName+' / '+j.brandName,j.salaryDesc,j.jobDegree+' / '+j.jobExperience])));
+   body.append(table(['判断','职位 / 公司','薪资','学历 / 经验'],r.result.jobs.map(j=>[judgeCell(j.judge),j.jobName+' / '+j.brandName,j.salaryDesc,j.jobDegree+' / '+j.jobExperience])));
    const report=el('details');report.append(el('summary','','查看完整汇总报告'),el('pre','employee-report',r.result.report));body.append(report);
   }
  }
@@ -107,6 +117,19 @@ async function renderEmployees(root){
    if(pending.has_qr){const response=await fetch('/api/admin/employees/tasks/'+pending.id+'/qr',{credentials:'same-origin',headers:{'X-Knowledge-Path':encodeURIComponent(company)}});if(response.ok&&epoch===employeeEpoch&&employeeParts){if(employeeQR)URL.revokeObjectURL(employeeQR);employeeQR=URL.createObjectURL(await response.blob());const image=el('img','employee-qr');image.alt='BOSS官方登录二维码，仅供当前账号扫码';image.src=employeeQR;body.append(image);}}
    const actions=el('div','actions');actions.append(button('已扫码，验证登录',async()=>{await api('employees/tasks/'+pending.id+'/check',{});},'primary'),button('取消任务',async()=>{await api('employees/tasks/'+pending.id+'/cancel',{});},'text-button'));body.append(actions);
   }
+  const picker=el('input');picker.type='file';picker.accept='.json,application/json';picker.style.display='none';
+  const importBtn=button('导入登录态文件',()=>picker.click(),'text-button');
+  const importMsg=el('p','guide','也可以在自己电脑上登录后导出登录态再导入：运行 tools/boss_session_export.py，登录成功后上传生成的 boss-session.json。');
+  picker.addEventListener('change',async()=>{
+   if(!picker.files||!picker.files[0])return;
+   try{
+    const data=JSON.parse(await picker.files[0].text());
+    const result=await api('employees/session',data);
+    importMsg.textContent='已导入 '+result.imported+' 条登录凭证，员工下次启动时生效。';
+   }catch(e){importMsg.textContent='导入失败：'+(e.message||'文件格式不正确');}
+   picker.value='';
+  });
+  body.append(el('div','actions',importBtn),picker,importMsg);
  }
  async function refresh(){
   if(busy||epoch!==employeeEpoch)return;busy=true;

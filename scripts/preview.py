@@ -9,16 +9,30 @@ import json
 import secrets
 
 if __name__=='__main__':
+    port=int(os.environ.get('KB_PREVIEW_PORT','18766'))
     with tempfile.TemporaryDirectory(prefix='wen-ui-preview-') as folder:
         root=Path(folder);(root/'notes').mkdir();(root/'inbox').mkdir()
         os.environ.update(KB_ROOT=str(root/'notes'),KB_INBOX=str(root/'inbox'),KB_STATE=str(root/'state'),
             KB_AI_QUEUE=str(root/'queue'),KB_AUTH_FILE=str(root/'unused.json'),KB_LEGACY_BEARER='0',
-            KB_PUBLIC_ORIGIN='http://127.0.0.1:18766')
+            KB_SKILLS_OUTBOX=str(root/'skills-outbox'),KB_SKILLS_REQUIRE_PINNED='0',KB_AI_REQUIRE_PINNED='0',
+            KB_PUBLIC_ORIGIN=f'http://127.0.0.1:{port}')
         from wen_ai_workspace.api import server
-        server.store.create_user('qa_admin','Local-QA-Only-2026','admin')
+        pid=server.store.create_user('qa_platform','Local-QA-Only-2026','admin')
+        server.store.create_user('qa_admin','Local-QA-Only-2026','owner','中国旅游集团',server.store.identity(pid))
         # Disposable, synthetic long-title/list/history fixtures for viewport QA.
         (root/'notes'/'示例排障.md').write_text('# 示例排障\n\n先核对输入，再检查处理链路。\n',encoding='utf-8')
         jobs=server.ai_jobs();now=time.time()
+        jobs.settings({'provider':'codex'})
+        from wen_ai_workspace.skills.store import Skills
+        from wen_ai_workspace.skills.sync import Publisher,process_one
+        import subprocess
+        skills=Skills(root/'state')
+        skills.create('中国旅游集团','qa_admin',{'kind':'skill','slug':'api-regression-check','title':'接口回归检查',
+            'description':'针对接口变更，整理输入、预期结果与回归检查清单。','tags':['研发','测试'],'dependencies':'本地接口测试工具',
+            'files':[{'path':'SKILL.md','text':'---\nname: api-regression-check\ndescription: 针对接口变更整理回归检查清单。\n---\n\n# 接口回归检查\n\n## 输入\n接口变更与预期行为。\n\n## 步骤\n核对变更范围，列出正常、异常与权限场景。\n\n## 输出\n回归清单。\n\n## 验收\n逐项核对真实请求结果；不能把推测标记为通过。\n'}]})
+        remote=root/'synthetic-remote.git'
+        subprocess.run(['git','init','--bare',str(remote)],check=True,capture_output=True)
+        publisher=Publisher(root/'synthetic-sync',str(remote),allow_local=True)
         titles=['接口返回金额与账单不一致的核对方法','服务响应慢时，如何区分连接池与下游超时','整理本周项目推进与待办事项','对账差异排查：按批次核对来源数据','AI开发规范与代码评审清单','这是一个特别长的会话标题用于检查列表是否正确单行省略并且不会把日期挤乱或撑破左侧栏']
         with jobs.db() as db:
             for index in range(27):
@@ -40,7 +54,15 @@ if __name__=='__main__':
             jobs=server.ai_jobs()
             while True:
                 jobs.heartbeat();job=jobs.claim()
-                if not job:time.sleep(.3);continue
+                if not job:
+                    process_one(skills.outbox,publisher)
+                    time.sleep(.3);continue
+                if job['kind']=='skill_factory':
+                    data=json.loads(job['work_notes'])
+                    jobs.finish(job['id'],result={'provider':'qa-synthetic','model':'fixture','markdown':'已整理一份待检查的回归清单。此为界面验证数据，尚未执行任何接口请求。',
+                        'changes':[{'path':'references/CHECKLIST.md','action':'write','text':'# 回归清单\n\n- 核对正常请求与异常输入。\n- 核对公司与账号权限。\n- 记录真实结果与未验证项。\n'}],
+                        'draft_id':data['id'],'base_revision':data['revision']},claim_token=job['claim_token'])
+                    continue
                 jobs.event(job['id'],'stage',{'stage':'answer','provider':'qa-synthetic','model':'fixture','attempt':1})
                 content='这是隔离的页面验证回答。\n资料不足，需要补充现场记录。\n'
                 for char in content:
@@ -51,4 +73,4 @@ if __name__=='__main__':
                     'confidence':{'label':'低','meaning':'证据充分程度，不代表正确率','reasons':['测试资料不足']},
                     'draft':True,'saved':False,'notice':'测试回答，未保存。','attempts':[]})
         threading.Thread(target=worker,daemon=True).start()
-        uvicorn.run(server.app,host='127.0.0.1',port=18766,access_log=False,log_level='warning')
+        uvicorn.run(server.app,host='127.0.0.1',port=port,access_log=False,log_level='warning')

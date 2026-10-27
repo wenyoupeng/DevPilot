@@ -7,14 +7,15 @@ from wen_ai_workspace.knowledge.tenants import Tenants
 def test_company_membership_is_the_only_knowledge_grant(tmp_path):
     store = AuthStore(tmp_path / 'state', tmp_path / 'legacy.json')
     admin_id = store.create_user('company_admin', 'Synthetic-admin-password-2026', 'admin')
-    member_id = store.create_user('company_member', 'Synthetic-member-password-2026')
     admin = {'id': admin_id, 'username': 'company_admin', 'role': 'admin'}
-    member = {'id': member_id, 'username': 'company_member', 'role': 'viewer'}
     store.configure_company('company_admin', '第二公司', {'project': 'project'})
 
+    member_id=store.create_user('company_member','Synthetic-member-password-2026','viewer','第二公司',store.identity(admin_id))
+    member=store.identity(member_id)
     with pytest.raises(ValueError, match='无权访问'):
-        store.create_key(member, 'other company', '第二公司')
-    store.company_membership('company_member', '第二公司', True)
+        store.create_key(member,'other company','中国旅游集团')
+    with pytest.raises(ValueError):
+        store.company_membership('company_member','中国旅游集团',True)
     key = store.create_key(member, 'client', '第二公司')
     assert 'role' not in key
     assert store.bearer(key['token'])['company'] == '第二公司'
@@ -38,9 +39,9 @@ def test_company_membership_is_the_only_knowledge_grant(tmp_path):
         tenants.authorize_write('company_member', '第二公司', '项目/unknown/故障案例/case.md')
     assert store.access_scope('company_member', '第二公司')['unrestricted']
 
-    store.company_membership('company_member', '第二公司', False)
+    store.set_user_enabled(store.identity(admin_id),member_id,False)
     assert store.bearer(key['token']) is None
     with pytest.raises(ValueError, match='无权访问'):
         tenants.authorize_write('company_member', '第二公司', '项目/project/故障案例/case.md')
-    store.revoke_key(admin, key['id'])
+    with pytest.raises(ValueError):store.revoke_key(admin, key['id'])
     assert store.bearer(key['token']) is None

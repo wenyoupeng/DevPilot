@@ -1,0 +1,41 @@
+[Unit]
+Description=Reviewed skills publication to the dedicated private Gitee repository
+After=network-online.target kb-mcp.service
+Wants=network-online.target
+
+[Service]
+User=kb-skills-sync
+Group=kb-skills-sync
+SupplementaryGroups=kb-skills
+WorkingDirectory=/var/lib/kb-skills-sync
+Environment=HOME=/var/lib/kb-skills-sync
+Environment=GIT_CONFIG_GLOBAL=/etc/kb-skills-sync/gitconfig
+Environment=KB_SKILLS_SYNC_ROOT=/var/lib/kb-skills-sync
+Environment=KB_SKILLS_OUTBOX=/var/lib/kb-skills-outbox
+Environment=KB_SKILLS_REQUIRE_PINNED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/kb-mcp
+ExecStart=/opt/kb-mcp/venv/bin/python -m wen_ai_workspace.skills.sync
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kb-skills-sync /var/lib/kb-skills-outbox
+InaccessiblePaths=/var/lib/kb-mcp /var/lib/kb-ai-secrets /var/lib/kb-ai-queue /var/lib/kb-ai-run /var/lib/kb-mcp-inbox /etc/kb-mcp /opt/agent-kb
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=384M
+LimitFSIZE=1G
+TasksMax=32
+TimeoutStopSec=200
+
+[Install]
+WantedBy=multi-user.target

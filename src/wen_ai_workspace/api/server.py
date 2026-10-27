@@ -200,6 +200,50 @@ async def client_connection(request: Request):
     except (ValueError,OSError):return JSONResponse({'error':'公司未授权或不可用'},403)
 
 
+def skills_company(request):
+    """Skill access requires membership, independently of knowledge mirror provisioning."""
+    from urllib.parse import unquote
+    company = key_company.get()
+    requested = request.query_params.get('knowledge_path', '') or unquote(request.headers.get('x-knowledge-path', ''))
+    if not company or legacy_principal.get() or (requested and requested != company):
+        raise ValueError('Key 不属于此公司')
+    store.company(principal.get(), company)
+    return company
+
+
+@mcp.custom_route('/client/skills', methods=['GET'])
+async def client_skills_catalog(request: Request):
+    try:
+        from wen_ai_workspace.skills.store import Skills
+        from starlette.concurrency import run_in_threadpool
+        company = skills_company(request)
+        result = await run_in_threadpool(Skills(STATE).listing, company, principal.get(), 'published', False,
+                                        request.query_params.get('q', '')[:200], request.query_params.get('kind', ''), request.query_params.get('tag', '')[:30])
+        return JSONResponse(result, headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+    except (ValueError, OSError):
+        return JSONResponse({'error': '技能目录不可用或公司未授权'}, 403)
+
+
+@mcp.custom_route('/client/skills/{rest:path}', methods=['GET'])
+async def client_skill_version(request: Request):
+    try:
+        from wen_ai_workspace.skills.store import Skills
+        from wen_ai_workspace.skills.http import published_response, version_number
+        from starlette.concurrency import run_in_threadpool
+        company = skills_company(request)
+        parts = request.path_params['rest'].split('/')
+        if len(parts) < 4 or parts[1] != 'versions':
+            raise ValueError('需要版本固定的技能地址')
+        version = version_number(parts[2])
+        if parts[3] in ('manifest', 'download') and len(parts) == 4:
+            return await run_in_threadpool(published_response, Skills(STATE), company, parts[0], version, parts[3])
+        if parts[3] == 'files' and len(parts) >= 5:
+            return await run_in_threadpool(published_response, Skills(STATE), company, parts[0], version, 'file', '/'.join(parts[4:]))
+        raise ValueError('读取接口不存在')
+    except (ValueError, OSError):
+        return JSONResponse({'error': '技能版本或文件不存在，或无权访问'}, 404, headers={'Cache-Control': 'no-store'})
+
+
 @mcp.custom_route('/client/eval/{action}',methods=['GET','POST'])
 async def client_eval(request: Request):
     """Key-authenticated eval adapter; never turns a Key into an admin login session."""
@@ -209,8 +253,8 @@ async def client_eval(request: Request):
         account=next((u for u in store.users() if u['username']==actor and u['enabled']),None)
         company=unquote(request.headers.get('x-knowledge-path',''))
         company,info,_=tenants.scope(actor,company)
-        if not account or account['role']!='admin':
-            return JSONResponse({'error':'评测需要管理员权限'},403)
+        if not account or account['role']!='owner':
+            return JSONResponse({'error':'评测需要公司负责人权限'},403)
         action=request.path_params['action'];jobs=ai_jobs()
         if action=='settings' and request.method=='GET':return JSONResponse(jobs.settings(company=company),headers={'Cache-Control':'no-store'})
         if action=='result' and request.method=='GET':
@@ -348,3 +392,5 @@ app = AdminWeb(BearerGate(inner, AUTH), store, TOOLS, role,
                os.environ.get('KB_PUBLIC_ORIGIN', 'https://' + PUBLIC_HOST), lambda: {}, ai_jobs, principal, tenants)
 from wen_ai_workspace.api.reviews import ReviewWeb
 app = ReviewWeb(app,store,tenants)
+from wen_ai_workspace.skills.traffic import SkillTraffic
+app = SkillTraffic(app)

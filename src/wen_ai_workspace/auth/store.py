@@ -47,11 +47,12 @@ class AuthStore:
         self.cache_lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
+            existing = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS users (
                     id INTEGER PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE NOT NULL,
                     password TEXT NOT NULL, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
-                    created REAL NOT NULL);
+                    created REAL NOT NULL, company TEXT REFERENCES companies(name), identity_version INTEGER NOT NULL DEFAULT 1);
                 CREATE TABLE IF NOT EXISTS sessions (
                     digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
                     csrf TEXT NOT NULL, created REAL NOT NULL, last_seen REAL NOT NULL, expires REAL NOT NULL);
@@ -81,6 +82,30 @@ class AuthStore:
                 db.execute('INSERT INTO company_migrations VALUES(1)')
             if 'company' not in {r[1] for r in db.execute('PRAGMA table_info(api_keys)')}:
                 db.execute("ALTER TABLE api_keys ADD COLUMN company TEXT NOT NULL DEFAULT '中国旅游集团'")
+            if existing and 'company' not in {r[1] for r in db.execute('PRAGMA table_info(users)')}:
+                db.execute('ALTER TABLE users ADD COLUMN company TEXT REFERENCES companies(name)')
+                db.execute('ALTER TABLE users ADD COLUMN identity_version INTEGER NOT NULL DEFAULT 0')
+            # Legacy rows stay untouched until an explicit, backed-up migration.
+            db.executescript('''
+                CREATE TRIGGER IF NOT EXISTS identity_insert BEFORE INSERT ON users BEGIN
+                    SELECT CASE WHEN NEW.identity_version!=1 OR NOT (
+                        (NEW.role='admin' AND NEW.company IS NULL) OR
+                        (NEW.role IN ('owner','viewer') AND NEW.company IS NOT NULL
+                         AND EXISTS(SELECT 1 FROM companies WHERE name=NEW.company)))
+                        THEN RAISE(ABORT,'invalid account identity') END;
+                END;
+                CREATE TRIGGER IF NOT EXISTS identity_update BEFORE UPDATE ON users
+                WHEN OLD.identity_version=1 OR NEW.identity_version=1 BEGIN
+                    SELECT CASE WHEN NEW.identity_version!=1 OR NOT (
+                        (NEW.role='admin' AND NEW.company IS NULL) OR
+                        (NEW.role IN ('owner','viewer') AND NEW.company IS NOT NULL
+                         AND EXISTS(SELECT 1 FROM companies WHERE name=NEW.company)))
+                        THEN RAISE(ABORT,'invalid account identity') END;
+                    SELECT CASE WHEN OLD.identity_version=1 AND
+                        (OLD.company IS NOT NEW.company OR (OLD.role='admin')!=(NEW.role='admin'))
+                        THEN RAISE(ABORT,'account company is immutable') END;
+                END;
+            ''')
         self.path.chmod(0o600)
 
     @contextlib.contextmanager
@@ -132,34 +157,73 @@ class AuthStore:
             self.basic_cache[digest] = {'until': now + 30, 'id': user['id'], 'hash': user['_verified_hash']}
         return {'role': 'write' if row['role'] == 'admin' else 'read', 'actor': user['username'], 'bucket': 'user:' + str(user['id'])}
 
-    def create_user(self, username, password, role='viewer'):
+    def create_user(self, username, password, role='viewer', company=None, actor=None):
         username = username.strip().lower() if isinstance(username, str) else ''
         if not re.fullmatch(r'[a-z0-9_.-]{3,48}', username):
             raise ValueError('账号需要 3–48 位字母、数字、下划线或短横线')
-        if role not in {'admin', 'viewer'}:
+        if role not in {'admin', 'owner', 'viewer'}:
             raise ValueError('无效的账号权限')
+        if actor is not None:
+            actor = self.identity(actor['id'])
+            if actor['role'] != 'admin' and not (actor['role'] == 'owner' and role == 'viewer' and actor['company'] == company):
+                raise ValueError('无权创建此账号')
+        elif self.configured():
+            raise ValueError('创建账号需要明确操作者')
+        if (role == 'admin') != (company is None):
+            raise ValueError('平台管理员不能绑定公司，公司账号必须绑定唯一公司')
         encoded = password_hash(password)
         with self.db() as db:
-            if db.execute('SELECT count(*) FROM users').fetchone()[0] >= 20:
+            db.execute('BEGIN IMMEDIATE')
+            if actor is not None:
+                actor = self.identity(actor['id'])
+                if actor['role'] != 'admin' and not (actor['role'] == 'owner' and role == 'viewer' and actor['company'] == company):
+                    raise ValueError('无权创建此账号')
+            elif db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+                raise ValueError('创建账号需要明确操作者')
+            if company is not None and not db.execute('SELECT 1 FROM companies WHERE name=?', (company,)).fetchone():
+                raise ValueError('公司尚未登记')
+            if db.execute('SELECT count(*) FROM users WHERE enabled=1').fetchone()[0] >= 20:
                 raise ValueError('账号数量已达到上限')
             try:
-                cursor = db.execute('INSERT INTO users(username,password,role,created) VALUES(?,?,?,?)',
-                                    (username, encoded, role, time.time()))
-                db.execute('INSERT INTO company_members VALUES(?,?)',(username,'中国旅游集团'))
+                cursor = db.execute('INSERT INTO users(username,password,role,created,company,identity_version) VALUES(?,?,?,?,?,1)',
+                                    (username, encoded, role, time.time(), company))
+                if company:
+                    db.execute('INSERT INTO company_members VALUES(?,?)',(username,company))
             except sqlite3.IntegrityError:
                 raise ValueError('账号已存在') from None
         return cursor.lastrowid
 
+    @staticmethod
+    def public_identity(row):
+        return {'id': row['id'], 'username': row['username'], 'role': row['role'], 'company': row['company'],
+                'account_type': 'platform_admin' if row['role'] == 'admin' else 'company_user',
+                'company_role': None if row['role'] == 'admin' else ('owner' if row['role'] == 'owner' else 'member'),
+                'capabilities': (['platform', 'accounts', 'models'] if row['role'] == 'admin' else
+                                 ['business', 'keys'] + (['accounts', 'review'] if row['role'] == 'owner' else []))}
+
+    def identity(self, user_id):
+        with self.db() as db:
+            row = db.execute('SELECT * FROM users WHERE id=? AND enabled=1 AND identity_version=1', (user_id,)).fetchone()
+        if not row:
+            raise ValueError('账号未启用或尚未完成迁移')
+        return self.public_identity(row)
+
+    def manages(self, actor, target, allow_self=False):
+        if actor['id'] == target['id']:
+            return allow_self
+        return actor['role'] == 'admin' or (actor['role'] == 'owner' and target['role'] == 'viewer'
+                                           and actor['company'] == target['company'] and target['identity_version'] == 1)
+
     def companies(self, username=None):
         with self.db() as db:
-            rows=db.execute('SELECT name,projects FROM companies ORDER BY name').fetchall() if username is None else db.execute('SELECT c.name,c.projects FROM companies c JOIN company_members m ON m.company=c.name WHERE m.username=? ORDER BY c.name',(username,)).fetchall()
+            rows=db.execute('SELECT name,projects FROM companies ORDER BY name').fetchall() if username is None else db.execute('SELECT c.name,c.projects FROM companies c JOIN users u ON u.company=c.name WHERE u.username=? AND u.role IN (\'owner\',\'viewer\') AND u.identity_version=1 AND u.enabled=1',(username,)).fetchall()
         return [{'name':r['name'],'company_id':self.company_id(r['name']),'projects':json.loads(r['projects'])} for r in rows]
 
     def company(self, username, name):
         from wen_ai_workspace.knowledge.tenants import segment
         segment(name)
         with self.db() as db:
-            row=db.execute('SELECT c.projects FROM companies c JOIN company_members m ON m.company=c.name JOIN users u ON u.username=m.username WHERE m.username=? AND m.company=? AND u.enabled=1',(username,name)).fetchone()
+            row=db.execute("SELECT c.projects FROM companies c JOIN users u ON u.company=c.name WHERE u.username=? AND u.company=? AND u.role IN ('owner','viewer') AND u.identity_version=1 AND u.enabled=1",(username,name)).fetchone()
         if not row:raise ValueError('无权访问此公司知识库')
         return {'name':name,'company_id':self.company_id(name),'projects':json.loads(row['projects'])}
 
@@ -177,6 +241,10 @@ class AuthStore:
         return {'projects':sorted(set(info['projects'].values())), 'shared_read':True, 'unrestricted':True}
 
     def configure_company(self, actor, name, projects):
+        with self.db() as db:
+            allowed = db.execute("SELECT 1 FROM users WHERE username=? AND role='admin' AND enabled=1 AND identity_version=1", (actor,)).fetchone()
+        if not allowed:
+            raise ValueError('登记公司需要平台管理员权限')
         from wen_ai_workspace.knowledge.tenants import segment
         segment(name)
         if name in {'项目','共享知识','模板','MCP收件箱'}:raise ValueError('公司名称不能使用保留目录名')
@@ -198,22 +266,9 @@ class AuthStore:
             if not db.execute('SELECT 1 FROM companies WHERE name=?',(name,)).fetchone() and db.execute('SELECT count(*) FROM companies').fetchone()[0]>=20:raise ValueError('公司数量已达上限')
             new_company=not db.execute('SELECT 1 FROM companies WHERE name=?',(name,)).fetchone()
             db.execute('INSERT INTO companies VALUES(?,?) ON CONFLICT(name) DO UPDATE SET projects=excluded.projects',(name,json.dumps(projects,ensure_ascii=False)))
-            if new_company:
-                db.execute('INSERT OR IGNORE INTO company_members VALUES(?,?)',(actor,name))
 
     def company_membership(self, username, company, enabled):
-        from wen_ai_workspace.knowledge.tenants import segment
-        segment(company)
-        if not isinstance(username,str) or not re.fullmatch('[a-z0-9_.-]{3,48}',username):raise ValueError('无效账号')
-        if not isinstance(enabled,bool):raise ValueError('无效权限状态')
-        with self.db() as db:
-            if not db.execute('SELECT 1 FROM companies WHERE name=?',(company,)).fetchone() or not db.execute('SELECT 1 FROM users WHERE username=?',(username,)).fetchone():raise ValueError('账号或公司不存在')
-            if enabled:db.execute('INSERT OR IGNORE INTO company_members VALUES(?,?)',(username,company))
-            else:
-                admin=db.execute("SELECT 1 FROM users WHERE username=? AND role='admin'",(username,)).fetchone()
-                if admin and db.execute('SELECT count(*) FROM company_members WHERE username=?',(username,)).fetchone()[0]<=1:raise ValueError('管理员至少保留一个公司入口，避免管理锁定')
-                db.execute('DELETE FROM company_members WHERE username=? AND company=?',(username,company))
-                # Keep legacy grants for database rollback; they no longer authorize access.
+        raise ValueError('公司绑定创建后不可更改，请创建独立公司账号或执行明确的迁移')
 
     def verify_password(self, username, password, ip='unknown'):
         username = username.strip().lower()[:100] if isinstance(username, str) else ''
@@ -235,7 +290,9 @@ class AuthStore:
                            '(SELECT rowid FROM login_failures ORDER BY at DESC LIMIT 5000)')
             self.audit(username or 'unknown', 'login', False)
             return None
-        return {'id': user['id'], 'username': user['username'], 'role': user['role'], '_verified_hash': user['password']}
+        if user['identity_version'] != 1:
+            raise ValueError('账号尚未完成单公司迁移，请联系平台管理员')
+        return dict(self.public_identity(user), _verified_hash=user['password'])
 
     def login(self, username, password, ip):
         user = self.verify_password(username, password, ip)
@@ -263,9 +320,9 @@ class AuthStore:
             return None
         digest, now = hashlib.sha256(raw.encode()).hexdigest(), time.time()
         with self.db() as db:
-            row = db.execute('SELECT s.*,u.username,u.role,u.enabled FROM sessions s '
+            row = db.execute('SELECT s.*,u.username,u.role,u.company,u.identity_version,u.enabled FROM sessions s '
                              'JOIN users u ON u.id=s.user_id WHERE s.digest=?', (digest,)).fetchone()
-            if not row or not row['enabled'] or row['expires'] < now or row['last_seen'] < now - 1800:
+            if not row or not row['enabled'] or row['identity_version'] != 1 or row['expires'] < now or row['last_seen'] < now - 1800:
                 return None
             if row['last_seen'] < now - 60:
                 db.execute('UPDATE sessions SET last_seen=? WHERE digest=?', (now, digest))
@@ -306,27 +363,14 @@ class AuthStore:
             return None
         digest = hashlib.sha256(raw.encode()).hexdigest()
         with self.db() as db:
-            key = db.execute('SELECT k.*,u.enabled AS user_enabled,u.username,u.role AS user_role '
+            key = db.execute('SELECT k.*,u.enabled AS user_enabled,u.username,u.role AS user_role,u.company AS user_company,u.identity_version '
                              'FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.digest=?',
                              (digest,)).fetchone()
-            if key and key['enabled'] and key['user_enabled'] and db.execute(
-                    'SELECT 1 FROM company_members WHERE username=? AND company=?',
-                    (key['username'], key['company'])).fetchone():
+            if (key and key['enabled'] and key['user_enabled'] and key['identity_version'] == 1
+                    and key['user_role'] in ('owner', 'viewer') and key['user_company'] == key['company']):
                 db.execute('UPDATE api_keys SET last_used=? WHERE id=?', (time.time(), key['id']))
                 return {'role': 'write', 'actor': key['username'], 'id': key['id'], 'bucket': digest, 'company':key['company']}
-            if os.environ.get('KB_LEGACY_BEARER')!='1':return None
-            for index, entry in enumerate(self.legacy()):
-                if hmac.compare_digest(digest, entry['sha256']):
-                    record = db.execute('SELECT enabled FROM legacy_state WHERE digest=?', (digest,)).fetchone()
-                    if record and not record['enabled']:
-                        return None
-                    db.execute('INSERT INTO legacy_state(digest,enabled,last_used) VALUES(?,1,?) '
-                               'ON CONFLICT(digest) DO UPDATE SET last_used=excluded.last_used',
-                               (digest, time.time()))
-                    return {'role': entry['role'], 'actor': '原有连接 · ' + entry['role'],
-                            'id': f'legacy-{index}', 'bucket': digest, 'company':'中国旅游集团'}
-        return None
-
+            return None  # Unbound legacy Keys cannot satisfy single-company authorization.
     def keys(self, user_id, admin=False, company=None):
         with self.db() as db:
             rows = db.execute('SELECT k.id,k.name,k.suffix,k.enabled,k.created,k.last_used,k.company,u.username '
@@ -344,14 +388,21 @@ class AuthStore:
                                    'username': '兼容连接', 'legacy': True})
             return result
 
-    def create_key(self, user, name, company='中国旅游集团'):
+    def create_key(self, user, name, company=None):
         name = str(name).strip()
         if not 1 <= len(name) <= 60:
             raise ValueError('请填写密钥名称')
+        user = self.identity(user['id'])
+        company = company or user['company']
+        if user['role'] == 'admin':
+            raise ValueError('平台管理员不能签发业务 Key')
         self.company(user['username'],company)
         token = 'kbm_' + secrets.token_urlsafe(32)
         key_id = secrets.token_hex(12)
         with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            user = self.identity(user['id'])
+            self.company(user['username'], company)
             if db.execute('SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1', (user['id'],)).fetchone()[0] >= 20:
                 raise ValueError('每个账号最多保留 20 个启用的访问密钥')
             # Keep the legacy column for rollback; authorization ignores its value.
@@ -363,6 +414,7 @@ class AuthStore:
     def revoke_key(self, user, key_id):
         if not isinstance(key_id,str) or not re.fullmatch(r'(?:[a-f0-9]{24}|legacy-\d+)',key_id):raise ValueError('无效Key编号')
         with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
             if key_id.startswith('legacy-'):
                 if user['role'] != 'admin':
                     raise ValueError('需要管理员权限')
@@ -375,55 +427,81 @@ class AuthStore:
                 db.execute('INSERT INTO legacy_state(digest,enabled) VALUES(?,0) '
                            'ON CONFLICT(digest) DO UPDATE SET enabled=0', (entry['sha256'],))
             else:
-                key = db.execute('SELECT user_id FROM api_keys WHERE id=?', (key_id,)).fetchone()
-                if not key or (user['role'] != 'admin' and key['user_id'] != user['id']):
+                user = self.identity(user['id'])
+                key = db.execute('SELECT k.user_id,u.* FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.id=?', (key_id,)).fetchone()
+                if not key or user['role'] == 'admin' or not self.manages(user, key, allow_self=True):
                     raise ValueError('密钥不存在或无权操作')
                 db.execute('UPDATE api_keys SET enabled=0 WHERE id=?', (key_id,))
         self.audit(user['username'], 'key_revoked', True)
 
     def users(self):
         with self.db() as db:
-            return [dict(r) for r in db.execute('SELECT id,username,role,enabled,created FROM users ORDER BY id')]
+            return [dict(r) for r in db.execute('SELECT id,username,role,company,identity_version,enabled,created FROM users ORDER BY id')]
+
+    @staticmethod
+    def protect_last(db, target):
+        if not target['enabled']:
+            return
+        if target['role'] == 'admin':
+            count = db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1 AND identity_version=1").fetchone()[0]
+        elif target['role'] == 'owner':
+            count = db.execute("SELECT count(*) FROM users WHERE role='owner' AND company=? AND enabled=1 AND identity_version=1", (target['company'],)).fetchone()[0]
+        else:
+            return
+        if count <= 1:
+            raise ValueError('必须保留至少一个启用的平台管理员或公司负责人')
 
     def set_user_enabled(self, actor, user_id, enabled):
-        if actor['role'] != 'admin' or actor['id'] == user_id:
-            raise ValueError('不能停用当前账号')
+        actor = self.identity(actor['id'])
+        if type(enabled) is not bool or type(user_id) is not int:
+            raise ValueError('无效账号状态')
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            target = db.execute('SELECT role,enabled FROM users WHERE id=?', (user_id,)).fetchone()
+            actor = self.identity(actor['id'])
+            target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
             if not target:
                 raise ValueError('账号不存在')
-            if not enabled and target['role'] == 'admin' and target['enabled']:
-                if db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0] <= 1:
-                    raise ValueError('必须保留至少一个启用的管理员')
+            if not self.manages(actor, target):
+                raise ValueError('无权管理此账号或不能停用当前账号')
+            if not enabled:
+                self.protect_last(db, target)
             db.execute('UPDATE users SET enabled=? WHERE id=?', (int(bool(enabled)), user_id))
             if not enabled:
                 db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
         self.audit(actor['username'], 'user_enabled' if enabled else 'user_disabled', True)
 
     def set_user_role(self, actor, user_id, role):
+        actor = self.identity(actor['id'])
         if actor['role'] != 'admin' or type(user_id) is not int or actor['id'] == user_id:
             raise ValueError('不能修改当前账号权限')
-        if role not in {'admin', 'viewer'}:
+        if role not in {'owner', 'viewer'}:
             raise ValueError('无效权限')
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            target = db.execute('SELECT role,enabled FROM users WHERE id=?', (user_id,)).fetchone()
+            actor = self.identity(actor['id'])
+            if actor['role'] != 'admin':
+                raise ValueError('需要平台管理员权限')
+            target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
             if not target:
                 raise ValueError('账号不存在')
-            if role != 'admin' and target['role'] == 'admin' and target['enabled']:
-                if db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0] <= 1:
-                    raise ValueError('必须保留至少一个启用的管理员')
+            if target['role'] == 'admin' or target['identity_version'] != 1:
+                raise ValueError('账号类型不可直接转换，请使用独立账号')
+            if role != target['role']:
+                self.protect_last(db, target)
             db.execute('UPDATE users SET role=? WHERE id=?', (role, user_id))
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
         self.audit(actor['username'], 'user_role_changed', True)
 
     def reset_password(self, actor, user_id, new):
-        if actor['role'] != 'admin' or type(user_id) is not int or actor['id'] == user_id:
+        actor = self.identity(actor['id'])
+        if type(user_id) is not int or actor['id'] == user_id:
             raise ValueError('自己的密码请在账号设置中修改')
         encoded = password_hash(new)
         with self.db() as db:
-            if not db.execute('SELECT id FROM users WHERE id=?', (user_id,)).fetchone():
+            db.execute('BEGIN IMMEDIATE')
+            actor = self.identity(actor['id'])
+            target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
+            if not target or not self.manages(actor, target):
                 raise ValueError('账号不存在')
             db.execute('UPDATE users SET password=? WHERE id=?', (encoded, user_id))
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))

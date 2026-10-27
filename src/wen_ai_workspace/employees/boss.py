@@ -84,21 +84,33 @@ class Boss:
         return data
 
     async def logged_in(self):
-        data=await self.request('GET',USER,allow_unauth=True)
+        # call() 和 request() 的区别：call() 遇到 code 37（请求凭证过期）会让站点
+        # 自己重新签发后重试；request() 直接抛“人工验证”。登录态检查不该因为
+        # 一个可自动恢复的过期就判死，所以走 call()。
+        data=await self.call('GET',USER,[0],allow_unauth=True)
         info=data.get('zpData',{})
         if not isinstance(info,dict):return False
         user=info.get('userInfo',info)
         return data.get('code')==0 and isinstance(user,dict) and bool(user.get('name') or user.get('userName') or user.get('nickName'))
 
     async def refresh_session(self):
-        """Navigate once so the site's own code issues a fresh __zp_stoken__ cookie; no manual token forging."""
+        """Navigate once so the site's own code issues a fresh __zp_stoken__ cookie; no manual token forging.
+        用独立的临时页面：刷新凭证时不能动当前页面（比如正在展示的登录二维码）。
+        整体限时：new_page/goto/close 都可能卡死，任何一步超时都不能拖死整个任务。"""
+        try:await asyncio.wait_for(self._refresh_session(),90)
+        except Exception:pass
+
+    async def _refresh_session(self):
+        page=None
         try:
-            page=self.page
-            if not page or page.is_closed():page=self.page=await self.context.new_page()
+            page=await self.context.new_page()
             await page.goto(JOBS+'?'+urlencode({'query':self.params.get('keyword','AI'),'city':self.params.get('city','101010100')}),
                 wait_until='commit',timeout=45000)
-        except Exception:pass
-        await self.wait(6)
+            await self.wait(6)
+        finally:
+            if page:
+                try:await page.close()
+                except Exception:pass
 
     async def call(self,method,url,refreshes,**kwargs):
         # code 37 is only an expired request token: one site navigation re-issues it.

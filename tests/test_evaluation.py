@@ -230,7 +230,7 @@ async def test_admin_company_acl_and_pagination(accounts, tmp_path):
         assert response.status_code == 200, response.text
         assert response.json()['total'] == 1
         assert (await client.get('/api/admin/eval/runs/'+RUN+'-other')).status_code == 404
-        assert (await client.get('/api/admin/eval/runs', headers={'X-Knowledge-Path': '%E5%8F%A6%E4%B8%80%E5%85%AC%E5%8F%B8'})).status_code == 400
+        assert (await client.get('/api/admin/eval/runs', headers={'X-Knowledge-Path': '%E5%8F%A6%E4%B8%80%E5%85%AC%E5%8F%B8'})).status_code == 403
         details = await client.get('/api/admin/eval/runs/'+RUN+'/cases')
         case = details.json()['cases'][0]
         assert 'answer' not in case

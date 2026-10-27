@@ -29,7 +29,7 @@ def matches(row, params):
     if params['salary_min'] or params['salary_max']:
         bounds=salary(row.get('salaryDesc',''))
         if not bounds:return False
-        if params['salary_min'] and bounds[1]<params['salary_min']:return False
+        if params['salary_min'] and bounds[0]<params['salary_min']:return False
         if params['salary_max'] and bounds[0]>params['salary_max']:return False
     return True
 

@@ -31,20 +31,28 @@ HTTPS_PROXY=http://127.0.0.1:17890 HTTP_PROXY=http://127.0.0.1:17890 PLAYWRIGHT_
 # Keep Chromium's sandbox enabled on Ubuntu; permit user namespaces only for the root-owned binaries.
 # Both the headless shell and the full chromium binary are allowed: the worker prefers the full
 # binary in new-headless mode because the headless shell announces itself to the site.
-for browser in /opt/kb-employees/browsers/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell \
-               /opt/kb-employees/browsers/chromium-1248/chrome-linux/chrome; do
-    [[ ! -f "$browser" || -L "$browser" ]] && continue
+# chrome_sandbox needs the setuid bit; playwright's download does not always preserve it and
+# without it the full binary falls back to the headless shell, which BOSS detects instantly.
+shopt -s nullglob
+for browser in /opt/kb-employees/browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell \
+               /opt/kb-employees/browsers/chromium-*/chrome-linux*/chrome; do
+    [[ -L "$browser" ]] && continue
     [[ $(stat -c %u "$browser") == 0 ]] || exit 1
+done
+for helper in /opt/kb-employees/browsers/chromium-*/chrome-linux*/chrome_sandbox; do
+    [[ -L "$helper" ]] && continue
+    chown root:root "$helper"
+    chmod 4755 "$helper"
 done
 if [[ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns && $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]; then
     [[ ! -L /etc/apparmor.d/wen-employee-chromium ]] || exit 1
     cat > /etc/apparmor.d/wen-employee-chromium <<'ARMOR'
 abi <abi/4.0>,
 include <tunables/global>
-profile wen-employee-chromium /opt/kb-employees/browsers/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
+profile wen-employee-chromium /opt/kb-employees/browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell flags=(unconfined) {
   userns,
 }
-profile wen-employee-chromium-full /opt/kb-employees/browsers/chromium-1248/chrome-linux/chrome flags=(unconfined) {
+profile wen-employee-chromium-full /opt/kb-employees/browsers/chromium-*/chrome-linux*/chrome flags=(unconfined) {
   userns,
 }
 ARMOR
@@ -59,4 +67,20 @@ ReadWritePaths=/var/lib/kb-employees
 InaccessiblePaths=/var/lib/kb-employee-run
 CONF
 chmod 644 /etc/systemd/system/kb-mcp.service.d/60-employees.conf
+# Inference inbox: the only storage shared by the employee (producer) and kb-ai (consumer).
+# It holds prompts/schemas/results only; AI credentials stay in kb-ai's own directories.
+[[ ! -L /var/lib/kb-inference ]] || exit 1
+getent group kb-inference >/dev/null || groupadd --system kb-inference
+install -d -o root -g kb-inference -m 2770 /var/lib/kb-inference
+[[ -e /var/lib/kb-inference/requests.sqlite3 ]] || install -o root -g kb-inference -m 660 /dev/null /var/lib/kb-inference/requests.sqlite3
+[[ ! -L /var/lib/kb-inference/requests.sqlite3 ]] || exit 1
+install -d -o root -g root -m 755 /etc/systemd/system/kb-ai.service.d
+cat > /etc/systemd/system/kb-ai.service.d/60-inference.conf <<'CONF'
+[Service]
+SupplementaryGroups=kb-inference
+Environment=KB_INFERENCE_INBOX=/var/lib/kb-inference
+Environment=KB_INFERENCE_COMPANIES=个人项目
+ReadWritePaths=/var/lib/kb-inference
+CONF
+chmod 644 /etc/systemd/system/kb-ai.service.d/60-inference.conf
 echo 'Employee runtime prepared; install the reviewed service after the application upgrade.'

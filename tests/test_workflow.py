@@ -72,14 +72,14 @@ def test_strict_new_write_schema_and_secrets(accounts,path,body):
 
 def test_company_acl_revoke_survives_restart_and_scopes_receipts(accounts):
     from wen_ai_workspace.auth.store import AuthStore
-    s,_,_=accounts;s.store.configure_company('qa_admin','测试公司',{'finance':'finance'})
+    s,_,_=accounts;s.store.configure_company('qa_platform','测试公司',{'finance':'finance'})
     (s.kb.root.parent/'测试公司').mkdir();(s.inbox.root/'测试公司').mkdir()
     with pytest.raises(ValueError):s.tenants.scope('qa_viewer','测试公司')
-    s.store.company_membership('qa_viewer','测试公司',True)
-    s.tenants.scope('qa_viewer','测试公司')
+    other=s.store.create_user('test_company_member','Synthetic-QA-password-2026','viewer','测试公司',s.store.identity(1))
+    s.tenants.scope('test_company_member','测试公司')
     path='项目/finance/故障案例/x.md';p=s.tenants.preview('qa_admin','中国旅游集团',path,case())
     with pytest.raises(ValueError):s.tenants.save('qa_admin','测试公司',path,case(),p['preview_id'])
-    s.store.company_membership('qa_viewer','中国旅游集团',False)
+    s.store.set_user_enabled(s.store.identity(1),next(u['id'] for u in s.store.users() if u['username']=='qa_viewer'),False)
     restarted=AuthStore(s.store.path.parent,s.store.legacy_file)
     with pytest.raises(ValueError):restarted.company('qa_viewer','中国旅游集团')
 
@@ -133,13 +133,14 @@ def test_importer_revalidates_queue_and_reconciles_crash_retries(accounts,tmp_pa
 
 def test_username_prefix_never_grants_company_permission(accounts,monkeypatch):
     s,_,_=accounts;monkeypatch.setenv('KB_LEGACY_BEARER','1')
-    s.store.create_user('legacy_evil','Synthetic-QA-password-2026','viewer')
-    s.store.company_membership('legacy_evil','中国旅游集团',False)
+    s.store.configure_company('qa_platform','其他公司',{})
+    s.store.create_user('legacy_evil','Synthetic-QA-password-2026','viewer','其他公司',s.store.identity(1))
     with pytest.raises(ValueError):s.tenants.scope('legacy_evil','中国旅游集团')
 
 def test_multi_company_requires_explicit_namespace(accounts):
-    s,_,_=accounts;s.store.configure_company('qa_admin','测试公司',{'finance':'finance'})
-    with pytest.raises(ValueError,match='明确'):s.tenants.scope('qa_admin','')
+    s,_,_=accounts;s.store.configure_company('qa_platform','测试公司',{'finance':'finance'})
+    assert s.tenants.scope('qa_admin','')[0]=='中国旅游集团'
+    with pytest.raises(ValueError):s.tenants.scope('qa_platform','')
 
 @pytest.mark.asyncio
 async def test_connection_catalog_company_api_and_seven_tools(accounts):
@@ -150,9 +151,9 @@ async def test_connection_catalog_company_api_and_seven_tools(accounts):
         data=(await c.get('/api/admin/connection')).json()
         assert data['tools']==TOOLS and data['version']==VERSION
         assert (await c.get('/api/admin/connection/installer')).status_code==200
-        assert (await c.post('/api/admin/companies',headers=headers,json={'name':'../bad','projects':{}})).status_code==400
-        assert (await c.get('/api/admin/overview',headers={'X-Knowledge-Path':'unregistered'})).status_code==400
-        s.store.configure_company('qa_admin','测试公司',{'finance':'finance'})
+        assert (await c.post('/api/admin/companies',headers=headers,json={'name':'../bad','projects':{}})).status_code==403
+        assert (await c.get('/api/admin/overview',headers={'X-Knowledge-Path':'unregistered'})).status_code==403
+        s.store.configure_company('qa_platform','测试公司',{'finance':'finance'})
         assert (await c.post('/api/admin/logout',headers=headers,json={})).status_code==200
 
 

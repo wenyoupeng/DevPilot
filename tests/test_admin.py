@@ -15,8 +15,13 @@ def basic(username='qa_admin', password=PASS):
 @pytest.fixture
 def accounts(service, monkeypatch):
     monkeypatch.delenv('KB_LEGACY_BEARER', raising=False)
-    a=service.store.create_user('qa_admin',PASS,'admin')
-    b=service.store.create_user('qa_viewer',PASS,'viewer')
+    pid=service.store.create_user('qa_platform',PASS,'admin')
+    actor=service.store.identity(pid)
+    a=service.store.create_user('qa_admin',PASS,'owner','中国旅游集团',actor)
+    b=service.store.create_user('qa_viewer',PASS,'viewer','中国旅游集团',actor)
+    from test_http import TOKENS
+    TOKENS['read-token']=service.store.create_key(service.store.identity(b),'read')['token']
+    TOKENS['write-token']=service.store.create_key(service.store.identity(a),'write')['token']
     return service, a, b
 
 async def login(c, username='qa_admin', password=PASS):
@@ -54,7 +59,7 @@ async def test_key_only_mcp_and_revocation(accounts):
             viewer_account={'id':b,'role':'viewer','username':'qa_viewer'}
             h=headers(s.store.create_key(admin,'test')['token'])
             request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'00-知识库首页.md'}}}
-            assert (await c.post('/mcp',headers=headers(),json=request)).status_code==401
+            assert (await c.post('/mcp',headers=headers('unbound-legacy-token'),json=request)).status_code==401
             assert (await c.post('/mcp',headers=dict(h,Authorization=basic()),json=request)).status_code==401
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
             assert (await c.post('/mcp',headers=h,json=request)).status_code==200
@@ -99,9 +104,9 @@ def test_role_and_reset_immediately_affect_basic(accounts):
     s,a,b=accounts
     actor={'id':a,'role':'admin','username':'qa_admin'}
     assert s.store.basic(basic('qa_viewer')[6:],'ip')['role']=='read'
-    s.store.set_user_role(actor,b,'admin')
-    assert s.store.basic(basic('qa_viewer')[6:],'ip')['role']=='write'
-    s.store.reset_password(actor,b,'Replacement-Synthetic-password-2026')
+    s.store.set_user_role(s.store.identity(1),b,'owner')
+    assert s.store.basic(basic('qa_viewer')[6:],'ip')['role']=='read'
+    s.store.reset_password(s.store.identity(1),b,'Replacement-Synthetic-password-2026')
     assert s.store.basic(basic('qa_viewer')[6:],'ip') is None
     assert s.store.basic(basic('qa_viewer','Replacement-Synthetic-password-2026')[6:],'ip')
     with pytest.raises(ValueError): s.store.set_user_role(actor,a,'viewer')
@@ -144,18 +149,15 @@ def test_self_password_change_cannot_overwrite_concurrent_reset(accounts, monkey
 
 def test_concurrent_admin_disable_preserves_one_administrator(accounts):
     from concurrent.futures import ThreadPoolExecutor
-    s,a,b=accounts
-    actor_a={'id':a,'role':'admin','username':'qa_admin'}
-    actor_b={'id':b,'role':'admin','username':'qa_viewer'}
-    s.store.set_user_role(actor_a,b,'admin')
+    s,_,_=accounts
+    platform=s.store.identity(1)
+    other=s.store.create_user('other_platform',PASS,'admin',actor=platform)
+    actor_a=platform;actor_b=s.store.identity(other)
     def disable(actor,target):
-        try:
-            s.store.set_user_enabled(actor,target,False)
-            return True
-        except ValueError:
-            return False
+        try:s.store.set_user_enabled(actor,target,False);return True
+        except ValueError:return False
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results=list(pool.map(lambda pair:disable(*pair),[(actor_a,b),(actor_b,a)]))
+        results=list(pool.map(lambda pair:disable(*pair),[(actor_a,other),(actor_b,platform['id'])]))
     assert results.count(True)==1
     with s.store.db() as db:
         assert db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0]==1

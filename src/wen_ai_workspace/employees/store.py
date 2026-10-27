@@ -51,7 +51,9 @@ def configuration(body):
     moment=str(body.get('time','17:00')).strip()
     if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',moment):raise ValueError('定时需为HH:MM格式')
     checked=parameters(dict(body,keyword='配置校验'));checked.pop('keyword')
-    return dict(checked,enabled=bool(body.get('enabled',True)),time=moment,keywords=seen)
+    profile=str(body.get('profile','')).strip()
+    if len(profile)>1000 or any(ord(c)<32 and c not in '\n\t' for c in profile):raise ValueError('求职者画像限1000个普通字符')
+    return dict(checked,enabled=bool(body.get('enabled',True)),time=moment,keywords=seen,profile=profile)
 
 
 class Tasks:
@@ -182,6 +184,24 @@ class Tasks:
         with self.db() as db:
             db.execute("UPDATE tasks SET status=?,message=?,updated=?,progress=COALESCE(?,progress),result=COALESCE(?,result),qr=? WHERE id=? AND status NOT IN ('cancelled','completed','partial','failed','policy_blocked')",
                 (status,message[:1000],time.time(),progress,encoded,qr,ident))
+
+    def set_result(self,ident,result):
+        """已完成任务的结果在采集之后还会补上模型判断，所以单独允许更新。"""
+        encoded=json.dumps(result,ensure_ascii=False)
+        if len(encoded.encode())>10*1024*1024:raise ValueError('Result exceeds size limit')
+        with self.db() as db:
+            db.execute("UPDATE tasks SET result=?,updated=? WHERE id=? AND status IN ('completed','partial')",(encoded,time.time(),ident))
+
+    def judging(self):
+        """还有模型判断没回来的任务（只看最近3天）。"""
+        with self.db() as db:
+            rows=db.execute("""SELECT id,result FROM tasks WHERE status IN ('completed','partial') AND updated>?
+                AND result LIKE '%"judge_pending"%'""",(time.time()-3*86400,)).fetchall()
+        out=[]
+        for row in rows:
+            result=json.loads(row['result'])
+            if result.get('judge_pending'):out.append((row['id'],result))
+        return out
 
     def previous(self,row):
         import datetime as dt
