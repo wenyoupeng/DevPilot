@@ -40,3 +40,5 @@ eval/.env
 eval/.env.*
 .probe-profile/
 boss-qr.png
+.playwright-cli/
+boss-session.json

@@ -14,6 +14,7 @@
 - [验证记录](docs/verification.md)
 - [统一工作流与客户端接入](docs/unified-workflow.md)
 - [工作台设计与交互](docs/frontend-design.md)
+- [Skills、制作工厂与 Gitee 发布](docs/skills.md)
 
 ## 目录
 
@@ -43,8 +44,12 @@ python3 -m venv .venv
 python3 scripts/build_release.py
 ```
 
-Codex 优先使用 `gpt-6-luna`。备用 Devin 模型初始为 `swe-2-high`，管理员可在 AI 页面配置。额度不足直接转交；临时网络错误有限重试。页面展示真实文本增量、来源、证据等级与执行记录。
+Codex 优先使用 `gpt-6-luna`。备用 Devin 模型初始为 `swe-2-high`，平台管理员可在模型配置页面按公司配置。额度不足直接转交；临时网络错误有限重试。页面展示真实文本增量、来源、证据等级与执行记录。
 
-会话仅本人可见，保留30天；模型回答不会自动写入知识库。保存新文档仍需要管理员明确确认。
+会话仅本人可见，保留30天；模型回答不会自动写入知识库。公司账号可预览并明确确认提交，内容审核由本公司负责人处理。
+
+平台管理员不绑定公司、不签发业务 Key；公司账号固定绑定一家公司，分为负责人和普通成员。权限、接口与离线迁移步骤见 [账号与公司权限](docs/accounts.md)。
 
 首次整理前的原始文件和本机运行资料保存在仓库外的 `E:\DevPilot-backups\20261021-before-upgrade`，不会上传 Git。
+
+开发协作入口：所有账号可使用 Prompt 广场，平台管理员可维护通用模板并记录私人待办，详见 [Prompt 广场与管理员待办](docs/prompt-square-and-todos.md)。

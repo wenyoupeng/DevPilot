@@ -154,7 +154,7 @@
   vars:
     question: 中行对账明细页 PII 字段不回显的根因是什么？如何修复？
   metadata:
-    checkpoints: [PII, zlbank]
+    checkpoints: [PII, PiiReadGate]
     expected_sources:
     - 项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md
   assert:

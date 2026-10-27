@@ -57,8 +57,10 @@ async def test_account_api_permissions_keys_and_filtered_catalog(accounts):
     s,a,b=accounts
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
         r=await login(c);h={'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
-        assert (await c.post('/api/admin/users/projects',headers=h,json={'username':'qa_viewer','company':'中国旅游集团','projects':{'finance':'write'}})).status_code==403
-        r=await c.post('/api/admin/keys',headers=h,json={'user_id':b,'name':'client'});assert r.status_code==200
+        assert (await c.post('/api/admin/users/projects',headers=h,json={'username':'qa_viewer','company':'中国旅游集团','projects':{'finance':'write'}})).status_code==404
+        assert (await c.post('/api/admin/keys',headers=h,json={'user_id':b,'name':'client'})).status_code==400
+        r=await login(c,'qa_viewer');h['X-CSRF-Token']=r.json()['csrf']
+        r=await c.post('/api/admin/keys',headers=h,json={'name':'client'});assert r.status_code==200
         key=r.json();listing=(await c.get('/api/admin/keys?user_id='+str(b))).json()
         assert key['token'] not in json.dumps(listing) and listing['keys'][0]['username']=='qa_viewer' and 'role' not in listing['keys'][0]
         await login(c,'qa_viewer');r=await login(c,'qa_viewer');h['X-CSRF-Token']=r.json()['csrf']
@@ -108,7 +110,7 @@ async def test_disabled_user_still_manageable(accounts):
 
 
 def test_new_accounts_get_company_access_and_old_grants_are_ignored(accounts):
-    s,a,b=accounts;s.store.create_user('new_user','Synthetic-password-only-2026','viewer')
+    s,a,b=accounts;s.store.create_user('new_user','Synthetic-password-only-2026','viewer','中国旅游集团',s.store.identity(1))
     assert 'finance' in s.store.company('new_user','中国旅游集团')['projects'].values()
     with s.store.db() as db:db.execute("INSERT INTO project_access VALUES('qa_viewer','中国旅游集团','finance','read')")
     migrated=AuthStore(s.store.path.parent,s.store.legacy_file)
@@ -118,8 +120,8 @@ def test_new_accounts_get_company_access_and_old_grants_are_ignored(accounts):
 def test_shared_marker_reserved_and_mapping_edit_preserves_company_access(accounts):
     s,a,b=accounts
     for mapping in ({'alias':'@shared'},{'@shared':'finance'}):
-        with pytest.raises(ValueError,match='保留'):s.store.configure_company('qa_admin','中国旅游集团',mapping)
-    mapping=s.store.companies()[0]['projects'];s.store.configure_company('qa_admin','中国旅游集团',mapping)
+        with pytest.raises(ValueError,match='保留'):s.store.configure_company('qa_platform','中国旅游集团',mapping)
+    mapping=s.store.companies()[0]['projects'];s.store.configure_company('qa_platform','中国旅游集团',mapping)
     assert s.store.company('qa_admin','中国旅游集团')['projects']==mapping
 
 
@@ -128,7 +130,7 @@ def test_ai_history_hidden_after_project_mapping_change(accounts,tmp_path):
     old=s.store.access_scope('qa_viewer','中国旅游集团')
     task=jobs.submit('qa_viewer','ask','test',access_scope=old)
     jobs.authorize_scope('qa_viewer','中国旅游集团',old,task['job_id'])
-    mapping=s.store.companies()[0]['projects'];mapping['new']='new';s.store.configure_company('qa_admin','中国旅游集团',mapping)
+    mapping=s.store.companies()[0]['projects'];mapping['new']='new';s.store.configure_company('qa_platform','中国旅游集团',mapping)
     new=s.store.access_scope('qa_viewer','中国旅游集团')
     with pytest.raises(ValueError):jobs.authorize_scope('qa_viewer','中国旅游集团',new,task['job_id'])
     with pytest.raises(ValueError):jobs.submit('qa_viewer','ask','next',conversation_id=task['conversation_id'],access_scope=new)

@@ -20,10 +20,17 @@ https://39.105.127.172 {
         X-Content-Type-Options nosniff
         -Server
     }
-    request_body {
+    @skills_upload path /api/admin/skills/import /api/admin/skills/create /api/admin/skills/save
+    request_body @skills_upload {
+        max_size 42MB
+    }
+    @regular_request {
+        not path /api/admin/skills/import /api/admin/skills/create /api/admin/skills/save
+    }
+    request_body @regular_request {
         max_size 768KB
     }
-    @known path / /mcp /healthz /admin /admin/* /api/admin/*
+    @known path / /mcp /mcp/* /client/* /healthz /admin /admin/* /api/admin/*
     handle @known {
         reverse_proxy 127.0.0.1:18765 {
             flush_interval -1

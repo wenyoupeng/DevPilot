@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 User=kb-employee
 Group=kb-mcp
+SupplementaryGroups=kb-inference
 WorkingDirectory=/var/lib/kb-employee-run
 Environment=HOME=/var/lib/kb-employee-run
 Environment=PYTHONPATH=/opt/kb-mcp
@@ -13,6 +14,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=KB_EMPLOYEE_QUEUE=/var/lib/kb-employees
 Environment=KB_EMPLOYEE_RUN=/var/lib/kb-employee-run
 Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/kb-employees/browsers
+Environment=KB_INFERENCE_INBOX=/var/lib/kb-inference
 ExecStart=/opt/kb-employees/venv/bin/python -m wen_ai_workspace.employees.worker
 Restart=on-failure
 RestartSec=5
@@ -21,7 +23,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/kb-employees /var/lib/kb-employee-run
+ReadWritePaths=/var/lib/kb-employees /var/lib/kb-employee-run /var/lib/kb-inference
 InaccessiblePaths=/opt/agent-kb /var/lib/kb-mcp /var/lib/kb-mcp-library /var/lib/kb-mcp-inbox /var/lib/kb-mcp-status /var/lib/kb-ai-queue /var/lib/kb-ai-secrets /var/lib/kb-https /etc/kb-mcp /etc/kb-https
 ProtectKernelTunables=true
 ProtectKernelModules=true

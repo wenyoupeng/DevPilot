@@ -162,11 +162,12 @@ async def test_session_only_admin_reviews_publish_backup_and_retry(accounts,tmp_
         incoming.save(queued_path,packet)
         run(source,s.kb.root,s.inbox.root/COMPANY,bridge,status,info)
         assert (source/path).read_text()=='Later administrator revision'
-        s.store.configure_company('qa_admin','个人项目',{'demo':'demo'})
+        s.store.configure_company('qa_platform','个人项目',{'demo':'demo'})
         (s.kb.root.parent/'个人项目').mkdir()
-        assert (await c.get('/api/admin/knowledge-reviews/detail',params={'knowledge_path':'个人项目','id':ident})).status_code==404
-        s.store.company_membership('qa_admin',COMPANY,False)
-        assert (await c.get('/api/admin/knowledge-reviews',params={'knowledge_path':COMPANY})).status_code==400
+        assert (await c.get('/api/admin/knowledge-reviews/detail',params={'knowledge_path':'个人项目','id':ident})).status_code==400
+        s.store.create_user('replacement_owner','Synthetic-QA-password-2026','owner',COMPANY,s.store.identity(1))
+        s.store.set_user_enabled(s.store.identity(1),next(u['id'] for u in s.store.users() if u['username']=='qa_admin'),False)
+        assert (await c.get('/api/admin/knowledge-reviews',params={'knowledge_path':COMPANY})).status_code==401
 
 
 @pytest.mark.parametrize('decision,conflict,status',[('approve',True,'version_conflict'),('reject',False,'rejected')])

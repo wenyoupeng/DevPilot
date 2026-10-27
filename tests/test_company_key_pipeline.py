@@ -25,8 +25,9 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
     (s.inbox.root / companies[1]).mkdir()
     keys, bodies, sources = [], [], []
     for index, company in enumerate(companies):
-        s.store.configure_company('qa_admin', company, {'demo': 'demo'})
-        keys.append(s.store.create_key(owner, company, company)['token'])
+        s.store.configure_company('qa_platform', company, {'demo': 'demo'})
+        account=owner if index==0 else s.store.identity(s.store.create_user('personal_owner','Synthetic-QA-password-2026','owner',company,s.store.identity(1)))
+        keys.append(s.store.create_key(account, company, company)['token'])
         bodies.append(f'---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\n# {markers[index]}\n')
         source = tmp_path / f'source-{index}'
         source.mkdir()
@@ -64,7 +65,7 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                 assert not (roots[index] / path).exists()
                 report = import_mirror(sources[index], roots[index], s.inbox.root / companies[index],
                     tmp_path / f'bridge-{index}', tmp_path / f'status-{index}.json',
-                    s.store.company('qa_admin', companies[index]))
+                    s.store.company('qa_admin' if index==0 else 'personal_owner', companies[index]))
                 assert report['imported_notes'] == 1 and report['complete']
                 assert not packet.exists()
                 read = await rpc(index, 'kb_read', {'path': path})
@@ -97,12 +98,12 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                 'expected_sha256': read['sha256'], 'preview_id': preview['preview_id']})
             assert proposal['status'] == 'queued'
             import_mirror(sources[1], roots[1], s.inbox.root / companies[1], tmp_path / 'bridge-1',
-                tmp_path / 'status-1.json', s.store.company('qa_admin', companies[1]))
+                tmp_path / 'status-1.json', s.store.company('personal_owner', companies[1]))
             assert (sources[1] / proposal['target_path']).is_file()
             assert (await rpc(1, 'kb_read', {'path': path}))['sha256'] == read['sha256']
             assert (sources[0] / path).read_text(encoding='utf-8') == bodies[0]
 
-            s.store.company_membership('qa_admin', companies[1], False)
+            s.store.revoke_key(s.store.identity(next(u['id'] for u in s.store.users() if u['username']=='personal_owner')),s.store.keys(next(u['id'] for u in s.store.users() if u['username']=='personal_owner'),company=companies[1])[0]['id'])
             response = await client.post('/mcp', headers=headers(keys[1]), json={})
             assert response.status_code == 401
             s.store.revoke_key(owner, s.store.keys(admin_id, company=companies[0])[0]['id'])
@@ -129,7 +130,7 @@ def test_import_waits_for_complete_queue_publication(accounts, tmp_path, monkeyp
     import time
     s, _, _ = accounts
     company = '中国旅游集团'
-    s.store.configure_company('qa_admin', company, {'demo': 'demo'})
+    s.store.configure_company('qa_platform', company, {'demo': 'demo'})
     path = '项目/demo/项目说明.md'
     body = '---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\nConcurrent publication\n'
     preview = s.tenants.preview('qa_admin', company, path, body)
@@ -170,7 +171,7 @@ def test_mirror_copy_does_not_hold_the_upload_queue(accounts, tmp_path, monkeypa
     from wen_ai_workspace.knowledge.core import Knowledge
     s, _, _ = accounts
     company = '中国旅游集团'
-    s.store.configure_company('qa_admin', company, {'demo': 'demo'})
+    s.store.configure_company('qa_platform', company, {'demo': 'demo'})
     source = tmp_path / 'source'; source.mkdir()
     path = '项目/demo/项目说明.md'
     body = '---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\nUpload during mirror\n'

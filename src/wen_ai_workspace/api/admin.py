@@ -2,6 +2,7 @@
 import asyncio
 import inspect
 import json
+import os
 from pathlib import Path
 import time
 from urllib.parse import urlsplit
@@ -24,10 +25,16 @@ class AdminWeb:
             raise ValueError('Administration requires HTTPS')
         self.cookie = '__Host-kb_admin' if self.secure else 'kb_admin_preview'
         self.password_slots = asyncio.Semaphore(2)
+        self.skill_upload_slots = asyncio.Semaphore(1)
         self.attempts = {}
         self.streams = {}
         from wen_ai_workspace.evaluation import EvalStore
         self.evaluations = EvalStore()
+        from wen_ai_workspace.skills.store import Skills, Outbox
+        self.skills = Skills(self.store.path.parent, Outbox(os.environ.get('KB_SKILLS_OUTBOX', str(self.store.path.parent / 'skills-outbox'))))
+        self.skills.recover_outbox()
+        from wen_ai_workspace.platform_content import Content
+        self.content = Content(self.store.path.parent)
         self.static = Path(__file__).resolve().parents[1] / 'web'
         self.web = Starlette(routes=[Route('/', self.home), Route('/admin', self.home),
             Route('/admin/', self.page), Route('/admin/{asset}', self.asset),
@@ -38,6 +45,28 @@ class AdminWeb:
         return self.wrapped.request_windows
 
     async def __call__(self, scope, receive, send):
+        large = scope['type'] == 'http' and scope['path'] in {'/api/admin/skills/import', '/api/admin/skills/save', '/api/admin/skills/create'}
+        if not large:
+            return await self._serve(scope, receive, send)
+        request = Request(scope)
+        if request.headers.get('host') != urlsplit(self.origin).netloc:
+            return await JSONResponse({'error':'Invalid host'},421)(scope,receive,send)
+        if scope['method'] != 'POST' or request.headers.get('origin') != self.origin:
+            return await JSONResponse({'error':'来源或请求方法无效'},403)(scope,receive,send)
+        session = await run_in_threadpool(self.store.session, request.cookies.get(self.cookie))
+        if not session:
+            return await JSONResponse({'error':'请先登录'},401)(scope,receive,send)
+        if not __import__('hmac').compare_digest(request.headers.get('x-csrf-token',''),session['csrf']):
+            return await JSONResponse({'error':'会话验证失败'},403)(scope,receive,send)
+        length = request.headers.get('content-length','0')
+        if not length.isascii() or not length.isdigit() or int(length) > 42*1024*1024:
+            return await JSONResponse({'error':'Request too large'},413)(scope,receive,send)
+        if self.skill_upload_slots.locked():
+            return await JSONResponse({'error':'另一个技能上传正在处理，请稍后重试'},429)(scope,receive,send)
+        async with self.skill_upload_slots:
+            return await self._serve(scope, receive, send)
+
+    async def _serve(self, scope, receive, send):
         if scope['type'] != 'http' or not (scope['path'] in {'/', '/admin'} or
                 scope['path'].startswith(('/admin/', '/api/admin/'))):
             return await self.wrapped(scope, receive, send)
@@ -51,7 +80,8 @@ class AdminWeb:
             if msg['type'] == 'http.disconnect':
                 return
             size += len(msg.get('body', b''))
-            if size > 768 * 1024:
+            large_skill_request = scope['path'] in {'/api/admin/skills/import', '/api/admin/skills/save', '/api/admin/skills/create'}
+            if size > (42 * 1024 * 1024 if large_skill_request else 768 * 1024):
                 return await JSONResponse({'error': 'Request too large'}, 413)(scope, receive, send)
             chunks.append(msg)
             if not msg.get('more_body'):
@@ -74,7 +104,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'accounts.js', 'employees.js', 'style.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -108,7 +138,7 @@ class AdminWeb:
             session = await run_in_threadpool(self.store.session, raw)
             if action == 'session' and not post:
                 return JSONResponse({'configured': self.store.configured(), 'user':
-                    {'id':session['user_id'],'username': session['username'], 'role': session['role']} if session else None,
+                    self.store.identity(session['user_id']) if session else None,
                     'csrf': session['csrf'] if session else None})
             if action == 'login' and post:
                 ip, now = request.client.host if request.client else 'unknown', time.monotonic()
@@ -136,25 +166,42 @@ class AdminWeb:
                 response = JSONResponse({'ok': True})
                 response.delete_cookie(self.cookie, path='/', secure=self.secure, httponly=True, samesite='strict')
                 return response
-            user = {'id': session['user_id'], 'username': session['username'], 'role': session['role']}
-            admin = user['role'] == 'admin'
+            user = self.store.identity(session['user_id'])
+            platform_admin = user['role'] == 'admin'
+            admin = user['role'] == 'owner'
             request_actor=self.principal.set(user['username'])
             request_role=self.role.set('write')
             company=__import__('urllib.parse',fromlist=['unquote']).unquote(request.headers.get('x-knowledge-path','')) or body.get('knowledge_path') or request.query_params.get('knowledge_path','')
+            if not platform_admin:
+                requested = [__import__('urllib.parse',fromlist=['unquote']).unquote(request.headers.get('x-knowledge-path','')),
+                             body.get('knowledge_path'), request.query_params.get('knowledge_path')]
+                if any(value and value != user['company'] for value in requested):
+                    return JSONResponse({'error':'只能访问账号绑定公司'},403)
             if action=='companies' and not post:
-                return JSONResponse({'companies':[self.store.company(user['username'],c['name']) for c in self.store.companies(user['username'])], 'all_companies':self.store.companies() if admin else [], 'version':__import__('wen_ai_workspace.clients.catalog',fromlist=['VERSION']).VERSION})
-            if action=='companies' and post and admin:
+                return JSONResponse({'companies':[self.store.company(user['username'],c['name']) for c in self.store.companies(user['username'])], 'all_companies':self.store.companies() if platform_admin else [], 'version':__import__('wen_ai_workspace.clients.catalog',fromlist=['VERSION']).VERSION})
+            if action=='companies' and post and platform_admin:
                 self.store.configure_company(user['username'],body.get('name'),body.get('projects'))
                 self.tenants.publish();return JSONResponse({'ok':True,'status':'provisioning; refresh within 60 seconds'})
-            if action=='companies/membership' and post and admin:
-                self.store.company_membership(body.get('username'),body.get('company'),body.get('enabled'))
-                return JSONResponse({'ok':True})
+            if action=='companies/membership':
+                return JSONResponse({'error':'公司绑定不可直接修改，请创建独立公司账号'},403)
+            if action in ('prompts', 'todos') or action.startswith(('prompts/', 'todos/')):
+                from wen_ai_workspace.platform_content import content_api
+                return await run_in_threadpool(content_api, self, request, user, action, body, post)
+            from wen_ai_workspace.api.accounts import account_api
+            account_response = await account_api(self, request, user, action, body, post)
+            if account_response is not None:
+                return account_response
+            if action in ('ai/settings', 'ai/models'):
+                return JSONResponse({'error':'模型配置仅对平台管理员开放'},403)
             if not company:
                 choices=self.store.companies(user['username'])
                 if len(choices)!=1:raise ValueError('请明确选择公司')
                 company=choices[0]['name']
             company_info=self.store.company(user['username'],company)
             access=self.store.access_scope(user['username'],company)
+            if action.startswith(('skills/', 'skill-factory/')):
+                from wen_ai_workspace.skills.http import web_api
+                return await run_in_threadpool(web_api,self,request,company,user,action,body,post)
             if action.startswith('employees/'):
                 from wen_ai_workspace.employees.store import Tasks, COMPANY, EMPLOYEES
                 if company!=COMPANY:
@@ -188,6 +235,38 @@ class AdminWeb:
                 if action=='employees/tasks' and post:
                     result=tasks.submit(company,owner,body);self.store.audit(owner,'employee_submitted',True)
                     return JSONResponse(result)
+                if action=='employees/session' and post:
+                    # 用户在自己浏览器里登录后导出的登录态。只接收 zhipin 域 cookies，
+                    # 交给员工进程应用一次；登录是否有效仍由站点接口确认，不盲信文件。
+                    cookies=body.get('cookies') if isinstance(body,dict) else body
+                    if not isinstance(cookies,list) or not cookies or len(cookies)>200:
+                        return JSONResponse({'error':'登录态文件格式不正确，需要 Playwright 导出的 cookies'},400)
+                    accepted=[]
+                    for c in cookies:
+                        if not isinstance(c,dict) or not isinstance(c.get('name'),str) or not isinstance(c.get('domain'),str):continue
+                        domain=c['domain']
+                        if not (domain.endswith('zhipin.com') or domain.endswith('bosszhipin.com')):continue
+                        clean={'name':c['name'][:256],'value':str(c.get('value',''))[:4096],'domain':domain[:253],'path':str(c.get('path','/'))[:512]}
+                        if isinstance(c.get('expires'),(int,float)):clean['expires']=float(c['expires'])
+                        for flag in ('httpOnly','secure'):
+                            if isinstance(c.get(flag),bool):clean[flag]=c[flag]
+                        if c.get('sameSite') in ('Strict','Lax','None'):clean['sameSite']=c['sameSite']
+                        accepted.append(clean)
+                    if not accepted:return JSONResponse({'error':'文件中没有 zhipin.com / bosszhipin.com 域的登录凭证'},400)
+                    import hashlib,os
+                    root=Path(os.environ.get('KB_EMPLOYEE_QUEUE','/var/lib/kb-employees'))
+                    if root.is_symlink():return JSONResponse({'error':'员工队列不可用'},500)
+                    folder=root/'session-import'
+                    try:
+                        folder.mkdir(mode=0o2770,exist_ok=True)
+                        if folder.is_symlink():return JSONResponse({'error':'员工队列不可用'},500)
+                        digest=hashlib.sha256((company+'\0'+owner).encode()).hexdigest()
+                        tmp=folder/(digest+'.tmp');target=folder/(digest+'.json')
+                        tmp.write_text(json.dumps({'cookies':accepted},ensure_ascii=False),encoding='utf-8')
+                        os.chmod(tmp,0o640);tmp.rename(target)
+                    except OSError:return JSONResponse({'error':'登录态保存失败'},500)
+                    self.store.audit(owner,'employee_session_imported',True)
+                    return JSONResponse({'imported':len(accepted)})
                 parts=action.split('/')
                 if len(parts)>=3 and parts[1]=='tasks':
                     row=tasks.row(parts[2],company,owner)
@@ -250,7 +329,6 @@ class AdminWeb:
             if action=='connection' and not post:
                 from wen_ai_workspace.clients.catalog import catalog
                 data=catalog(self.origin,company,company_info['projects'])
-                if admin:data['management_projects']=next(c['projects'] for c in self.store.companies() if c['name']==company)
                 return JSONResponse(data)
             if action=='connection/installer' and not post:
                 return FileResponse(Path(__file__).resolve().parents[1]/'clients'/'install.py',media_type='text/x-python',filename='wen-kb-client.py')
@@ -262,6 +340,8 @@ class AdminWeb:
                 jobs = self.jobs()
                 return JSONResponse({'jobs': [r for r in jobs.listing(user['username'], admin, company) if visible_job(r)], 'worker': jobs.worker_status()})
             if action == 'ai/jobs' and post:
+                if body.get('source', 'chat') not in ('chat', 'eval'):
+                    raise ValueError('请通过对应的工厂接口提交生成任务')
                 if body.get('source', 'chat') == 'eval' and not admin:
                     return JSONResponse({'error': '仅管理员可提交评测任务'}, 403)
                 result = self.jobs().submit(user['username'], body.get('kind'), body.get('question', ''),
@@ -283,12 +363,6 @@ class AdminWeb:
                 return JSONResponse(self.jobs().delete_conversation(user['username'],body.get('id',''),company))
             if action == 'ai/cancel' and post:
                 return JSONResponse(self.jobs().cancel(user['username'],body.get('id'),company))
-            if action == 'ai/settings' and admin:
-                result=self.jobs().settings(body if post else None,company)
-                if post: self.store.audit(user['username'],'ai_settings_updated',True)
-                return JSONResponse(result)
-            if action == 'ai/models' and admin:
-                return JSONResponse(self.jobs().request_models(company) if post else self.jobs().models(company))
             if action == 'ai/events' and not post:
                 from wen_ai_workspace.api.stream import response
                 owner=user['username']; ident=request.query_params.get('id','')
@@ -307,53 +381,20 @@ class AdminWeb:
                     try:return self.store.session(raw) and authorized_job(ident)
                     except ValueError:return False
                 return response(jobs,owner,ident,cursor,still_authorized,release)
-            if action == 'password' and post:
-                if self.password_slots.locked():
-                    return JSONResponse({'error': '请稍后再试'}, 429)
-                async with self.password_slots:
-                    # Reuse the persistent password failure limiter for current-password checks.
-                    checked = await run_in_threadpool(self.store.verify_password, user['username'],
-                        body.get('current'), request.client.host if request.client else 'unknown')
-                    if not checked:
-                        return JSONResponse({'error': '当前密码不正确'}, 403)
-                    await run_in_threadpool(self.store.change_password, user['id'], body.get('current'), body.get('password'))
-                return JSONResponse({'ok': True, 'reauthenticate': True})
-            if action == 'users' and admin and not post:
-                return JSONResponse({'users': [dict(u,companies=[c['name'] for c in self.store.companies(u['username'])]) for u in self.store.users()], 'companies':self.store.companies()})
             if action=='keys' and not post:
                 target=body.get('user_id') or request.query_params.get('user_id')
-                if target and (not admin and str(user['id'])!=str(target)):raise ValueError('无权管理其他账号Key')
+                account=next((u for u in self.store.users() if u['id']==int(target or user['id'])),None)
+                if not account or not self.store.manages(user,account,allow_self=True):raise ValueError('无权管理其他账号Key')
                 return JSONResponse({'keys':self.store.keys(int(target) if target else user['id'],company=company)})
             if action=='keys' and post:
                 target=body.get('user_id',user['id'])
-                if type(target) is not int or (target!=user['id'] and not admin):raise ValueError('无权管理其他账号Key')
+                if type(target) is not int or target!=user['id']:raise ValueError('只能签发自己的Key')
                 account=next((u for u in self.store.users() if u['id']==target and u['enabled']),None)
                 if not account:raise ValueError('账号不存在或已停用')
                 return JSONResponse(self.store.create_key(account,body.get('name',''),company))
             if action=='keys/revoke' and post:
                 self.store.revoke_key(user,body.get('id',''))
                 return JSONResponse({'ok':True})
-            if action == 'users' and admin and post:
-                if self.password_slots.locked():
-                    return JSONResponse({'error': '请稍后再试'}, 429)
-                async with self.password_slots:
-                    uid = await run_in_threadpool(self.store.create_user, body.get('username'), body.get('password'), body.get('role', 'viewer'))
-                self.store.audit(user['username'], 'user_created', True)
-                return JSONResponse({'id': uid})
-            if action == 'users/enabled' and admin and post:
-                if type(body.get('enabled')) is not bool or type(body.get('id')) is not int:
-                    raise ValueError('无效账号状态')
-                self.store.set_user_enabled(user, body['id'], body['enabled'])
-                return JSONResponse({'ok': True})
-            if action == 'users/role' and admin and post:
-                self.store.set_user_role(user, body.get('id'), body.get('role'))
-                return JSONResponse({'ok': True})
-            if action == 'users/password' and admin and post:
-                if self.password_slots.locked():
-                    return JSONResponse({'error': '请稍后再试'}, 429)
-                async with self.password_slots:
-                    await run_in_threadpool(self.store.reset_password, user, body.get('id'), body.get('password'))
-                return JSONResponse({'ok': True})
             if action == 'tool' and post:
                 name, args = body.get('name'), body.get('arguments', {})
                 if name not in self.tools or not isinstance(args, dict):

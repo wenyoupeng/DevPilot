@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'.release'
 
 
-def build(employees=False):
+def build(employees=False,skills=False):
     OUT.mkdir(exist_ok=True)
     files={}
     for source in sorted((ROOT/'src/wen_ai_workspace').rglob('*'),key=lambda path:path.as_posix()):
@@ -27,16 +27,22 @@ def build(employees=False):
     files['kb-mcp-ai.conf']=(ROOT/'ops/linux/kb-mcp-ai.conf').read_text(encoding='utf-8').encode()
     files['kb-employee.service']=(ROOT/'ops/linux/kb-employee.service').read_text(encoding='utf-8').encode()
     files['install-boss-employee.sh']=(ROOT/'ops/linux/install-boss-employee.sh').read_text(encoding='utf-8').encode()
+    files['install-skills.sh']=(ROOT/'ops/linux/install-skills.sh').read_text(encoding='utf-8').encode()
+    files['kb-skills-sync.service']=(ROOT/'ops/linux/kb-skills-sync.service').read_text(encoding='utf-8').encode()
     files['eval_archive.py']=(ROOT/'eval/脚本/lib/eval_archive.py').read_text(encoding='utf-8').encode()
     manifest={}
     for name,data in files.items():
         target=OUT/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
         manifest[name]=hashlib.sha256(data).hexdigest()
-    loader='''import hashlib,os,pathlib,stat,subprocess,tempfile,shutil
+    loader='''import hashlib,os,pathlib,stat,subprocess,tempfile,shutil,sys
+if sys.argv[1:] not in ([],['--prepare-skills-only']):raise ValueError('Invalid installer arguments')
 manifest=MANIFEST
 source=pathlib.Path('/opt/agent-kb/workspace-release')
 snapshot=pathlib.Path(tempfile.mkdtemp(prefix='wen-release-',dir='/var/tmp'))
 os.chmod(snapshot,0o700)
+configuration=None
+config_paths=['/etc/systemd/system/kb-skills-sync.service','/etc/systemd/system/kb-mcp.service.d/70-skills.conf','/etc/systemd/system/kb-ai.service.d/70-skills.conf','/etc/kb-skills-sync/gitconfig','/etc/kb-skills-sync/credential-helper.py']
+previous_sync=False
 try:
     for name,digest in manifest.items():
         fd=os.open(source/name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -49,19 +55,40 @@ try:
         with dest.open('xb') as stream:stream.write(data)
         dest.chmod(0o600)
     if EMPLOYEES:subprocess.run(['/bin/bash',str(snapshot/'install-boss-employee.sh'),'prepare'],check=True)
-    subprocess.run(['/bin/bash',str(snapshot/'upgrade-workspace.sh')],check=True)
+    if SKILLS:
+        configuration=pathlib.Path(tempfile.mkdtemp(prefix='wen-skills-config-',dir='/var/backups'))
+        os.chmod(configuration,0o700)
+        previous_sync=subprocess.run(['systemctl','is-active','--quiet','kb-skills-sync.service']).returncode==0
+        for i,name in enumerate(config_paths):
+            path=pathlib.Path(name)
+            if path.is_symlink():raise ValueError('Unsafe skills service configuration')
+            if path.exists():shutil.copy2(path,configuration/str(i))
+        subprocess.run(['/bin/bash',str(snapshot/'install-skills.sh'),'prepare'],check=True)
+    if sys.argv[1:]==['--prepare-skills-only']:raise SystemExit(0)
+    subprocess.run(['/bin/bash',str(snapshot/'upgrade-workspace.sh')],env=dict(os.environ,WEN_ENABLE_SKILL_PUBLISH='1' if SKILLS else '0'),check=True)
     if EMPLOYEES:subprocess.run(['/bin/bash',str(snapshot/'install-boss-employee.sh'),'enable'],check=True)
+except Exception:
+    if configuration is not None:
+        for i,name in enumerate(config_paths):
+            path=pathlib.Path(name);saved=configuration/str(i)
+            if saved.exists():shutil.copy2(saved,path)
+            elif path.is_file() and not path.is_symlink():path.unlink()
+        subprocess.run(['systemctl','daemon-reload'])
+        subprocess.run(['systemctl','restart' if previous_sync else 'stop','kb-skills-sync.service'])
+    raise
 finally:shutil.rmtree(snapshot)
-'''.replace('MANIFEST',repr(manifest)).replace('EMPLOYEES',repr(employees))
+'''.replace('MANIFEST',repr(manifest)).replace('EMPLOYEES',repr(employees)).replace('SKILLS',repr(skills))
     (OUT/'upgrade-verified.py').write_bytes(loader.encode('utf-8'))
     digest=hashlib.sha256(loader.encode()).hexdigest()
     command='''sudo bash -c 'set -e; d=$(mktemp -d /var/tmp/wen-loader.XXXXXX); trap "rm -f $d/run.py; rmdir $d" EXIT; install -m 600 /opt/agent-kb/workspace-release/upgrade-verified.py "$d/run.py"; echo "DIGEST  $d/run.py" | sha256sum -c -; python3 "$d/run.py"' '''.replace('DIGEST',digest).strip()
     (OUT/'root-command.txt').write_text(command,encoding='utf-8')
+    if skills:(OUT/'prepare-skills-command.txt').write_text(command.replace('python3 "$d/run.py"', 'python3 "$d/run.py" --prepare-skills-only'),encoding='utf-8')
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     print(f'Release prepared: {len(files)} explicit files; launcher SHA256 {digest}')
 
 
 if __name__=='__main__':
     import argparse
-    parser=argparse.ArgumentParser();parser.add_argument('--employees',action='store_true')
-    build(parser.parse_args().employees)
+    parser=argparse.ArgumentParser();parser.add_argument('--employees',action='store_true');parser.add_argument('--skills',action='store_true')
+    args=parser.parse_args()
+    build(args.employees,args.skills)

@@ -15,6 +15,7 @@ from .boss import Boss, Cancelled, LoginExpired, SitePolicy, Verification, Endpo
 from .report import build
 from .store import Tasks
 from .browser import prepare_browser
+from .judge import SCHEMA, build_prompt, check, merge
 
 ZONE=dt.timezone(dt.timedelta(hours=8))
 USER_AGENT='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -35,8 +36,24 @@ async def launch(pw,profile):
     # announces "HeadlessChrome" and is refused by the site before any page can load.
     options=dict(headless=True,chromium_sandbox=True,viewport={'width':1400,'height':850},
         accept_downloads=False,service_workers='block',user_agent=USER_AGENT,args=ARGS)
-    try:return await pw.chromium.launch_persistent_context(str(profile),channel='chromium',**options)
-    except Exception:return await pw.chromium.launch_persistent_context(str(profile),**options)
+    try:context=await pw.chromium.launch_persistent_context(str(profile),channel='chromium',**options)
+    except Exception:context=await pw.chromium.launch_persistent_context(str(profile),**options)
+    await apply_session(context,profile)
+    return context
+
+
+async def apply_session(context,profile):
+    """用户在自己浏览器登录后上传的登录态，应用一次就归档；有效性仍由站点接口确认。"""
+    pending=Path(os.environ.get('KB_EMPLOYEE_QUEUE','/var/lib/kb-employees'))/'session-import'/(profile.name+'.json')
+    try:
+        if pending.is_symlink() or not pending.is_file():return
+        data=json.loads(pending.read_text(encoding='utf-8'))
+        cookies=data.get('cookies') if isinstance(data,dict) else data
+        if not isinstance(cookies,list) or not cookies:return
+        await context.add_cookies(cookies)
+    except Exception:return
+    try:pending.rename(pending.with_suffix('.applied'))
+    except OSError:pass
 
 
 async def run(tasks,row):
@@ -54,7 +71,7 @@ async def run(tasks,row):
                 complete=await boss.collect(rows)
             finally:await context.close()
         if not rows:raise RuntimeError('未获取符合条件的有效职位详情；未生成成功报告')
-        result=build(rows,params,tasks.previous(row),complete=complete)
+        result=queue_judgements(tasks,row,build(rows,params,tasks.previous(row),complete=complete))
         tasks.update(ident,'completed' if complete else 'partial',f'已取得 {len(rows)} 条去重详情'+('' if complete else '；详情缺失或达到扫描上限'),progress=len(rows),result=result)
         tasks.set_state(company,owner,employee,login_state='valid',login_checked=time.time())
     except Cancelled:pass
@@ -69,6 +86,49 @@ async def run(tasks,row):
         # Raw Playwright errors can include session URLs; never store them in the web queue.
         tasks.update(ident,'partial' if rows else 'failed','采集未完成：网络、页面或接口结构异常；保留已取得的数据，可重试。',
             result=build(rows,params,tasks.previous(row),False) if rows else None)
+
+
+def open_inbox():
+    try:
+        from wen_ai_workspace.ai.inbox import Inbox
+        return Inbox() if os.environ.get('KB_INFERENCE_INBOX') else None
+    except (OSError,ValueError):
+        return None
+
+
+def queue_judgements(tasks,row,result,inbox=None):
+    """每条职位生成一个推理请求放进收件箱。没填画像就不判断（没有判断依据）。"""
+    employee=json.loads(row['parameters']).get('employee','boss_jobs')
+    profile=tasks.config(row['company'],row['owner'],employee).get('profile','')
+    inbox=inbox or open_inbox()
+    if not profile or not inbox:
+        return result
+    submitted=0
+    for job in result['jobs']:
+        try:
+            inbox.submit(employee,f"{row['id']}:{job['case_id']}",row['company'],build_prompt(job,profile),SCHEMA)
+            submitted+=1
+        except ValueError:
+            break  # 队列满或今日预算用完：剩下的职位保持“未判断”，不影响采集结果
+    return {**result,'judge_pending':submitted} if submitted else result
+
+
+def attach_judgements(tasks,inbox):
+    """把收件箱里已完成的判断校验后合并回任务结果。"""
+    for ident,result in tasks.judging():
+        states=inbox.results(result['parameters'].get('employee','boss_jobs'),ident+':')
+        verdicts={};pending=0
+        for job in result['jobs']:
+            state=states.get(f"{ident}:{job['case_id']}")
+            if not state:
+                continue
+            if state['status'] in ('queued','running'):
+                pending+=1
+            elif state['status']=='done' and state['result']:
+                verdicts[job['case_id']]=check(state['result'],job)
+        merged={**merge(result,verdicts),'judge_pending':pending}
+        if merged!=result:
+            tasks.set_result(ident,merged)
 
 
 def schedule(tasks,now):
@@ -113,11 +173,16 @@ async def main():
     if fcntl:
         lock=(tasks.root/'worker.lock').open('a+b');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     tasks.recover()
-    checked=0;probed=0
+    checked=0;probed=0;attached=0
+    inbox=open_inbox()
     while True:
         tasks.beat();row=tasks.take()
         if row:await run(tasks,row);continue
         now=dt.datetime.now(ZONE)
+        if inbox and now.timestamp()-attached>=10:
+            attached=now.timestamp()
+            try:attach_judgements(tasks,inbox)
+            except Exception:pass  # 合并失败不能拖垮采集主循环
         if now.timestamp()-checked>=CHECK_AFTER:checked=now.timestamp();schedule(tasks,now)
         if now.timestamp()-probed>=120:
             probed=now.timestamp()

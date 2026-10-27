@@ -151,14 +151,14 @@ async def test_admin_can_configure_zhipu_and_clear_independently(accounts,tmp_pa
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
         signed=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
         assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'zhipu'})).status_code==403
-        signed=await login(client);headers['X-CSRF-Token']=signed.json()['csrf']
+        signed=await login(client,'qa_platform');headers['X-CSRF-Token']=signed.json()['csrf'];headers['X-Knowledge-Path']='%E4%B8%AD%E5%9B%BD%E6%97%85%E6%B8%B8%E9%9B%86%E5%9B%A2'
         data={'provider':'zhipu','zhipu_api_key':'synthetic-web-glm-key','deepseek_api_key':'synthetic-web-ds-key'}
         response=await client.post('/api/admin/ai/settings',headers=headers,json=data)
         assert response.status_code==200,response.text
         assert response.json()['zhipu_key_configured'] and response.json()['deepseek_key_configured']
-        assert 'synthetic-web-' not in response.text and 'synthetic-web-' not in (await client.get('/api/admin/ai/settings')).text
+        assert 'synthetic-web-' not in response.text and 'synthetic-web-' not in (await client.get('/api/admin/ai/settings?knowledge_path=中国旅游集团')).text
         assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'deepseek','clear_zhipu_key':True})).status_code==200
-        assert not (await client.get('/api/admin/ai/settings')).json()['zhipu_key_configured']
+        assert not (await client.get('/api/admin/ai/settings?knowledge_path=中国旅游集团')).json()['zhipu_key_configured']
 
 
 def test_redact_zhipu_key_format():

@@ -7,8 +7,12 @@ import httpx
 import pytest
 
 
+TOKENS = {}
+
+
 @pytest.fixture
 def service(tmp_path, monkeypatch):
+    TOKENS.clear()
     root = tmp_path / 'notes'
     root.mkdir()
     inbox = tmp_path / 'inbox'
@@ -31,7 +35,7 @@ def service(tmp_path, monkeypatch):
 
 
 def headers(token='read-token'):
-    return {'Authorization': 'Bearer ' + token,
+    return {'Authorization': 'Bearer ' + TOKENS.get(token, token),
             'Accept': 'application/json, text/event-stream',
             'MCP-Protocol-Version': '2025-11-25'}
 
@@ -46,6 +50,10 @@ async def call(client, name, args=None, token='read-token'):
 
 @pytest.mark.asyncio
 async def test_auth_and_protocol(service):
+    pid=service.store.create_user('http_platform','Synthetic-http-password-2026','admin')
+    uid=service.store.create_user('http_member','Synthetic-http-password-2026','viewer','中国旅游集团',service.store.identity(pid))
+    TOKENS['read-token']=service.store.create_key(service.store.identity(uid),'read')['token']
+    TOKENS['write-token']=service.store.create_key(service.store.identity(uid),'write')['token']
     async with service.mcp.session_manager.run():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=service.app),
                                      base_url='http://127.0.0.1:18765') as c:

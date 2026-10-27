@@ -55,7 +55,7 @@ class ReviewWeb:
         try:
             session=await run_in_threadpool(self.store.session,request.cookies.get(self.wrapped.cookie))
             if not session:response=JSONResponse({'error':'请先登录管理后台'},401)
-            elif session['role']!='admin':response=JSONResponse({'error':'知识审核仅对管理员开放'},403)
+            elif session['role']!='owner':response=JSONResponse({'error':'知识审核仅对本公司负责人开放'},403)
             elif path.endswith('/decision'):
                 if request.method!='POST':response=JSONResponse({'error':'Method not allowed'},405)
                 elif request.headers.get('origin')!=self.wrapped.origin or not hmac.compare_digest(request.headers.get('x-csrf-token',''),session['csrf']):

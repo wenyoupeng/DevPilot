@@ -147,10 +147,10 @@ async def test_model_settings_admin_only_key_never_returned(accounts,tmp_path,mo
         signed=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
         assert (await client.get('/api/admin/ai/models')).status_code==403
         assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'devin'})).status_code==403
-        signed=await login(client);headers['X-CSRF-Token']=signed.json()['csrf']
+        signed=await login(client,'qa_platform');headers['X-CSRF-Token']=signed.json()['csrf'];headers['X-Knowledge-Path']='%E4%B8%AD%E5%9B%BD%E6%97%85%E6%B8%B8%E9%9B%86%E5%9B%A2'
         secret='synthetic-web-deepseek-key'
         r=await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'deepseek','deepseek_api_key':secret})
         assert r.status_code==200,r.text
         assert r.json()['deepseek_key_configured'] and secret not in r.text
-        assert secret not in (await client.get('/api/admin/ai/settings')).text
+        assert secret not in (await client.get('/api/admin/ai/settings?knowledge_path=中国旅游集团')).text
         assert (await client.get('/admin/models.js')).status_code==200

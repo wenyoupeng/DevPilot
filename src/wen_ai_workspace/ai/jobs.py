@@ -35,7 +35,7 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS worker (id INTEGER PRIMARY KEY, observed REAL, state TEXT, model TEXT);
             ''')
             columns = {row[1] for row in db.execute('PRAGMA table_info(jobs)')}
-            for name, default in [('conversation_id', "''"), ('request_id', "''"), ('context', "'[]'"), ('config', "'{}'"), ('draft_text', "''"),('claim_token',"''"),('access_scope',"''")]:
+            for name, default in [('conversation_id', "''"), ('request_id', "''"), ('context', "'[]'"), ('config', "'{}'"), ('draft_text', "''"),('claim_token',"''"),('access_scope',"''"),('factory_ready',"'1'")]:
                 if name not in columns: db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {default}")
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
@@ -116,20 +116,22 @@ class Jobs:
         if entries!=expected:raise ValueError('Unexpected queue ACL principals or permissions')
 
     def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat', expected_config_revision='', access_scope=None):
-        if source not in ('chat', 'eval'):
+        if source not in ('chat', 'eval', 'skill_factory'):
             raise ValueError('无效任务来源')
         if not isinstance(expected_config_revision,str) or (expected_config_revision and not re.fullmatch('[a-f0-9]{64}',expected_config_revision)):
             raise ValueError('无效模型配置版本')
         if not isinstance(owner, str) or not re.fullmatch('[a-z0-9_.-]{3,48}', owner):
             raise ValueError('需要有效的登录账号')
-        if kind not in {'ask', 'daily', 'weekly'}:
+        if kind not in {'ask', 'daily', 'weekly', 'skill_factory'}:
             raise ValueError('不支持的任务类型')
+        if (kind == 'skill_factory') != (source == 'skill_factory'):
+            raise ValueError('工厂任务必须使用独立来源')
         if not all(isinstance(x, str) for x in [question, start_date, end_date, work_notes]):
             raise ValueError('任务参数必须是文字')
         question, work_notes = question.strip(), work_notes.strip()
-        if len(question) > 2000 or len(work_notes) > 12000 or (kind == 'ask' and not question):
+        if len(question) > 2000 or len(work_notes) > (120000 if kind == 'skill_factory' else 12000) or (kind in ('ask', 'skill_factory') and not question):
             raise ValueError('问题限 2,000 字，工作记录限 12,000 字')
-        if kind != 'ask':
+        if kind in ('daily', 'weekly'):
             try:
                 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', start_date) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', end_date):
                     raise ValueError('Noncanonical date')
@@ -204,6 +206,8 @@ class Jobs:
             db.execute('INSERT INTO jobs(id,owner,kind,question,start_date,end_date,work_notes,status,created) '
                        "VALUES(?,?,?,?,?,?,?,'queued',?)", (job_id, owner, kind, question, start_date, end_date, work_notes, now))
             db.execute('UPDATE jobs SET company=?,source=? WHERE id=?',(company,source,job_id))
+            if kind == 'skill_factory':
+                db.execute("UPDATE jobs SET factory_ready='0' WHERE id=?", (job_id,))
             db.execute('UPDATE jobs SET access_scope=? WHERE id=?',(access,job_id))
             db.execute('UPDATE jobs SET conversation_id=?,request_id=?,context=?,config=? WHERE id=?',
                        (conversation_id,request_id,json.dumps(context,ensure_ascii=False),json.dumps(selected_config),job_id))
@@ -246,12 +250,18 @@ class Jobs:
             self._cleanup(db,time.time())
             db.execute("UPDATE jobs SET status='failed',error='处理超时或服务重启，请重新提交',finished=? "
                        "WHERE status='running' AND started<?", (time.time(), time.time() - 960))
-            row = db.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+            db.execute("UPDATE jobs SET status='failed',finished=?,error='工厂任务未完成草稿绑定，请重新提交' WHERE kind='skill_factory' AND status='queued' AND factory_ready='0' AND created<?", (time.time(), time.time()-60))
+            row = db.execute("SELECT * FROM jobs WHERE status='queued' AND (kind!='skill_factory' OR factory_ready='1') ORDER BY created LIMIT 1").fetchone()
             if row:
                 token=secrets.token_hex(16)
                 db.execute("UPDATE jobs SET status='running',started=?,claim_token=? WHERE id=?", (time.time(),token,row['id']))
                 return dict(row,claim_token=token)
         return None
+
+    def activate_factory(self, owner, job_id, company):
+        self.result(owner, job_id, company=company)
+        with self.db() as db:
+            db.execute("UPDATE jobs SET factory_ready='1' WHERE id=? AND owner=? AND company=? AND kind='skill_factory' AND status='queued'", (job_id, owner, company))
 
     def finish(self, job_id, result=None, error=None, claim_token=None):
         payload = json.dumps(result, ensure_ascii=False) if result is not None else None

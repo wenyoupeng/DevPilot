@@ -271,9 +271,81 @@ def bridge(company=None):
         except Exception:
             if isinstance(message,dict) and 'id' in message:print(json.dumps({'jsonrpc':'2.0','id':message['id'],'error':{'code':-32000,'message':'Knowledge bridge request failed; check local authentication/network, no credential logged.'}}),flush=True)
 
+def skills_request(path,company=None,limit=32*1024*1024):
+    """Keep company credentials inside the helper; never follow a credential-bearing redirect."""
+    if not path.startswith('/client/skills') or urllib.parse.urlsplit(path).netloc:
+        raise ValueError('仅允许平台技能读取接口')
+    data=profile(company);chosen=data['knowledge_path']
+    auth=key_auth(user_env(data.get('credential_env',credential_env(chosen))))
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*_args,**_kwargs):return None
+    client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    req=urllib.request.Request(ORIGIN+path,headers={'Authorization':auth})
+    try:
+        with client.open(req,timeout=60) as response:
+            raw=response.read(limit+1)
+            if len(raw)>limit:raise ValueError('技能响应超过大小限制')
+            return raw
+    except urllib.error.HTTPError as exc:
+        raise ValueError('技能读取失败（HTTP '+str(exc.code)+'），请检查公司授权、版本及本地凭据') from None
+
+
+def skills(args):
+    import io
+    import zipfile
+    if args.skill_action=='list':
+        print(skills_request('/client/skills',args.company).decode('utf-8'));return
+    if args.url:
+        parsed=urllib.parse.urlsplit(args.url)
+        if parsed.scheme+'://'+parsed.netloc!=ORIGIN or parsed.query or parsed.fragment:
+            raise ValueError('技能地址必须来自当前平台且不含查询参数或凭据')
+        match=re.fullmatch(r'/client/skills/([a-f0-9]{32})/versions/([1-9][0-9]*)/manifest',parsed.path)
+        if not match:raise ValueError('请使用技能详情页复制的版本 manifest 地址')
+        ident,version=match.groups()
+    else:
+        ident,version=args.id,str(args.version or '')
+    if not isinstance(ident,str) or not re.fullmatch('[a-f0-9]{32}',ident) or not re.fullmatch('[1-9][0-9]{0,5}',version):
+        raise ValueError('请指定 --id 与 --version，或使用 --url 版本地址')
+    base='/client/skills/'+ident+'/versions/'+version
+    manifest=json.loads(skills_request(base+'/manifest',args.company,2*1024*1024))
+    if args.skill_action=='read':
+        if not args.path:
+            print(json.dumps(manifest,ensure_ascii=False,indent=2));return
+        file=next((f for f in manifest['files'] if f['path']==args.path),None)
+        if file is None:raise ValueError('包内文件不存在')
+        raw=skills_request(base+'/files/'+urllib.parse.quote(args.path,safe='/'),args.company)
+        if hashlib.sha256(raw).hexdigest()!=file['sha256']:raise ValueError('文件哈希不一致，停止读取')
+        try:print(raw.decode('utf-8'))
+        except UnicodeError:raise ValueError('这是二进制资源，请使用 skills download') from None
+        return
+    if not args.output:raise ValueError('下载需要 --output 指定新的 ZIP 文件路径')
+    raw=skills_request(base+'/download',args.company)
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            files=archive.infolist()
+            expected={manifest['slug']+'/'+f['path']:f for f in manifest['files']}
+            if len(files)!=len(expected) or {f.filename for f in files}!=set(expected) or sum(f.file_size for f in files)>30*1024*1024:
+                raise ValueError('下载包文件清单不一致')
+            for f in files:
+                import stat
+                if f.is_dir() or stat.S_IFMT(f.external_attr>>16) not in (0,stat.S_IFREG):
+                    raise ValueError('下载包包含链接或特殊文件，停止保存')
+                content=archive.read(f)
+                if len(content)!=expected[f.filename]['size'] or hashlib.sha256(content).hexdigest()!=expected[f.filename]['sha256']:
+                    raise ValueError('下载包文件哈希不一致')
+    except zipfile.BadZipFile:raise ValueError('下载包损坏') from None
+    target=Path(args.output).absolute()
+    if target.is_symlink() or any(p.is_symlink() for p in target.parents):raise ValueError('下载目标不能是链接路径')
+    with target.open('xb') as stream:stream.write(raw)
+    print(json.dumps({'downloaded':str(target),'git_commit':manifest['git_commit'],'version':manifest['version']},ensure_ascii=False))
+
+
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','select','context','check','bridge']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','select','context','check','bridge','skills']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    parser.add_argument('skill_action',nargs='?',choices=['list','read','download'],default='list')
+    parser.add_argument('--id');parser.add_argument('--version',type=int);parser.add_argument('--path');parser.add_argument('--url');parser.add_argument('--output')
     args=parser.parse_args()
+    if args.action=='skills':skills(args);return
     if args.action=='bridge':bridge(args.company);return
     if args.action=='credential':
         auth=input_key();data=fetch_catalog(args.company,auth);args.company=data['knowledge_path'];save_key(auth,args.company)

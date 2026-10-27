@@ -1,0 +1,157 @@
+import contextvars
+import sqlite3
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from starlette.responses import JSONResponse
+
+from wen_ai_workspace.auth.store import AuthStore
+from wen_ai_workspace.api.admin import AdminWeb
+from wen_ai_workspace.platform_content import Content, RevisionConflict
+
+ORIGIN = 'https://39.105.127.172'
+PASS = 'Synthetic-content-password-2026'
+ADMIN = {'username':'admin_one','role':'admin','company':None}
+
+
+def test_prompt_seed_edit_delete_and_restart(tmp_path):
+    store = Content(tmp_path)
+    assert [p['id'] for p in store.prompts(ADMIN)['items']] == ['plan-review']
+    assert store.prompts(ADMIN,'审阅')['items']
+    p = store.prompts(ADMIN,scope='public')['items'][0]
+    updated = store.save_prompt(ADMIN,dict(p, body='<script>alert(1)</script> {{上下文}}'))
+    assert updated['body'].startswith('<script>')  # Stored as data; UI uses text nodes.
+    with pytest.raises(RevisionConflict):
+        store.save_prompt(ADMIN,dict(p, title='stale edit'))
+    with pytest.raises(RevisionConflict):
+        store.delete_prompt(ADMIN,p)
+    store.delete_prompt(ADMIN,updated)
+    assert not Content(tmp_path).prompts(ADMIN,scope='public')['items']
+    with pytest.raises(ValueError):
+        store.save_prompt(ADMIN,{'title':'','category':'研发','body':'content'})
+
+
+def test_todos_private_revision_status_and_persistence(tmp_path):
+    store = Content(tmp_path)
+    task = store.save_todo('admin_one', {'title':'想增加功能','notes':'<img src=x onerror=alert(1)>','priority':'high'})
+    assert store.todos('admin_two')['items'] == []
+    with pytest.raises(ValueError):
+        store.save_todo('admin_two', dict(task, title='steal'))
+    with pytest.raises(ValueError):
+        store.delete('todos', task, 'admin_two')
+    updated = store.save_todo('admin_one', dict(task, status='done'))
+    with pytest.raises(RevisionConflict):
+        store.save_todo('admin_one', dict(task, notes='stale overwrite'))
+    assert Content(tmp_path).todos('admin_one')['items'][0]['status'] == 'done'
+    with pytest.raises(ValueError):
+        store.save_todo('admin_one', dict(updated, status='invalid'))
+    store.delete('todos', updated, 'admin_one')
+    assert store.todos('admin_one')['items'] == []
+
+
+@pytest.fixture
+def content_app(tmp_path, monkeypatch):
+    monkeypatch.setenv('KB_SKILLS_OUTBOX', str(tmp_path / 'outbox'))
+    monkeypatch.delenv('KB_SKILLS_REQUIRE_PINNED', raising=False)
+    store = AuthStore(tmp_path / 'state', tmp_path / 'unused.json')
+    first = store.create_user('admin_one', PASS, 'admin')
+    actor = store.identity(first)
+    store.create_user('admin_two', PASS, 'admin', actor=actor)
+    store.create_user('member_one', PASS, 'viewer', '中国旅游集团', actor)
+    store.configure_company('admin_one', '第二公司', {})
+    store.create_user('member_two', PASS, 'viewer', '第二公司', actor)
+    store.create_user('owner_one', PASS, 'owner', '中国旅游集团', actor)
+    store.create_user('owner_two', PASS, 'owner', '第二公司', actor)
+    async def wrapped(scope, receive, send):
+        await JSONResponse({'error':'not found'},404)(scope,receive,send)
+    web = AdminWeb(wrapped,store,{},contextvars.ContextVar('role',default='none'),ORIGIN,
+                   lambda:{},lambda:None,contextvars.ContextVar('actor',default=''),None)
+    return web
+
+
+async def login(c, username):
+    r = await c.post('/api/admin/login',headers={'Origin':ORIGIN},json={'username':username,'password':PASS})
+    assert r.status_code == 200, r.text
+    return {'Origin':ORIGIN,'X-CSRF-Token':r.json()['csrf']}
+
+
+@pytest.mark.asyncio
+async def test_content_routes_auth_roles_owner_and_csrf(content_app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=content_app),base_url=ORIGIN) as c:
+        assert (await c.get('/api/admin/prompts')).status_code == 401
+        h = await login(c,'admin_one')
+        assert (await c.post('/api/admin/todos/save',json={'title':'missing csrf'})).status_code == 403
+        r = await c.post('/api/admin/todos/save',headers=h,json={'title':'管理员功能想法','owner':'admin_two'})
+        assert r.status_code == 200, r.text
+        task = r.json()
+        assert task['owner'] == 'admin_one'
+        r = await c.post('/api/admin/prompts/save',headers=h,json={'title':'测试模板','category':'测试','body':'任务：{{任务}}','scope':'public'})
+        assert r.status_code == 200, r.text
+        prompt = r.json()
+        assert (await c.post('/api/admin/prompts/save',headers=h,json=dict(prompt,revision=0))).status_code == 409
+        h = await login(c,'admin_two')
+        assert (await c.get('/api/admin/todos')).json()['items'] == []
+        assert (await c.post('/api/admin/todos/save',headers=h,json=dict(task,title='cross-account'))).status_code == 400
+        assert (await c.post('/api/admin/todos/delete',headers=h,json=task)).status_code == 400
+        for member in ('member_one','member_two'):
+            h = await login(c,member)
+            assert any(p['id']==prompt['id'] for p in (await c.get('/api/admin/prompts')).json()['items'])
+            assert (await c.get('/api/admin/todos')).status_code == 403
+            assert (await c.post('/api/admin/todos/save',headers=h,json={'title':'forbidden'})).status_code == 403
+            assert (await c.post('/api/admin/prompts/save',headers=h,json=prompt)).status_code == 403
+            assert (await c.post('/api/admin/prompts/delete',headers=h,json=prompt)).status_code == 403
+        h = await login(c,'admin_one')
+        assert (await c.get('/api/admin/todos')).json()['items'][0]['title'] == '管理员功能想法'
+        assert (await c.post('/api/admin/todos/save',headers=h,json=dict(task,status='done'))).status_code == 200
+        assert (await c.post('/api/admin/todos/delete',headers=h,json=task)).status_code == 409
+        assert (await c.get('/admin/content.js')).status_code == 200
+        assert (await c.get('/admin/content.css')).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_prompt_public_company_private_boundaries(content_app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=content_app),base_url=ORIGIN) as c:
+        h = await login(c,'owner_one')
+        r = await c.post('/api/admin/prompts/save',headers=h,json={'title':'公司内部','body':'公司方法','scope':'company','company':'第二公司','owner':'owner_two'})
+        assert r.status_code == 200, r.text
+        company = r.json()
+        assert company['company'] == '中国旅游集团' and company['owner'] == 'owner_one'
+        h = await login(c,'member_one')
+        visible = (await c.get('/api/admin/prompts')).json()['items']
+        assert any(p['id']==company['id'] and not p['can_edit'] for p in visible)
+        assert (await c.post('/api/admin/prompts/save',headers=h,json=company)).status_code == 403
+        assert (await c.post('/api/admin/prompts/save',headers=h,json={'title':'越权公司发布','body':'x','scope':'company'})).status_code == 403
+        private = (await c.post('/api/admin/prompts/save',headers=h,json={'title':'我的提示词','body':'私人上下文','scope':'private','owner':'member_two'})).json()
+        assert private['owner'] == 'member_one'
+        assert len((await c.get('/api/admin/prompts?scope=private')).json()['items']) == 1
+        for username in ('admin_one','owner_one','member_two','owner_two'):
+            h = await login(c,username)
+            visible = (await c.get('/api/admin/prompts')).json()['items']
+            assert not any(p['id']==private['id'] for p in visible)
+            assert (await c.post('/api/admin/prompts/delete',headers=h,json=private)).status_code == 400
+            assert (await c.post('/api/admin/prompts/save',headers=h,json=private)).status_code == 400
+            if username != 'owner_one':
+                assert not any(p['id']==company['id'] for p in visible)
+                assert (await c.post('/api/admin/prompts/delete',headers=h,json=company)).status_code == 400
+        h = await login(c,'admin_one')
+        mine = (await c.post('/api/admin/prompts/save',headers=h,json={'title':'平台私人','body':'仅本人'})).json()
+        assert mine['scope'] == 'private'
+        h = await login(c,'admin_two')
+        assert not any(p['id']==mine['id'] for p in (await c.get('/api/admin/prompts')).json()['items'])
+
+
+def test_legacy_prompt_cleanup_keeps_custom_edits_and_todos(tmp_path):
+    store = Content(tmp_path)
+    custom = store.save_prompt(ADMIN, {'title':'自定义内容','body':'不要删除','scope':'public'})
+    review = store.prompts(ADMIN,scope='public')['items'][0]
+    review = store.save_prompt(ADMIN,dict(review,body='我自己修改的审阅说明'))
+    todo = store.save_todo('admin_one',{'title':'保留待办'})
+    with store.db() as db:
+        db.execute("DELETE FROM content_meta WHERE name='prompts-simple-v2'")
+        db.execute("INSERT INTO prompts(id,title,category,summary,body,revision,updated) VALUES('tmc-troubleshooting','旧模板','旧分类','','旧正文',1,0)")
+    store = Content(tmp_path)
+    prompts = store.prompts(ADMIN)['items']
+    assert {p['id'] for p in prompts} == {'plan-review',custom['id']}
+    assert next(p for p in prompts if p['id']=='plan-review')['body'] == '我自己修改的审阅说明'
+    assert store.todos('admin_one')['items'][0]['id'] == todo['id']

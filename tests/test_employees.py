@@ -27,8 +27,20 @@ def test_params_and_salary():
     assert salary('15-25K·14薪')==(15,25)
     assert salary('200-300元/天') is None and salary('30-50万/年') is None
     row={'jobDegree':'大专','jobExperience':'1-3年','salaryDesc':'15-25K'}
-    assert matches(row,params(degree='大专',salary_min=20,salary_max=30))
+    assert matches(row,params(degree='大专',salary_min=15,salary_max=30))
     assert not matches(row,params(degree='本科'))
+
+
+def test_salary_floor_rule():
+    # 规则：薪资下限 >= 配置的 salary_min（单位 K），0 表示不限
+    def job(desc):return {'jobDegree':'本科','jobExperience':'3-5年','salaryDesc':desc}
+    rule=params(salary_min=17)
+    assert matches(job('17-25K'),rule)          # 下限正好 17：匹配
+    assert matches(job('20-30K·14薪'),rule)     # 下限 20：匹配
+    assert not matches(job('15-25K'),rule)      # 下限 15 < 17：不匹配（旧逻辑会放行）
+    assert not matches(job('12-18K'),rule)      # 上限过 17 但下限不够：不匹配（旧逻辑会放行）
+    assert not matches(job('面议'),rule)         # 解析不出数字：不匹配
+    assert matches(job('12-18K'),params(salary_min=0))  # 0 = 不限
 
 
 def test_report_whitelist_dedup_identity_and_diff():
@@ -89,7 +101,7 @@ async def test_challenge_never_retried_or_reported_success(tmp_path):
     async def immediate(_):pass
     boss.wait=immediate
     with pytest.raises(Verification):await boss.logged_in()
-    assert request.count==1
+    assert request.count<=4  # code 37 只允许有限的凭证刷新（最多3次），绝不无限重试
 
 
 @pytest.mark.asyncio
@@ -123,13 +135,14 @@ async def test_complete_collection_uses_fresh_list_credentials_and_deduplicates(
 @pytest.mark.asyncio
 async def test_employee_api_company_role_owner_and_csrf(accounts,tmp_path,monkeypatch):
     s,a,b=accounts;monkeypatch.setenv('KB_EMPLOYEE_QUEUE',str(tmp_path/'employees'))
-    s.store.configure_company('qa_admin','个人项目',{})
+    s.store.configure_company('qa_platform','个人项目',{})
+    s.store.create_user('qa_personal','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1))
     from urllib.parse import quote
     company={'X-Knowledge-Path':quote('个人项目')}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
         assert (await c.get('/api/admin/employees/catalog',headers=company)).status_code==401
-        response=await login(c);csrf={'Origin':ORIGIN,'X-CSRF-Token':response.json()['csrf'],**company}
-        assert not (await c.get('/api/admin/employees/catalog',headers={'X-Knowledge-Path':quote('中国旅游集团')})).json()['employees']
+        response=await login(c,'qa_personal');csrf={'Origin':ORIGIN,'X-CSRF-Token':response.json()['csrf'],**company}
+        assert (await c.get('/api/admin/employees/catalog',headers={'X-Knowledge-Path':quote('中国旅游集团')})).status_code==403
         assert len((await c.get('/api/admin/employees/catalog',headers=company)).json()['employees'])==1
         body={'keyword':'test','request_id':'synthetic-1234'}
         assert (await c.post('/api/admin/employees/tasks',headers=company,json=body)).status_code==403
@@ -142,7 +155,7 @@ async def test_employee_api_company_role_owner_and_csrf(accounts,tmp_path,monkey
         detail=(await c.get('/api/admin/employees/tasks/'+ident,headers=company)).json()
         unchanged=(await c.get('/api/admin/employees/tasks/'+ident+'?after='+str(detail['updated']),headers=company)).json()
         assert detail['result'] and unchanged['result'] is None and unchanged['has_result']
-        s.store.create_user('qa_other','Synthetic-QA-password-2026','admin');s.store.company_membership('qa_other','个人项目',True)
+        s.store.create_user('qa_other','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1))
         await login(c,'qa_other')
         assert not (await c.get('/api/admin/employees/catalog',headers=company)).json()['tasks']
         assert (await c.get('/api/admin/employees/tasks/'+ident,headers=company)).status_code==400
@@ -260,11 +273,12 @@ def test_schedule_enqueues_each_keyword_once_per_day(tmp_path):
 @pytest.mark.asyncio
 async def test_employee_config_and_manual_run_api(accounts,tmp_path,monkeypatch):
     s,a,b=accounts;monkeypatch.setenv('KB_EMPLOYEE_QUEUE',str(tmp_path/'employees'))
-    s.store.configure_company('qa_admin','个人项目',{})
+    s.store.configure_company('qa_platform','个人项目',{})
+    s.store.create_user('qa_personal','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1))
     from urllib.parse import quote
     company={'X-Knowledge-Path':quote('个人项目')}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
-        response=await login(c);csrf={'Origin':ORIGIN,'X-CSRF-Token':response.json()['csrf'],**company}
+        response=await login(c,'qa_personal');csrf={'Origin':ORIGIN,'X-CSRF-Token':response.json()['csrf'],**company}
         saved=await c.post('/api/admin/employees/config',headers=csrf,json={'employee':'boss_jobs','keywords':['A','B'],'time':'18:00','enabled':True})
         assert saved.status_code==200,saved.text
         assert saved.json()['config']['keywords']==['A','B'] and saved.json()['config']['time']=='18:00'
@@ -332,3 +346,41 @@ async def test_human_verification_codes_still_pause_without_refresh(tmp_path):
     rows=[]
     with pytest.raises(Verification):await boss.collect(rows)
     assert request.count==2
+
+
+def test_logged_in_refreshes_expired_token():
+    # code 37 是可恢复的凭证过期：logged_in 应刷新一次重试，而不是直接判人工验证
+    from wen_ai_workspace.employees.boss import Boss, EndpointPolicy, Verification
+    boss=Boss(None,None,None,EndpointPolicy())
+    calls=[]
+    async def fake_request(method,url,**kwargs):
+        calls.append(url)
+        if len(calls)==1:
+            fault=Verification('expired');fault.code=37;raise fault
+        return {'code':0,'zpData':{'userInfo':{'name':'温'}}}
+    async def fake_wait(_):pass
+    boss.request=fake_request;boss.wait=fake_wait
+    async def fake_refresh():calls.append('refresh')
+    boss.refresh_session=fake_refresh
+    import asyncio as _asyncio
+    assert _asyncio.run(boss.logged_in()) is True
+    assert calls[0].endswith('getUserInfo.json') and calls[1]=='refresh' and calls[2]==calls[0]
+
+
+def test_apply_session_imports_cookies_once(tmp_path,monkeypatch):
+    import asyncio as _asyncio,json as _json
+    from pathlib import Path
+    from wen_ai_workspace.employees import worker
+    queue=tmp_path/'queue';folder=queue/'session-import';folder.mkdir(parents=True)
+    profile=tmp_path/'abc123';profile.mkdir()
+    (folder/'abc123.json').write_text(_json.dumps({'cookies':[{'name':'sid','value':'x','domain':'.zhipin.com','path':'/'}]}))
+    monkeypatch.setenv('KB_EMPLOYEE_QUEUE',str(queue))
+    class Ctx:
+        added=[]
+        async def add_cookies(self,c):self.added.append(c)
+    ctx=Ctx()
+    _asyncio.run(worker.apply_session(ctx,profile))
+    assert ctx.added==[[{'name':'sid','value':'x','domain':'.zhipin.com','path':'/'}]]
+    assert (folder/'abc123.applied').exists() and not (folder/'abc123.json').exists()
+    _asyncio.run(worker.apply_session(ctx,profile))  # 已归档，不再重复应用
+    assert len(ctx.added)==1

@@ -11,7 +11,7 @@ from wen_ai_workspace.clients.catalog import catalog
 
 
 def personal(s):
-    s.store.configure_company('qa_admin','个人项目',{})
+    s.store.configure_company('qa_platform','个人项目',{})
     root=s.kb.root.parent/'个人项目';root.mkdir();(root/'00-知识库首页.md').write_text('personal only')
     (s.inbox.root/'个人项目').mkdir()
     return root
@@ -21,7 +21,7 @@ def personal(s):
 async def test_company_endpoint_key_and_parameter_binding(accounts):
     s,a,b=accounts;personal(s)
     owner={'id':a,'username':'qa_admin','role':'admin'}
-    old=s.store.create_key(owner,'original');new=s.store.create_key(owner,'personal','个人项目')
+    old=s.store.create_key(owner,'original');pid=s.store.create_user('personal_owner','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1));new=s.store.create_key(s.store.identity(pid),'personal','个人项目')
     ident=s.store.company_id('个人项目');endpoint='/mcp/'+ident
     request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'kb_read','arguments':{'path':'00-知识库首页.md'}}}
     async with s.mcp.session_manager.run():
@@ -37,7 +37,7 @@ async def test_company_endpoint_key_and_parameter_binding(accounts):
             r=await c.get('/client/connection?knowledge_path=中国旅游集团',headers=headers(new['token']));assert r.status_code==403
             await login(c,'qa_viewer')
             assert [r['name'] for r in (await c.get('/api/admin/companies')).json()['companies']]==['中国旅游集团']
-            assert (await c.get('/api/admin/overview',headers={'X-Knowledge-Path':'%E4%B8%AA%E4%BA%BA%E9%A1%B9%E7%9B%AE'})).status_code==400
+            assert (await c.get('/api/admin/overview',headers={'X-Knowledge-Path':'%E4%B8%AA%E4%BA%BA%E9%A1%B9%E7%9B%AE'})).status_code==403
 
 
 def test_company_models_secrets_and_revision_independent(tmp_path,monkeypatch):
