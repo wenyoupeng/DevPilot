@@ -56,7 +56,12 @@ async def account_api(web, request, user, action, body, post):
         return JSONResponse({'platform': True, 'companies': len(store.companies()),
                              'accounts': len(store.users()), 'worker': web.jobs().worker_status(),
                              'events': store.events(), 'statistics': store.statistics(), 'tools': [], 'status': {}})
-    if action in ('ai/settings', 'ai/models'):
+    if action.startswith('proxy/'):
+        if not post:
+            return JSONResponse({'error': '请求方法不支持'},405)
+        from wen_ai_workspace.api.proxy import proxy_api
+        return await run_in_threadpool(proxy_api, action, body)
+    if action in ('ai/settings', 'ai/models', 'ai/connection'):
         from urllib.parse import unquote
         company = (unquote(request.headers.get('x-knowledge-path', '')) or body.get('knowledge_path')
                    or request.query_params.get('knowledge_path', ''))
@@ -66,7 +71,12 @@ async def account_api(web, request, user, action, body, post):
             result = web.jobs().settings(body if post else None, company)
             if post:
                 store.audit(user['username'], 'ai_settings_updated', True)
-        else:
+        elif action == 'ai/models':
             result = web.jobs().request_models(company) if post else web.jobs().models(company)
+        else:
+            if not post:
+                return JSONResponse({'error': '请求方法不支持'}, 405)
+            from wen_ai_workspace.ai.connection_test import check
+            result = await run_in_threadpool(check, web.jobs(), company, body)
         return JSONResponse(result)
     return JSONResponse({'error': '平台管理员不能访问公司业务，请使用公司账号'}, 403)

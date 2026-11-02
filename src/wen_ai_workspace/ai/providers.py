@@ -15,7 +15,8 @@ import time
 from jsonschema import validate, ValidationError
 
 DEFAULTS = {'provider': 'codex', 'codex_model': 'gpt-6-luna', 'devin_model': 'swe-2-high',
-            'deepseek_model': 'deepseek-flash', 'zhipu_model': 'glm-4.7-flash', 'retries': 2, 'fallback_enabled': False}
+            'deepseek_model': 'deepseek-flash', 'zhipu_model': 'glm-4.7-flash', 'custom_model': 'glm-5.3',
+            'custom_base_url': '', 'retries': 2, 'fallback_enabled': False}
 
 
 def settings(value):
@@ -24,11 +25,20 @@ def settings(value):
     result = dict(DEFAULTS, **value)
     if 'provider' not in value and 'fallback_enabled' not in value:
         result['fallback_enabled']=True  # Preserve historical queued/configured takeover policy.
-    if result['provider'] not in ('codex', 'devin', 'deepseek', 'zhipu') or type(result['fallback_enabled']) is not bool:
+    if result['provider'] not in ('codex', 'devin', 'deepseek', 'zhipu', 'custom') or type(result['fallback_enabled']) is not bool:
         raise ValueError('无效引擎或备用引擎设置')
     for key in ('codex_model', 'devin_model', 'deepseek_model', 'zhipu_model'):
         if not isinstance(result[key], str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,79}', result[key]):
             raise ValueError('模型名称只能包含小写字母、数字、点、下划线和短横线')
+    if not isinstance(result['custom_model'],str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}',result['custom_model']):
+        raise ValueError('自定义模型标识格式无效')
+    if not isinstance(result['custom_base_url'],str):
+        raise ValueError('API 地址格式无效')
+    if result['custom_base_url']:
+        from wen_ai_workspace.ai.custom_endpoint import normalize_base
+        result['custom_base_url']=normalize_base(result['custom_base_url'])
+    elif result['provider']=='custom':
+        raise ValueError('请输入自定义 API 地址')
     if type(result['retries']) is not int or not 0 <= result['retries'] <= 2:
         raise ValueError('重试次数限 0–2')
     return result
@@ -288,7 +298,7 @@ class Router:
     """One-way takeover. Diagnostics are data, never executable repair instructions."""
     def __init__(self, jobs, job, run_root, binary, policy, call=invoke, sleep=time.sleep):
         self.jobs,self.job,self.root,self.binary,self.policy,self.call,self.sleep = jobs,job,run_root,binary,policy,call,sleep
-        if not isinstance(job.get('config','{}'),str) or len(job.get('config','{}'))>1024:
+        if not isinstance(job.get('config','{}'),str) or len(job.get('config','{}'))>2048:
             raise ValueError('无效模型配置快照')
         snapshot=json.loads(job.get('config') or '{}')
         self.credential_revision=snapshot.pop('credential_revision', '')
@@ -296,7 +306,7 @@ class Router:
         self.config = settings(snapshot)
         # Internal inference requests snapshot configuration when claimed, rather than
         # entering the public jobs queue. Bind their API credential at the same point.
-        if not self.credential_revision and job.get('id','').startswith('inbox-') and self.config['provider'] in ('deepseek','zhipu'):
+        if not self.credential_revision and job.get('id','').startswith('inbox-') and self.config['provider'] in ('deepseek','zhipu','custom'):
             self.credential_revision=jobs.settings(company=job['company'])[self.config['provider']+'_credential_revision']
         self.provider = self.config['provider']
         if self.provider == 'codex' and self.config['fallback_enabled'] and jobs.circuit_open(): self.provider='devin'
@@ -324,11 +334,12 @@ class Router:
                 try:
                     kwargs={'timeout':min(180,remaining)}
                     call=self.call
-                    if provider in ('deepseek','zhipu'):
+                    if provider in ('deepseek','zhipu','custom'):
                         from wen_ai_workspace.ai.chat_completions import invoke_api
                         # Injected calls remain available for isolated provider routing tests.
                         if call is invoke: call=invoke_api
                         kwargs['api_key']=self.jobs.api_key(self.credential_revision,self.job.get('company','中国旅游集团'),provider=provider)
+                        if provider=='custom': kwargs['base_url']=self.config['custom_base_url']
                     result=call(provider,model,self.policy+'\n'+prompt+diagnostic,schema,self.root,self.binary,
                         self.cancelled, self.emit if stage=='answer' else lambda *_:None, **kwargs)
                     self.attempts.append({'provider':provider,'model':model,'stage':stage,'attempt':attempt,'at':stamp,'status':'done'})

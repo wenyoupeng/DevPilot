@@ -1,0 +1,11 @@
+[Unit]
+Description=Private proxy control socket
+[Socket]
+ListenStream=/run/wen-proxy-control/control.sock
+SocketUser=agentops
+SocketGroup=kb-mcp
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=true
+[Install]
+WantedBy=sockets.target

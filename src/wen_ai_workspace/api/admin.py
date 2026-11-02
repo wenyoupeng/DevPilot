@@ -104,7 +104,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'proxy.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name)
 
@@ -191,7 +191,9 @@ class AdminWeb:
             account_response = await account_api(self, request, user, action, body, post)
             if account_response is not None:
                 return account_response
-            if action in ('ai/settings', 'ai/models'):
+            if action.startswith('proxy/'):
+                return JSONResponse({'error':'代理设置仅对平台管理员开放'},403)
+            if action in ('ai/settings', 'ai/models', 'ai/connection'):
                 return JSONResponse({'error':'模型配置仅对平台管理员开放'},403)
             if not company:
                 choices=self.store.companies(user['username'])

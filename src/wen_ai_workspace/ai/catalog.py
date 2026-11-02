@@ -51,12 +51,12 @@ def devin_models(root):
         return model_rows([v for f in value.get('families',[]) for v in f.get('variants',[])],'model_uid','label')
 
 
-def model_rows(items, id_key='id', label_key='name'):
+def model_rows(items, id_key='id', label_key='name', pattern='[a-z0-9][a-z0-9._-]{0,79}'):
     result={}
     for row in items:
         if not isinstance(row,dict):continue
         ident=row.get(id_key)
-        if isinstance(ident,str) and re.fullmatch('[a-z0-9][a-z0-9._-]{0,79}',ident):
+        if isinstance(ident,str) and re.fullmatch(pattern,ident):
             result[ident]={'id':ident,'name':str(row.get(label_key) or ident)[:120]}
         if len(result)>=1000:break
     return list(result.values())
