@@ -51,6 +51,7 @@ dropin=/etc/systemd/system/kb-mcp.service.d/50-workspace.conf
 ai_active=$(systemctl is-active kb-ai.service || true)
 employee_active=$(systemctl is-active kb-employee.service || true)
 skills_active=$(systemctl is-active kb-skills-sync.service || true)
+proxy_control_active=$(systemctl is-active wen-proxy-control.service || true)
 https_active=$(systemctl is-active kb-https.service || true)
 https_changed=0
 https_config=/etc/kb-https/Caddyfile
@@ -110,6 +111,7 @@ PY
     # Never delete retained state; remove only an empty directory created by this upgrade.
     [[ "$personal_state_existed" == 1 ]] || rmdir -- "$personal_state" 2>/dev/null || true
     systemctl daemon-reload; systemctl start kb-mcp.service || true
+    [[ "$proxy_control_active" != active ]] || systemctl restart wen-proxy-control.service || true
     if [[ "$https_changed" == 1 ]]; then cp -a "$backup/Caddyfile" "$https_config"; [[ "$https_active" != active ]] || systemctl restart kb-https.service || true; fi
     [[ "$ai_active" != active ]] || systemctl start kb-ai.service || true
     [[ "$employee_active" != active ]] || systemctl start kb-employee.service || true
@@ -256,6 +258,7 @@ PY
         fi
         [[ "$employee_active" != active ]] || systemctl start kb-employee.service
         [[ "$skills_active" != active ]] || systemctl start kb-skills-sync.service
+        [[ "$proxy_control_active" != active ]] || systemctl restart wen-proxy-control.service
         [[ "$timer_active" != active ]] || statusctl start kb-status-snapshot.timer
         echo; echo "Wen AI Workspace ready. Backup: $backup"; exit 0
     fi

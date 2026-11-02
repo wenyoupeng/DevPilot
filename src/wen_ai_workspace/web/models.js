@@ -2,22 +2,64 @@
 async function renderModels(root){
  const epoch=navigationEpoch,live=()=>root.isConnected&&epoch===navigationEpoch&&currentView==='models';
  const config=await api('ai/settings');let catalog=await api('ai/models');if(!live())return;
- const form=el('form','model-form'),intro=el('div','model-intro');intro.append(el('h2','','让问答与评测使用同一套模型'),el('p','muted','这是当前公司的独立模型配置，不影响其他公司。新问答、日报周报和端到端问答评测统一使用这里的选择；检索评测不调用大模型。已有任务保留提交时的配置。'));root.append(intro);if(config.configured===false)intro.append(el('p','guide','当前公司尚未配置模型，请选择后保存。不会继承其他公司的 API Key。'));
- const panel=card('选择引擎'),provider=el('select');provider.name='provider';
- const names={codex:'Codex CLI',devin:'Devin CLI',deepseek:'DeepSeek API',zhipu:'智谱 API（GLM）'};
- Object.entries(names).forEach(([id,name])=>{const option=el('option','',name);option.value=id;provider.append(option);});provider.value=config.provider;
- const engineLabel=el('label','','当前引擎');engineLabel.append(provider);panel.append(engineLabel);
- const fields={};const modelWrap=el('div','model-fields');
- Object.keys(names).forEach(id=>{const wrap=el('section','model-provider'),label=el('label','',names[id]+' 模型（可选择或输入标识）'),input=el('input'),list=el('datalist');list.id='model-options-'+id;input.setAttribute('list',list.id);input.name=id+'_model';input.value=config[id+'_model'];input.maxLength=80;input.required=true;input.pattern='[a-z0-9](?:[a-z0-9._]|-){0,79}';label.append(input);const hint=el('p','muted model-catalog-status');wrap.append(label,list,hint);fields[id]={wrap,input,list,hint};modelWrap.append(wrap);});
- const refresh=button('刷新模型目录',async()=>{await api('ai/models',{});message.textContent='已请求刷新，服务器会在空闲时读取 CLI / API 目录，不会运行问答。';
-  const before=Object.values(catalog).map(x=>x.updated||0).join(',');for(let i=0;i<20&&live();i++){await new Promise(r=>setTimeout(r,3000));if(!live())return;const updated=await api('ai/models');catalog=updated;fillCatalog();if(Object.values(updated).map(x=>x.updated||0).join(',')!==before){message.textContent='模型目录已更新。各引擎可能分批完成，可稍后再次查看。';return;}}if(live())message.textContent='刷新仍在等待或处理中，可稍后重新打开此页查看。';},'secondary');
- panel.append(modelWrap,refresh,el('p','guide','候选来自 CLI / API 目录；实际可用性以账号权限和运行结果为准。可输入目录中尚未出现的模型标识。'));
- const secrets={};for(const id of ['deepseek','zhipu']){const secret=card(names[id]+' 凭据'),status=el('p','model-key-status',config[id+'_key_configured']?'已配置 API Key，明文不会回显。':'尚未配置 API Key。'),key=el('input');key.type='password';key.name=id+'_api_key';key.autocomplete='new-password';key.maxLength=512;key.placeholder='输入新 Key；留空保留原 Key';const keyLabel=el('label','','API Key');keyLabel.append(key);
- const clear=el('input');clear.type='checkbox';clear.name='clear_'+id+'_key';const clearLabel=el('label','model-check');clearLabel.append(clear,document.createTextNode('清除已保存的 Key（需先切换到其他引擎）'));secret.append(status,keyLabel,clearLabel,el('p','guide',id==='zhipu'?'使用智谱 BigModel 的模型标准 API Key。后端加密保存，明文不会回显；GLM Coding Plan 套餐 Key 不能替代标准 API Key。':'后端加密保存，任务记录和模型配置快照不包含明文 Key。'));key.oninput=()=>{if(key.value)clear.checked=false;};clear.onchange=()=>{if(clear.checked)key.value='';};secrets[id]={secret,status,key,clear};}
- const advanced=card('失败处理'),retries=el('input');retries.type='number';retries.min=0;retries.max=2;retries.value=config.retries;retries.required=true;const retryLabel=el('label','','临时网络或限流错误重试次数（0–2）');retryLabel.append(retries);const fallback=el('input');fallback.type='checkbox';fallback.checked=config.fallback_enabled;const fallbackLabel=el('label','model-check');fallbackLabel.append(fallback,document.createTextNode('Codex 失败后允许 Devin 接管（使用上方 Devin 模型）'));advanced.append(retryLabel,fallbackLabel);
- const message=el('p','model-message');message.setAttribute('role','status');const save=el('button','primary','保存模型配置');save.type='submit';const actions=el('div','actions');actions.append(save);form.append(panel,...Object.values(secrets).map(s=>s.secret),advanced,message,actions);root.append(form);
- function fillCatalog(){Object.entries(fields).forEach(([id,field])=>{field.list.replaceChildren();for(const model of catalog[id]?.models||[]){const o=el('option');o.value=model.id;o.label=model.name;field.list.append(o);}field.hint.textContent=catalog[id]?.error||(catalog[id]?.models?.length?(catalog[id].source==='official_docs'?'官方文档模型候选，实际可用性以账号权限和调用结果为准。':`${catalog[id].models.length} 个候选 · 更新于 ${new Date(catalog[id].updated*1000).toLocaleString('zh-CN')}`):'尚未读取目录。可填写模型标识，或刷新目录。');});}
- function visibility(){Object.entries(fields).forEach(([id,field])=>{field.wrap.hidden=id!==provider.value&&!(provider.value==='codex'&&fallback.checked&&id==='devin');});fallbackLabel.hidden=provider.value!=='codex';}
- provider.onchange=()=>{fallback.checked=false;visibility();};fallback.onchange=visibility;fillCatalog();visibility();
- form.onsubmit=async event=>{event.preventDefault();save.disabled=true;message.className='model-message';message.textContent='正在保存…';try{const body={provider:provider.value,retries:Number(retries.value),fallback_enabled:provider.value==='codex'&&fallback.checked,expected_config_revision:config.config_revision};Object.entries(fields).forEach(([id,f])=>body[id+'_model']=f.input.value.trim());Object.entries(secrets).forEach(([id,s])=>{if(s.key.value)body[id+'_api_key']=s.key.value;if(s.clear.checked)body['clear_'+id+'_key']=true;});const updated=await api('ai/settings',body);if(!live())return;Object.assign(config,updated);Object.entries(secrets).forEach(([id,s])=>{s.key.value='';s.clear.checked=false;s.status.textContent=updated[id+'_key_configured']?'已配置 API Key，明文不会回显。':'尚未配置 API Key。';});message.textContent='已保存。新问答、日报周报和新评测任务将使用 '+names[updated.provider]+' / '+updated[updated.provider+'_model']+'。';toast('模型配置已保存');}catch(error){if(live()){message.className='error';message.textContent=error.message;}}finally{save.disabled=false;}};
+ const names={codex:'Codex CLI',devin:'Devin CLI',deepseek:'DeepSeek API',zhipu:'智谱 API（GLM）',custom:'自定义 API'};
+ const values=Object.fromEntries(Object.keys(names).map(id=>[id,config[id+'_model']||'']));
+ const draftKeys={deepseek:'',zhipu:'',custom:''},cleared={deepseek:false,zhipu:false,custom:false};let generation=0;
+ const form=el('form','model-console'),head=el('div','model-console-head');
+ head.append(el('div','model-console-mark','AI'),el('div','model-console-heading'));
+ head.lastChild.append(el('h2','','模型配置'),el('p','muted','选择当前公司使用的引擎和模型，新任务会使用保存后的配置。'));
+ const shell=el('section','model-console-panel'),grid=el('div','model-console-grid');
+ const provider=el('select');provider.name='provider';Object.entries(names).forEach(([id,name])=>{const o=el('option','',name);o.value=id;provider.append(o);});provider.value=config.provider;
+ const engineLabel=el('label','model-console-field','引擎');engineLabel.append(provider);
+ const modelLabel=el('label','model-console-field','模型'),model=el('select');model.name='model';modelLabel.append(model);
+ const modelHint=el('p','model-console-help');modelLabel.append(modelHint);grid.append(engineLabel,modelLabel);
+ const customWrap=el('label','model-console-field model-custom','自定义模型标识'),custom=el('input');custom.maxLength=80;custom.placeholder='例如 glm-4.7-flash';customWrap.append(custom);customWrap.hidden=true;
+ const addressWrap=el('label','model-console-field model-custom','API 地址'),address=el('input');address.type='url';address.maxLength=256;address.placeholder='https://example.com/v1';address.value=config.custom_base_url||'';addressWrap.append(address,el('span','model-console-help','填写服务的 API 根地址，通常以 /v1 结尾。'));addressWrap.hidden=true;
+ const credential=el('div','model-console-credential'),keyLabel=el('label','model-console-field','API Key'),key=el('input');key.type='password';key.autocomplete='new-password';key.maxLength=512;key.placeholder='输入新 Key，留空使用已保存的 Key';keyLabel.append(key);
+ const keyStatus=el('p','model-console-help'),clear=el('input');clear.type='checkbox';const clearLabel=el('label','model-console-check');clearLabel.append(clear,document.createTextNode('保存时清除已保存的 Key'));credential.append(keyLabel,keyStatus,clearLabel);
+ const result=el('p','model-console-result');result.setAttribute('role','status');
+ function invalidate(){generation++;result.textContent='';result.className='model-console-result';}
+ function selectedModel(){return model.value==='__custom__'?custom.value.trim():model.value;}
+ function fillModels(id){
+  const current=values[id];model.replaceChildren();const rows=catalog[id]?.models||[];let found=false;
+  for(const row of rows){const o=el('option','',row.name&&row.name!==row.id?row.name+'（'+row.id+'）':row.id);o.value=row.id;model.append(o);if(row.id===current)found=true;}
+  if(current&&!found){const o=el('option','',current+'（当前配置）');o.value=current;model.prepend(o);}
+  const other=el('option','','输入其他模型…');other.value='__custom__';model.append(other);
+  model.value=current||'__custom__';custom.value=current;customWrap.hidden=model.value!=='__custom__';custom.disabled=customWrap.hidden;
+  modelHint.textContent=rows.length?(catalog[id]?.source==='official_docs'?'文档候选，是否可用以测试结果为准。':`已读取 ${rows.length} 个候选模型。`):'暂无模型目录，可读取模型或输入其他模型。';
+ }
+ const discover=button('读取模型',async()=>{
+  const id=provider.value,version=generation;result.textContent='正在读取模型…';
+  try{
+   if(id==='deepseek'||id==='custom'){
+    if(clear.checked)throw Error('请取消清除 Key，或输入新 Key 后读取。');
+    const data=await api('ai/connection',{provider:id,operation:'models',api_key:key.value,...(id==='custom'?{base_url:address.value.trim()}:{})});
+    if(!live()||version!==generation)return;if(!data.ok)throw Error(data.message);catalog[id]={models:data.models,source:'official_api'};fillModels(id);result.textContent=`已读取 ${data.models.length} 个模型，请在下拉框中选择。`;
+   }else{
+    await api('ai/models',{});const before=catalog[id]?.updated||0;
+    for(let i=0;i<20&&live()&&version===generation;i++){await new Promise(r=>setTimeout(r,3000));const data=await api('ai/models');if(!live()||version!==generation)return;catalog=data;if((data[id]?.updated||0)!==before){fillModels(id);result.textContent=data[id]?.error||'模型目录已更新。';return;}}
+    if(live()&&version===generation)result.textContent='读取仍在进行，可稍后重试。';
+   }
+  }catch(e){if(live()&&version===generation){result.className='model-console-result is-error';result.textContent=e.message;}}
+ },'secondary');
+ const test=button('测试连接',async()=>{
+  const id=provider.value,version=generation;if(clear.checked){result.className='model-console-result is-error';result.textContent='请取消清除 Key，或输入新 Key 后测试。';return;}
+  result.textContent='正在测试 Key 和模型…';try{const data=await api('ai/connection',{provider:id,operation:'test',model:selectedModel(),api_key:key.value,...(id==='custom'?{base_url:address.value.trim()}:{})});if(live()&&version===generation){result.className='model-console-result '+(data.ok?'is-success':'is-error');result.textContent=data.message;}}catch(e){if(live()&&version===generation){result.className='model-console-result is-error';result.textContent=e.message;}}
+ },'secondary');
+ const tools=el('div','model-console-tools');tools.append(discover,test);shell.append(grid,customWrap,addressWrap,credential,tools,result);
+ const advanced=el('details','model-advanced'),summary=el('summary','','高级设置'),advancedBody=el('div','model-advanced-body');
+ const retries=el('select');[0,1,2].forEach(n=>{const o=el('option','',n+' 次');o.value=String(n);retries.append(o);});retries.value=String(config.retries);const retryLabel=el('label','model-console-field','临时错误重试');retryLabel.append(retries);
+ const fallback=el('input');fallback.type='checkbox';fallback.checked=config.fallback_enabled;const fallbackLabel=el('label','model-console-check');fallbackLabel.append(fallback,document.createTextNode('Codex 失败后允许 Devin 接管'));
+ const fallbackField=el('label','model-console-field','备用 Devin 模型'),fallbackSelect=el('select');fallbackField.append(fallbackSelect);advancedBody.append(retryLabel,fallbackLabel,fallbackField);advanced.append(summary,advancedBody);
+ function fillFallback(){fallbackSelect.replaceChildren();const current=values.devin,rows=catalog.devin?.models||[];if(current&&!rows.some(x=>x.id===current)){const o=el('option','',current);o.value=current;fallbackSelect.append(o);}for(const x of rows){const o=el('option','',x.id);o.value=x.id;fallbackSelect.append(o);}fallbackSelect.value=current;}
+ const save=el('button','primary','保存配置');save.type='submit';const footer=el('div','model-console-footer'),saveStatus=el('p','model-console-save-status');saveStatus.setAttribute('role','status');footer.append(save,saveStatus);form.append(head,shell,advanced,footer);root.append(form);
+ function visibility(){const id=provider.value,isApi=Object.hasOwn(draftKeys,id);credential.hidden=!isApi;addressWrap.hidden=id!=='custom';address.required=id==='custom';address.disabled=id!=='custom';test.hidden=!isApi;discover.textContent=id==='zhipu'?'刷新候选模型':'读取模型';fallbackLabel.hidden=id!=='codex';fallbackField.hidden=id!=='codex'||!fallback.checked;if(isApi){key.value=draftKeys[id];clear.checked=cleared[id];keyStatus.textContent=clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key；留空继续使用。':'尚未保存 Key。')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');}fillModels(id);fillFallback();}
+ provider.onchange=()=>{invalidate();visibility();};
+ model.onchange=()=>{invalidate();if(model.value==='__custom__'){custom.value=values[provider.value];customWrap.hidden=false;custom.disabled=false;custom.focus();}else{values[provider.value]=model.value;customWrap.hidden=true;custom.disabled=true;}};
+ custom.oninput=()=>{values[provider.value]=custom.value.trim();invalidate();};
+ address.oninput=()=>{delete catalog.custom;invalidate();};
+ key.oninput=()=>{const id=provider.value;draftKeys[id]=key.value;if(key.value){cleared[id]=false;clear.checked=false;}invalidate();};
+ clear.onchange=()=>{const id=provider.value;cleared[id]=clear.checked;if(clear.checked){draftKeys[id]='';key.value='';}keyStatus.textContent=clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key；留空继续使用。':'尚未保存 Key。')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');invalidate();};
+ fallback.onchange=visibility;fallbackSelect.onchange=()=>{values.devin=fallbackSelect.value;};visibility();
+ form.onsubmit=async event=>{event.preventDefault();const id=provider.value,chosen=selectedModel(),pattern=id==='custom'?/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/:/^[a-z0-9][a-z0-9._-]{0,79}$/;if(!pattern.test(chosen)){saveStatus.className='error';saveStatus.textContent='请选择或输入有效模型标识。';return;}values[id]=chosen;save.disabled=true;saveStatus.className='model-console-save-status';saveStatus.textContent='正在保存…';try{const body={provider:id,retries:Number(retries.value),fallback_enabled:id==='codex'&&fallback.checked,expected_config_revision:config.config_revision,custom_base_url:address.value.trim()};Object.entries(values).forEach(([name,value])=>body[name+'_model']=value);Object.keys(draftKeys).forEach(name=>{if(draftKeys[name])body[name+'_api_key']=draftKeys[name];if(cleared[name])body['clear_'+name+'_key']=true;});const updated=await api('ai/settings',body);if(!live())return;Object.assign(config,updated);Object.keys(draftKeys).forEach(name=>{draftKeys[name]='';cleared[name]=false;});visibility();invalidate();saveStatus.textContent='已保存，新任务将使用 '+names[id]+' / '+chosen+'。';toast('模型配置已保存');}catch(e){if(live()){saveStatus.className='error';saveStatus.textContent=e.message;}}finally{save.disabled=false;}};
 }

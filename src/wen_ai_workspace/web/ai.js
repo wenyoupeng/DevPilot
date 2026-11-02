@@ -136,7 +136,7 @@ async function renderAI(root){
   on('snapshot',event=>{const x=JSON.parse(event.data);reconnectFailures=0;text=x.text||'';draft.textContent=text;label.textContent=statusText(x.status);scrollBottom();});
   on('delta',event=>{text+=JSON.parse(event.data).text;draft.textContent=text;scrollBottom();});
   on('reset',()=>{text='';draft.textContent='';});
-  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=({codex:'Codex',devin:'Devin',deepseek:'DeepSeek',zhipu:'智谱'}[x.provider]||x.provider)+' 正在'+(x.stage==='select'?'查阅资料':'整理回答');});
+  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=({codex:'Codex',devin:'Devin',deepseek:'DeepSeek',zhipu:'智谱',custom:'自定义 API'}[x.provider]||x.provider)+' 正在'+(x.stage==='select'?'查阅资料':'整理回答');});
   on('attempt',event=>{const x=JSON.parse(event.data);if(x.status==='failed')label.textContent=x.provider+' 未完成本次调用，正在处理';});
   on('retry',event=>{const x=JSON.parse(event.data);label.textContent=x.wait_seconds+'秒后重试';});
   on('fallback',event=>{const x=JSON.parse(event.data);label.textContent='Devin 正在接管任务';});

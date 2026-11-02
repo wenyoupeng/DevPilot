@@ -183,7 +183,7 @@ class Jobs:
                 raise ValueError('模型配置已变化，请重新启动整次评测，避免混用引擎')
             if not public['configured']:raise ValueError('请先配置当前公司的模型')
             selected_config['config_revision']=public['config_revision']
-            if selected_config['provider'] in ('deepseek','zhipu'):
+            if selected_config['provider'] in ('deepseek','zhipu','custom'):
                 if not public[selected_config['provider']+'_key_configured']: raise ValueError('请先在模型配置保存所选引擎的 API Key')
                 selected_config['credential_revision']=public['credential_revision']
             pages = db.execute('PRAGMA page_count').fetchone()[0] - db.execute('PRAGMA freelist_count').fetchone()[0]
@@ -385,11 +385,11 @@ class Jobs:
     @classmethod
     def _public_settings(cls, db,company='中国旅游集团'):
         config=cls._settings(db,company)
-        revisions={r['provider']:r['revision'] for r in db.execute("SELECT provider,revision FROM company_secrets WHERE company=? AND provider IN ('deepseek','zhipu')",(company,))}
-        revision=revisions.get(config['provider'] if config['provider']=='zhipu' else 'deepseek','')
+        revisions={r['provider']:r['revision'] for r in db.execute("SELECT provider,revision FROM company_secrets WHERE company=? AND provider IN ('deepseek','zhipu','custom')",(company,))}
+        revision=revisions.get(config['provider'] if config['provider'] in ('zhipu','custom') else 'deepseek','')
         config_revision=hashlib.sha256(json.dumps([company,config,revisions],sort_keys=True).encode()).hexdigest()
         flags={}
-        for provider in ('deepseek','zhipu'):
+        for provider in ('deepseek','zhipu','custom'):
             flags[provider+'_key_configured']=provider in revisions
             flags[provider+'_credential_revision']=revisions.get(provider,'')
         return dict(config,**flags,configured=company=='中国旅游集团' or bool(db.execute('SELECT 1 FROM company_settings WHERE company=?',(company,)).fetchone()),credential_revision=revision,config_revision=config_revision)
@@ -400,7 +400,7 @@ class Jobs:
                 db.execute('BEGIN IMMEDIATE')
                 if not isinstance(value,dict):raise ValueError('无效模型配置')
                 value=dict(value)
-                credentials={p:(value.pop(p+'_api_key',None),value.pop('clear_'+p+'_key',False)) for p in ('deepseek','zhipu')}
+                credentials={p:(value.pop(p+'_api_key',None),value.pop('clear_'+p+'_key',False)) for p in ('deepseek','zhipu','custom')}
                 expected=value.pop('expected_config_revision',None)
                 current=self._public_settings(db,company)
                 if expected is not None and expected != current['config_revision']:raise ValueError('设置已被修改，请刷新页面后重试')
@@ -419,7 +419,7 @@ class Jobs:
             return self._public_settings(db,company)
 
     def api_key(self, revision,company='中国旅游集团',provider='deepseek'):
-        if provider not in ('deepseek','zhipu'):raise ValueError('无效 API 引擎')
+        if provider not in ('deepseek','zhipu','custom'):raise ValueError('无效 API 引擎')
         with self.db() as db:
             row=db.execute('SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
         if not row or not revision or row['revision']!=revision:raise ValueError('API Key 已清除或更换，请重新提交任务')

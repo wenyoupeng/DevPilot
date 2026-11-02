@@ -8,6 +8,7 @@ from wen_ai_workspace.ai.providers import InferenceError, markdown_prefix, redac
 ENDPOINTS={
     'deepseek':('https://api.deepseek.com/chat/completions','DeepSeek'),
     'zhipu':('https://open.bigmodel.cn/api/paas/v4/chat/completions','智谱'),
+    'custom':('', '自定义 API'),
 }
 
 
@@ -41,20 +42,30 @@ def response_error(provider,status,raw,api_key,retry_after=''):
 
 
 def invoke_api(provider, model, prompt, schema, run_root, binary, cancelled, emit,
-                    timeout=180, api_key=None, transport=None):
+                    timeout=180, api_key=None, transport=None, base_url=None):
     if provider not in ENDPOINTS:raise ValueError('无效 API 引擎')
     url,label=ENDPOINTS[provider]
     if not api_key:
         raise InferenceError('API Key 未配置', provider)
+    extra_headers={}; extensions={}
+    if provider=='custom':
+        from wen_ai_workspace.ai.custom_endpoint import pinned_endpoint
+        try:
+            url,host,sni=pinned_endpoint(base_url,'chat/completions')
+        except ValueError as error:
+            raise InferenceError(str(error),provider) from None
+        extra_headers={'Host':host};extensions={'sni_hostname':sni}
     deadline=time.monotonic()+timeout
     payload={'model':model, 'messages':[{'role':'user','content':prompt+'\n只输出 JSON，遵循以下 JSON Schema：\n'+json.dumps(schema,ensure_ascii=False)}],
              'response_format':{'type':'json_object'}, 'thinking':{'type':'disabled'},
              'max_tokens':8192, 'stream':True}
+    if provider=='custom':
+        payload.pop('thinking');payload.pop('response_format')
     text=emitted='';buffer=b'';total=0;completed=False;reason=None
     try:
         with httpx.Client(trust_env=False, follow_redirects=False, transport=transport,
                           timeout=httpx.Timeout(min(10,timeout),connect=min(10,timeout))) as client:
-            with client.stream('POST', url, headers={'Authorization':'Bearer '+api_key}, json=payload) as response:
+            with client.stream('POST', url, headers={'Authorization':'Bearer '+api_key,**extra_headers}, json=payload, extensions=extensions) as response:
                 if response.status_code != 200:
                     # Only a bounded, scrubbed error message; never raw bodies or headers.
                     raw=b''

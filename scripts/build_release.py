@@ -29,6 +29,8 @@ def build(employees=False,skills=False):
     files['install-boss-employee.sh']=(ROOT/'ops/linux/install-boss-employee.sh').read_text(encoding='utf-8').encode()
     files['install-skills.sh']=(ROOT/'ops/linux/install-skills.sh').read_text(encoding='utf-8').encode()
     files['kb-skills-sync.service']=(ROOT/'ops/linux/kb-skills-sync.service').read_text(encoding='utf-8').encode()
+    for name in ('wen-proxy-control.service','wen-proxy-control.socket','install-proxy-control.sh'):
+        files[name]=(ROOT/'ops/linux'/name).read_text(encoding='utf-8').encode()
     files['eval_archive.py']=(ROOT/'eval/脚本/lib/eval_archive.py').read_text(encoding='utf-8').encode()
     manifest={}
     for name,data in files.items():

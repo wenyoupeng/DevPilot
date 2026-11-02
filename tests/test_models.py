@@ -106,6 +106,42 @@ def test_model_catalog_whitelist():
     assert model_rows([{'id':'gpt-6-luna','name':'Luna'},{'id':'bad;curl'},{'id':'valid','secret':'never-export'}])==[{'id':'gpt-6-luna','name':'Luna'},{'id':'valid','name':'valid'}]
 
 
+def test_connection_uses_unsaved_or_company_key_and_never_saves(monkeypatch):
+    from wen_ai_workspace.ai import connection_test
+    company='个人项目'; saved='synthetic-saved-key'; fresh='synthetic-unsaved-key'
+    class FakeJobs:
+        def settings(self, company):
+            return {'deepseek_key_configured':company=='个人项目','deepseek_credential_revision':'revision'}
+        def api_key(self, revision, company, provider):
+            assert (revision,company,provider)==('revision','个人项目','deepseek')
+            return saved
+    queue=FakeJobs()
+    requests=[]
+    def respond(request):
+        requests.append(request)
+        if request.method=='GET':
+            return httpx.Response(200,json={'data':[{'id':'deepseek-chat'},{'id':'bad;model'}]})
+        return httpx.Response(200,json={'choices':[{'message':{'content':'OK'}}]})
+    original=httpx.Client
+    monkeypatch.setattr(connection_test.httpx,'Client',lambda **kw:original(**kw,transport=httpx.MockTransport(respond)))
+    result=connection_test.check(queue,company,{'provider':'deepseek','operation':'test','model':'deepseek-chat','api_key':fresh})
+    assert result['ok'] and requests[-1].headers['authorization']=='Bearer '+fresh
+    result=connection_test.check(queue,company,{'provider':'deepseek','operation':'models','api_key':''})
+    assert result['models']==[{'id':'deepseek-chat','name':'deepseek-chat'}]
+    assert requests[-1].headers['authorization']=='Bearer '+saved
+    with pytest.raises(ValueError):connection_test.check(queue,'另一公司',{'provider':'deepseek','operation':'test','model':'deepseek-chat'})
+
+
+def test_connection_errors_do_not_expose_key(monkeypatch):
+    from wen_ai_workspace.ai import connection_test
+    key='synthetic-private-key'
+    original=httpx.Client
+    monkeypatch.setattr(connection_test.httpx,'Client',lambda **kw:original(**kw,transport=httpx.MockTransport(lambda request:httpx.Response(401,text=key))))
+    result=connection_test.check(None,'个人项目',{'provider':'zhipu','operation':'test','model':'glm-4.7-flash','api_key':key})
+    assert not result['ok'] and '401' in result['message'] and '标准 API Key' in result['message'] and key not in json.dumps(result)
+    with pytest.raises(ValueError):connection_test.check(None,'个人项目',{'provider':'zhipu','operation':'test','model':'bad;model','api_key':key})
+
+
 def test_idempotent_submit_preserves_model_snapshot(queue):
     queue.settings({'provider':'devin','devin_model':'chosen-model'})
     first=queue.submit('alice','ask','test',request_id='retry-same-request')
@@ -146,6 +182,7 @@ async def test_model_settings_admin_only_key_never_returned(accounts,tmp_path,mo
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
         signed=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
         assert (await client.get('/api/admin/ai/models')).status_code==403
+        assert (await client.post('/api/admin/ai/connection',headers=headers,json={'provider':'deepseek'})).status_code==403
         assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'devin'})).status_code==403
         signed=await login(client,'qa_platform');headers['X-CSRF-Token']=signed.json()['csrf'];headers['X-Knowledge-Path']='%E4%B8%AD%E5%9B%BD%E6%97%85%E6%B8%B8%E9%9B%86%E5%9B%A2'
         secret='synthetic-web-deepseek-key'
