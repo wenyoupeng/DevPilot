@@ -39,6 +39,7 @@ role = contextvars.ContextVar('kb_role', default='none')
 principal = contextvars.ContextVar('kb_principal', default='')
 key_company = contextvars.ContextVar('kb_key_company', default=None)
 legacy_principal = contextvars.ContextVar('kb_legacy_principal', default=False)
+TOOL_TITLES = {'kb_list': '浏览知识库', 'kb_resolve_project': '定位项目', 'kb_search': '检索知识', 'kb_read': '读取文档', 'kb_preview_save': '预览知识记录', 'kb_confirm_save': '确认提交知识', 'kb_save': '提交新知识', 'kb_propose_update': '提交修改建议', 'kb_sync_status': '查看同步状态'}
 kb = Knowledge(ROOT, STATE)
 inbox = Knowledge(INBOX, STATE)
 mcp = MCPServer('Wen Knowledge', instructions=(
@@ -68,7 +69,7 @@ def knowledge_call(fn):
     return checked
 
 
-@mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_list'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
 def kb_list(directory: str = '', offset: int = 0, limit: int = 100, knowledge_path: str = '') -> dict:
     """Browse a company directory. Root results also include registered project aliases."""
@@ -79,7 +80,7 @@ def kb_list(directory: str = '', offset: int = 0, limit: int = 100, knowledge_pa
     return result
 
 
-@mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_resolve_project'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
 def kb_resolve_project(remote: str = '', directory: str = '', knowledge_path: str = '') -> dict:
     """Resolve a credential-free Git origin within the key's authorized company; never access the remote."""
@@ -87,7 +88,7 @@ def kb_resolve_project(remote: str = '', directory: str = '', knowledge_path: st
     return dict(store.resolve_git_project(principal.get(),company,remote,directory),knowledge_path=company)
 
 
-@mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_search'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
 def kb_search(query: str, limit: int = 10, knowledge_path: str = '', project: str = '', doc_type: str = '') -> dict:
     """Rank title/error/module/full-text matches, including Chinese and cross-line terms. Read sources to verify."""
@@ -97,7 +98,7 @@ def kb_search(query: str, limit: int = 10, knowledge_path: str = '', project: st
     return result
 
 
-@mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_read'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
 def kb_read(path: str, start_line: int = 1, line_count: int = 120, knowledge_path: str = '') -> dict:
     """Read source lines and complete-file SHA256 within the authorized company."""
@@ -105,14 +106,14 @@ def kb_read(path: str, start_line: int = 1, line_count: int = 120, knowledge_pat
     return dict(scoped.read(path,start_line,line_count),knowledge_path=company)
 
 
-@mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_preview_save'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
 def kb_preview_save(path: str, content: str, knowledge_path: str = '', expected_sha256: str = '') -> dict:
     """Preview ordinary Markdown; return complete content with metadata filled in. Paths: 项目/<registered project>/需求规格/<optional folders>/<name>.md, 项目/<project>/故障案例/<name>.md, 项目/<project>/项目说明.md, 共享知识/<name>.md, or 00-知识库首页.md. Raw case notes become unverified investigations; explicit type: bug requires resolved evidence. For existing notes supply kb_read's sha256 as expected_sha256. Show returned content and diff, ask once, then save the returned content unchanged with this preview_id (15 minutes)."""
     return tenants.preview(principal.get(),knowledge_path,path,content,expected_sha256)
 
 
-@mcp.tool(annotations={'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_save'], annotations={'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False})
 @knowledge_call
 def kb_save(path: str, content: str, preview_id: str, knowledge_path: str = '') -> dict:
     """After explicit user agreement queue the exact previewed NEW note for review. Never publish or push Git directly."""
@@ -121,7 +122,7 @@ def kb_save(path: str, content: str, preview_id: str, knowledge_path: str = '') 
     return tenants.save(principal.get(),knowledge_path,path,content,preview_id)
 
 
-@mcp.tool(annotations={'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_propose_update'], annotations={'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False})
 @knowledge_call
 def kb_propose_update(path: str, content: str, expected_sha256: str, preview_id: str, knowledge_path: str = '') -> dict:
     """After preview and user agreement queue a separate version-bound proposal; original remains unchanged."""
@@ -139,7 +140,7 @@ confirmation_slots=asyncio.Semaphore(4)
 pending_confirmations=set()
 
 
-@mcp.tool(annotations={'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_confirm_save'], annotations={'readOnlyHint': False, 'destructiveHint': False, 'openWorldHint': False})
 async def kb_confirm_save(ctx: Context, path: str, content: str, preview_id: str, knowledge_path: str = '', expected_sha256: str = '') -> dict:
     """After kb_preview_save, display its exact content to the user via native MCP confirmation; only explicit acceptance submits. Unsupported clients must ask in chat, then use kb_save/kb_propose_update."""
     if role.get()!='write':raise ToolError('This credential is read-only')
@@ -171,7 +172,7 @@ async def kb_confirm_save(ctx: Context, path: str, content: str, preview_id: str
     except (OSError,sqlite3.Error):raise ToolError('知识存储暂不可用，尚未确认提交结果；请使用同一预览编号重试。') from None
 
 
-@mcp.tool(annotations={'readOnlyHint': True, 'openWorldHint': False})
+@mcp.tool(title=TOOL_TITLES['kb_sync_status'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
 def kb_sync_status(knowledge_path: str = '') -> dict:
     """Read company-scoped import/mirror and Git snapshots; never pull, push or resolve conflicts."""
@@ -333,7 +334,7 @@ security = TransportSecuritySettings(
 inner = mcp.streamable_http_app(transport_security=security, stateless_http=True, json_response=True)
 interactive_mcp=MCPServer('Wen Knowledge',instructions=mcp.instructions)
 for tool in [kb_list,kb_resolve_project,kb_search,kb_read,kb_preview_save,kb_confirm_save,kb_save,kb_propose_update,kb_sync_status]:
-    interactive_mcp.tool(annotations={'readOnlyHint':tool.__name__ not in {'kb_confirm_save','kb_save','kb_propose_update'},'destructiveHint':False,'openWorldHint':False})(tool)
+    interactive_mcp.tool(title=TOOL_TITLES[tool.__name__], annotations={'readOnlyHint':tool.__name__ not in {'kb_confirm_save','kb_save','kb_propose_update'},'destructiveHint':False,'openWorldHint':False})(tool)
 interactive_inner=interactive_mcp.streamable_http_app(transport_security=security,stateless_http=False,json_response=False,session_idle_timeout=900,max_sessions=256,max_request_body_size=768*1024)
 from wen_ai_workspace.api.mcp_transport import MCPTransportRouter
 transport=MCPTransportRouter(inner,interactive_inner,interactive_mcp.session_manager)
