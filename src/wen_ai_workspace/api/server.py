@@ -414,6 +414,7 @@ class BearerGate:
         legacy_token = legacy_principal.set(is_legacy)
         started, action, response_body, status = time.monotonic(), None, bytearray(), 500
         rpc_id=None
+        search_arguments=None
         scope=dict(scope,wen_key_digest=digest)
         try:
             payload = json.loads(b''.join(m.get('body', b'') for m in chunks))
@@ -423,6 +424,8 @@ class BearerGate:
                 candidate = payload.get('params', {}).get('name')
                 if candidate in TOOLS or candidate=='kb_confirm_save':
                     action = candidate
+                    if action == 'kb_search':
+                        search_arguments = payload.get('params', {}).get('arguments', {})
         except (ValueError, TypeError, AttributeError):
             pass
         async def observed(message):
@@ -441,6 +444,7 @@ class BearerGate:
             legacy_principal.reset(legacy_token)
             if action:
                 ok = status == 200
+                search_matches = None
                 try:
                     if response_body.lstrip().startswith(b'{'):result=json.loads(response_body)
                     else:
@@ -455,7 +459,21 @@ class BearerGate:
                     ok = ok and 'error' not in result and not result.get('result', {}).get('isError')
                 except (ValueError, TypeError, AttributeError):
                     ok = False
-                store.audit(actor, action, ok, int((time.monotonic() - started) * 1000))
+                if ok and action == 'kb_search':
+                    try:
+                        response = result.get('result', {})
+                        data = response.get('structuredContent')
+                        if not isinstance(data, dict):
+                            data = json.loads(response['content'][0]['text'])
+                        matches = data.get('matches')
+                        if isinstance(matches, list) and not data.get('incomplete'):
+                            search_matches = len(matches)
+                    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+                        pass
+                if action == 'kb_search' and isinstance(search_arguments, dict):
+                    detail = result if 'result' in locals() else {'recording_status': 'response_unavailable'}
+                    store.record_search_detail(actor, bound, search_arguments, detail)
+                store.audit(actor, action, ok, int((time.monotonic() - started) * 1000), search_matches)
 
 
 # The web API handles ValueError itself; only MCP needs SDK ToolError translation.
