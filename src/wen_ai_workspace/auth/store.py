@@ -66,6 +66,9 @@ class AuthStore:
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL,
                     action TEXT NOT NULL, ok INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS search_details (
+                    id INTEGER PRIMARY KEY, at REAL NOT NULL, actor TEXT NOT NULL, company TEXT NOT NULL,
+                    arguments TEXT NOT NULL, result TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS login_failures (
                     at REAL NOT NULL, ip TEXT NOT NULL, username TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_at ON events(at);
@@ -84,6 +87,8 @@ class AuthStore:
             if not db.execute('SELECT 1 FROM company_migrations WHERE id=1').fetchone():
                 db.execute("INSERT OR IGNORE INTO company_members SELECT username,? FROM users",('中国旅游集团',))
                 db.execute('INSERT INTO company_migrations VALUES(1)')
+            if 'search_matches' not in {r[1] for r in db.execute('PRAGMA table_info(events)')}:
+                db.execute('ALTER TABLE events ADD COLUMN search_matches INTEGER')
             if 'company' not in {r[1] for r in db.execute('PRAGMA table_info(api_keys)')}:
                 db.execute("ALTER TABLE api_keys ADD COLUMN company TEXT NOT NULL DEFAULT '中国旅游集团'")
             if existing and 'company' not in {r[1] for r in db.execute('PRAGMA table_info(users)')}:
@@ -599,11 +604,11 @@ class AuthStore:
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
         self.audit(actor['username'], 'user_password_reset', True)
 
-    def audit(self, actor, action, ok, duration_ms=0):
+    def audit(self, actor, action, ok, duration_ms=0, search_matches=None):
         try:
             with self.db() as db:
-                db.execute('INSERT INTO events(at,actor,action,ok,duration_ms) VALUES(?,?,?,?,?)',
-                           (time.time(), str(actor)[:80], str(action)[:80], int(ok), min(int(duration_ms), 3600000)))
+                db.execute('INSERT INTO events(at,actor,action,ok,duration_ms,search_matches) VALUES(?,?,?,?,?,?)',
+                           (time.time(), str(actor)[:80], str(action)[:80], int(ok), min(int(duration_ms), 3600000), search_matches))
                 db.execute('DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 5000)')
         except sqlite3.Error:
             pass
@@ -614,9 +619,32 @@ class AuthStore:
                     ('WHERE actor=? ' if username else '') + 'ORDER BY id DESC LIMIT ?',
                     (username, min(limit, 100)) if username else (min(limit, 100),))]
 
+    def record_search_detail(self, actor, company, arguments, result):
+        # Free text may contain credentials; discard the entire detail rather than
+        # persisting recognizable authorization material. Oversized records are skipped.
+        try:
+            args = json.dumps(arguments, ensure_ascii=False)
+            output = json.dumps(result, ensure_ascii=False)
+            sensitive = r"""(?i)(bearer\s+\S+|(?:password|passwd|secret|token|api[_-]?key|密码|密钥)[\"'\\]*\s*[=:：]\s*[\"'\\]*\S+|sk-[A-Za-z0-9_-]{12,}|kbm_[A-Za-z0-9_-]{43})"""
+            if re.search(sensitive, args + ' ' + output):
+                args, output = '{}', json.dumps({'recording_status': 'contains_sensitive_data'})
+            elif len(args.encode('utf-8')) + len(output.encode('utf-8')) > 131072:
+                args, output = '{}', json.dumps({'recording_status': 'too_large'})
+            with self.db() as db:
+                db.execute('INSERT INTO search_details(at,actor,company,arguments,result) VALUES(?,?,?,?,?)',
+                           (time.time(), actor, company, args, output))
+                db.execute('DELETE FROM search_details WHERE id NOT IN (SELECT id FROM search_details ORDER BY id DESC LIMIT 5000)')
+        except (sqlite3.Error, TypeError, ValueError):
+            pass
+
+    def search_details(self, actor, company):
+        with self.db() as db:
+            rows = db.execute('SELECT at,arguments,result FROM search_details WHERE actor=? AND company=? ORDER BY id DESC LIMIT 50', (actor, company)).fetchall()
+        return [{'at': r['at'], 'arguments': json.loads(r['arguments']), 'result': json.loads(r['result'])} for r in rows]
+
     def statistics(self, username=None):
         with self.db() as db:
-            rows = db.execute('SELECT at,action,ok,duration_ms FROM events WHERE at>? ' +
+            rows = db.execute('SELECT at,action,ok,duration_ms,search_matches FROM events WHERE at>? ' +
                               ('AND actor=?' if username else ''),
                               (time.time() - 7 * 86400, username) if username else (time.time() - 7 * 86400,)).fetchall()
         return [dict(r) for r in rows]

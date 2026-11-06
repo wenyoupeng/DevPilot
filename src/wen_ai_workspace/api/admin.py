@@ -380,10 +380,13 @@ class AdminWeb:
                 return JSONResponse(data)
             if action=='connection/installer' and not post:
                 return FileResponse(Path(__file__).resolve().parents[1]/'clients'/'install.py',media_type='text/x-python',filename='wen-kb-client.py')
+            if action == 'search-details' and not post:
+                return JSONResponse({'records': self.store.search_details(user['username'], company)})
             if action == 'overview' and not post:
                 return JSONResponse({'endpoint': self.origin + '/mcp/'+self.store.company_id(company), 'status': self.tools['kb_sync_status'](knowledge_path=company),
                     'tools': self.catalog(), 'events': self.store.events(username=None if admin else user['username']),
-                    'statistics': self.store.statistics(None if admin else user['username'])})
+                    'statistics': self.store.statistics(None if admin else user['username']),
+                    'search_statistics': self.store.statistics(user['username'])})
             if action == 'ai/jobs' and not post:
                 jobs = self.jobs()
                 return JSONResponse({'jobs': [r for r in jobs.listing(user['username'], admin, company) if visible_job(r)], 'worker': jobs.worker_status()})
