@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import time
 
 from wen_ai_workspace.knowledge.core import Knowledge, parts
@@ -12,6 +13,7 @@ from wen_ai_workspace.knowledge.core import Knowledge, parts
 PENDING='MCP收件箱/待审稿/'
 HISTORY='MCP收件箱/审核记录/'
 FAILURES='MCP收件箱/审核异常/'
+CREATE_INTENTS='MCP收件箱/审核执行/'
 MARKER='<!-- WEN_KB_REVIEW '
 
 
@@ -25,13 +27,22 @@ def digest(value):
     return value
 
 
+def original_digest(value):
+    if value == '':return ''
+    return digest(value)
+
+
 def parse_draft(raw):
     text=raw.decode('utf-8-sig')
     if not text.startswith('---\n') or '\n---\n' not in text[4:]:raise ValueError('修改建议格式无效')
     header,content=text[4:].split('\n---\n',1)
     meta=dict(line.split(': ',1) for line in header.splitlines() if ': ' in line)
     path=json.loads(meta['original_path']);parts(path)
-    return {'original_path':path,'original_sha256':digest(meta['original_sha256']),
+    if 'original_sha256' not in meta:raise ValueError('建议缺少原文版本')
+    original=original_digest(meta['original_sha256'])
+    submitter=json.loads(meta.get('submitter','""'))
+    if not isinstance(submitter,str) or len(submitter)>80:raise ValueError('提交人无效')
+    return {'original_path':path,'original_sha256':original,'mode':'update' if original else 'create','submitter':submitter,
             'proposal_sha256':hashlib.sha256(raw).hexdigest(),'content':content.removeprefix('\n')}
 
 
@@ -121,7 +132,7 @@ def listing(tenants,owner,company):
         if raw is None and record is None:continue
         data=parse_draft(raw) if raw is not None else {'original_path':record.get('requested_path','原建议已移除')}
         pending=decision_state(tenants,company,ident)
-        entries.append({'id':ident,'original_path':data['original_path'],'status':record['status'] if record else pending['status'] if pending else 'pending_review'})
+        entries.append({'id':ident,'original_path':data['original_path'],'mode':data.get('mode','update'),'submitter':data.get('submitter',''),'status':record['status'] if record else pending['status'] if pending else 'pending_review'})
     return {'knowledge_path':company,'entries':entries,'truncated':truncated}
 
 
@@ -140,11 +151,20 @@ def detail(tenants,owner,company,ident):
                 stale=current!=data['original_sha256'],review=record,decision=decision_state(tenants,company,ident),
                 diff=''.join(difflib.unified_diff((original or b'').decode('utf-8-sig').splitlines(True),
                     data['content'].splitlines(True),fromfile=data['original_path'],tofile=data['original_path']))[:60000])
+    # Suggestions are evidence for the human reviewer, never automatic edits or decisions.
+    path=parts(data['original_path']);project=path[1] if len(path)>1 and path[0]=='项目' else ''
+    scoped=tenants.scope(owner,company)[2]
+    query=path[-1].removesuffix('.md')[:200]
+    try:related=scoped.search(query,limit=5,project=project) if query else {'matches':[],'incomplete':False}
+    except (OSError,ValueError,sqlite3.Error):related={'matches':[],'incomplete':True}
+    data['assessment']={'related_notes':[{'path':x['path'],'line':x['line'],'excerpt':x['excerpt']} for x in related['matches'] if x['path']!=data['original_path']],
+                        'search_incomplete':related.get('incomplete',False),
+                        'notice':'相似结果仅供审核参考，不代表重复、根因一致或已验证；原始提交未被修改。'}
     return data
 
 
 def decide(tenants,owner,company,ident,decision,proposal_sha256,original_sha256):
-    identifier(ident);digest(proposal_sha256);digest(original_sha256)
+    identifier(ident);digest(proposal_sha256);original_digest(original_sha256)
     if decision not in {'approve','reject'}:raise ValueError('请选择通过发布或退回建议')
     company,info,kb=company_library(tenants,owner,company)
     data=parse_draft(kb.raw(PENDING+ident+'.md'))
@@ -163,7 +183,8 @@ def decide(tenants,owner,company,ident,decision,proposal_sha256,original_sha256)
         else:
             if history(kb,ident):raise ValueError('这份修改建议已审核，请刷新列表')
             current=optional(kb,data['original_path'])
-            if decision=='approve' and (current is None or hashlib.sha256(current).hexdigest()!=original_sha256):raise ValueError('原文已变化，请重新读取原文并提交新建议；本次未覆盖')
+            current_sha=hashlib.sha256(current).hexdigest() if current is not None else ''
+            if decision=='approve' and current_sha!=original_sha256:raise ValueError('目标文档已变化，请重新读取原文并提交新建议；本次未覆盖')
             receipt=hashlib.sha256(json.dumps([company,ident],ensure_ascii=False).encode()).hexdigest()[:48]
             meta={'operation':'review','preview_id':receipt,'requested_path':data['original_path'],
                   'content_sha256':hashlib.sha256(data['content'].encode()).hexdigest(),
@@ -197,7 +218,8 @@ def apply_decision(source,info,meta,content):
         try:
             current=optional(source,meta['requested_path'])
             backup=optional(source,'MCP收件箱/原文备份/'+receipt+'.md')
-            if current==content.encode() and backup is not None and hashlib.sha256(backup).hexdigest()==meta['original_sha256']:status='applied'
+            intent=optional(source,CREATE_INTENTS+receipt+'.md')
+            if current==content.encode() and ((backup is not None and hashlib.sha256(backup).hexdigest()==meta['original_sha256']) or (not meta['original_sha256'] and intent is not None)):status='applied'
         except (ValueError,KeyError):pass
         record={'proposal_id':ident,'decision_id':receipt,'status':status,
                 'notice':'正文已发布，审核记录保存在异常记录中。' if status=='applied' else '建议、原文备份或文档校验已变化，未发布；请重新预览提交。'}
@@ -211,7 +233,7 @@ def _apply_decision(source,info,meta,content):
     if history(source,ident):return
     draft=parse_draft(source.raw(PENDING+ident+'.md'))
     if (draft['proposal_sha256']!=digest(meta['proposal_sha256']) or
-        draft['original_sha256']!=digest(meta['original_sha256']) or
+        draft['original_sha256']!=original_digest(meta['original_sha256']) or
         draft['original_path']!=meta['requested_path'] or draft['content']!=content):raise ValueError('审核决定与原建议不一致')
     if meta['decision'] not in {'approve','reject'}:raise ValueError('无效审核决定')
     if not isinstance(meta.get('reviewer'),str) or not meta['reviewer'].strip():raise ValueError('缺少审核人')
@@ -224,7 +246,18 @@ def _apply_decision(source,info,meta,content):
         backup='MCP收件箱/原文备份/'+receipt+'.md'
         previous=optional(source,backup)
         new=content.encode()
-        if sha==draft['original_sha256']:
+        if not draft['original_sha256']:
+            intent_path=CREATE_INTENTS+receipt+'.md'
+            intent='<!-- WEN_KB_CREATE '+json.dumps({'proposal_id':ident,'requested_path':draft['original_path'],'content_sha256':hashlib.sha256(new).hexdigest()},ensure_ascii=False)+' -->\n'
+            previous_intent=optional(source,intent_path)
+            if previous_intent is not None and previous_intent!=intent.encode():raise ValueError('新文档发布记录不一致')
+            if current is None:
+                if previous_intent is None:source.save(intent_path,intent)
+                try:source.save(draft['original_path'],content);status='applied'
+                except (FileExistsError,ValueError):status='version_conflict'
+            elif previous_intent is not None and current==new:status='applied'
+            else:status='version_conflict'
+        elif sha==draft['original_sha256']:
             if previous is None:source.save(backup,current.decode('utf-8'))
             elif hashlib.sha256(previous).hexdigest()!=draft['original_sha256']:raise ValueError('原文备份不一致')
             p=parts(draft['original_path'])

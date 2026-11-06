@@ -110,11 +110,14 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                         if hashlib.sha256(text.encode()).hexdigest()!=meta['content_sha256']:raise ValueError('Submission content changed')
                         from wen_ai_workspace.knowledge.tenants import Tenants
                         if meta['operation']!='review':Tenants.validate(company_info,meta['requested_path'],text)
-                        if meta['operation']=='create':destination=meta['requested_path']
-                        elif meta['operation']=='proposal':
-                            if not re.fullmatch('[a-f0-9]{64}',meta['original_sha256']):raise ValueError('Missing proposal version')
+                        if meta['operation'] in ('create','proposal'):
+                            if meta['operation']=='proposal' and not re.fullmatch('[a-f0-9]{64}',meta['original_sha256']):raise ValueError('Missing proposal version')
+                            if meta['operation']=='create' and meta.get('original_sha256',''):raise ValueError('Invalid create version')
+                            submitter=meta.get('submitter','')
+                            if not isinstance(submitter,str) or len(submitter)>80 or any(ord(c)<32 for c in submitter):raise ValueError('Invalid submitter')
                             destination='MCP收件箱/待审稿/'+receipt+'.md'
-                            text='---\noriginal_path: '+json.dumps(meta['requested_path'],ensure_ascii=False)+'\noriginal_sha256: '+meta['original_sha256']+'\nstatus: pending_review\n---\n\n'+text
+                            author='\nsubmitter: '+json.dumps(submitter,ensure_ascii=False) if submitter else ''
+                            text='---\noriginal_path: '+json.dumps(meta['requested_path'],ensure_ascii=False)+'\noriginal_sha256: '+meta.get('original_sha256','')+author+'\nstatus: pending_review\n---\n\n'+text
                         elif meta['operation']=='review':
                             from wen_ai_workspace.knowledge.reviews import apply_decision
                             apply_decision(source,company_info,meta,text)

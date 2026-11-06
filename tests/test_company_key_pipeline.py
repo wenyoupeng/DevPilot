@@ -9,6 +9,7 @@ import pytest
 from test_admin import accounts, ORIGIN
 from test_http import headers, service
 from wen_ai_workspace.knowledge.export import run as import_mirror
+from wen_ai_workspace.knowledge import reviews
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX knowledge runtime')
 
@@ -26,6 +27,7 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
     keys, bodies, sources = [], [], []
     for index, company in enumerate(companies):
         s.store.configure_company('qa_platform', company, {'demo': 'demo'})
+        s.store.configure_git_aliases('qa_platform', company, {'demo': [f'git@example.com:team/repo{index}.git']})
         account=owner if index==0 else s.store.identity(s.store.create_user('personal_owner','Synthetic-QA-password-2026','owner',company,s.store.identity(1)))
         keys.append(s.store.create_key(account, company, company)['token'])
         bodies.append(f'---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\n# {markers[index]}\n')
@@ -49,8 +51,14 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                 return result.get('structuredContent') or json.loads(result['content'][0]['text'])
 
             previews = []
+            first=await rpc(0, 'kb_resolve_project', {'remote':'https://example.com/team/repo0'})
+            assert first['status']=='matched' and first['project']=='demo' and first['project_id']
+            assert (await rpc(1, 'kb_resolve_project', {'remote':'https://example.com/team/repo0','directory':'demo'}))['status']=='unknown'
+            assert (await rpc(1, 'kb_resolve_project', {'remote':'','directory':'demo'}))['status']=='matched_legacy'
             for index in range(2):
                 previews.append(await rpc(index, 'kb_preview_save', {'path': path, 'content': bodies[index]}))
+                fallback=await rpc(index,'kb_confirm_save',{'path':path,'content':previews[index]['content'],'preview_id':previews[index]['preview_id']})
+                assert fallback['status']=='confirmation_required'
             # A receipt from the same account cannot be replayed in its other company.
             denied = await rpc(1, 'kb_save', {'path': path, 'content': bodies[0], 'preview_id': previews[0]['preview_id']})
             assert denied['isError']
@@ -68,6 +76,12 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                     s.store.company('qa_admin' if index==0 else 'personal_owner', companies[index]))
                 assert report['imported_notes'] == 1 and report['complete']
                 assert not packet.exists()
+                assert (await rpc(index, 'kb_read', {'path': path}))['isError']
+                reviewer='qa_admin' if index==0 else 'personal_owner'
+                detail=reviews.detail(s.tenants,reviewer,companies[index],previews[index]['preview_id'])
+                reviews.decide(s.tenants,reviewer,companies[index],previews[index]['preview_id'],'approve',detail['proposal_sha256'],'')
+                import_mirror(sources[index], roots[index], s.inbox.root / companies[index],
+                    tmp_path / f'bridge-{index}', tmp_path / f'status-{index}.json',s.store.company(reviewer,companies[index]))
                 read = await rpc(index, 'kb_read', {'path': path})
                 assert read['knowledge_path'] == companies[index]
                 assert read['sha256'] == hashlib.sha256(bodies[index].encode()).hexdigest()
@@ -161,8 +175,10 @@ def test_import_waits_for_complete_queue_publication(accounts, tmp_path, monkeyp
         assert saved.result(timeout=10)['status'] == 'queued'
         report = imported.result(timeout=10)
     assert report['imported_notes'] == 1 and report['quarantined_queue_entries'] == 0
-    assert (source / path).read_text(encoding='utf-8') == body
-    assert (s.kb.root / path).read_text(encoding='utf-8') == body
+    assert not (source / path).exists()
+    assert not (s.kb.root / path).exists()
+    draft=reviews.detail(s.tenants,'qa_admin',company,preview['preview_id'])
+    assert draft['content']==body and draft['mode']=='create'
 
 
 def test_mirror_copy_does_not_hold_the_upload_queue(accounts, tmp_path, monkeypatch):

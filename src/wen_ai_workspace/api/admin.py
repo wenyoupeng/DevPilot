@@ -35,6 +35,9 @@ class AdminWeb:
         self.skills.recover_outbox()
         from wen_ai_workspace.platform_content import Content
         self.content = Content(self.store.path.parent)
+        from wen_ai_workspace.video_library import VideoLibrary
+        self.videos = VideoLibrary(self.store.path.parent)
+        self.video_upload_slots = asyncio.Semaphore(2)
         self.static = Path(__file__).resolve().parents[1] / 'web'
         self.web = Starlette(routes=[Route('/', self.home), Route('/admin', self.home),
             Route('/admin/', self.page), Route('/admin/{asset}', self.asset),
@@ -45,6 +48,10 @@ class AdminWeb:
         return self.wrapped.request_windows
 
     async def __call__(self, scope, receive, send):
+        if scope['type'] == 'http' and scope['path'].startswith(('/api/admin/personas/', '/api/personas/', '/personas/')):
+            return await JSONResponse({'error': 'Not found'}, 404)(scope, receive, send)
+        if scope['type'] == 'http' and scope['path'].startswith('/api/admin/videos/'):
+            return await self.video_request(scope, receive, send)
         large = scope['type'] == 'http' and scope['path'] in {'/api/admin/skills/import', '/api/admin/skills/save', '/api/admin/skills/create'}
         if not large:
             return await self._serve(scope, receive, send)
@@ -65,6 +72,34 @@ class AdminWeb:
             return await JSONResponse({'error':'另一个技能上传正在处理，请稍后重试'},429)(scope,receive,send)
         async with self.skill_upload_slots:
             return await self._serve(scope, receive, send)
+
+    async def video_request(self, scope, receive, send):
+        request = Request(scope, receive=receive)
+        if request.headers.get('host') != urlsplit(self.origin).netloc:
+            response = JSONResponse({'error':'Invalid host'}, 421)
+        else:
+            session = await run_in_threadpool(self.store.session, request.cookies.get(self.cookie))
+            if not session:
+                response = JSONResponse({'error':'请先登录'}, 401)
+            elif request.method not in ('GET', 'POST'):
+                response = JSONResponse({'error':'请求方法无效'}, 405)
+            elif request.method == 'POST' and (request.headers.get('origin') != self.origin or not __import__('hmac').compare_digest(request.headers.get('x-csrf-token', ''), session['csrf'])):
+                response = JSONResponse({'error':'会话验证失败'}, 403)
+            else:
+                action = scope['path'].removeprefix('/api/admin/videos/')
+                length = request.headers.get('content-length', '')
+                if request.method == 'POST' and action != 'upload' and (not length.isdigit() or int(length) > 65536):
+                    response = JSONResponse({'error':'请求过大'}, 413)
+                else:
+                    user = await run_in_threadpool(self.store.identity, session['user_id'])
+                    if action == 'upload':
+                        async with self.video_upload_slots:
+                            response = await self.videos.handle(request, user, action)
+                    else:
+                        response = await self.videos.handle(request, user, action)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        await response(scope, receive, send)
 
     async def _serve(self, scope, receive, send):
         if scope['type'] != 'http' or not (scope['path'] in {'/', '/admin'} or
@@ -104,9 +139,9 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'proxy.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'connection.js', 'eval.js', 'models.js', 'proxy.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css', 'videos.js', 'videos.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
-        return FileResponse(self.static / name)
+        return FileResponse(self.static / name, media_type='text/javascript' if name.endswith('.js') else 'text/css')
 
     def catalog(self):
         result = []
@@ -179,9 +214,20 @@ class AdminWeb:
                     return JSONResponse({'error':'只能访问账号绑定公司'},403)
             if action=='companies' and not post:
                 return JSONResponse({'companies':[self.store.company(user['username'],c['name']) for c in self.store.companies(user['username'])], 'all_companies':self.store.companies() if platform_admin else [], 'version':__import__('wen_ai_workspace.clients.catalog',fromlist=['VERSION']).VERSION})
-            if action=='companies' and post and platform_admin:
-                self.store.configure_company(user['username'],body.get('name'),body.get('projects'))
+            if action=='companies' and post and (platform_admin or admin):
+                if not platform_admin and body.get('name')!=user['company']:
+                    return JSONResponse({'error':'只能维护本公司的项目配置'},403)
+                if 'git_aliases' in body:self.store.configure_company_with_git(user['username'],body.get('name'),body.get('projects'),body['git_aliases'])
+                else:self.store.configure_company(user['username'],body.get('name'),body.get('projects'))
                 self.tenants.publish();return JSONResponse({'ok':True,'status':'provisioning; refresh within 60 seconds'})
+            if action=='git-projects' and (platform_admin or admin):
+                selected=body.get('name') if post else request.query_params.get('name','')
+                if not platform_admin and selected!=user['company']:
+                    return JSONResponse({'error':'只能维护本公司的 Git 地址'},403)
+                if post:
+                    self.store.configure_git_aliases(user['username'],selected,body.get('aliases'))
+                    return JSONResponse({'ok':True})
+                return JSONResponse({'aliases':self.store.git_project_aliases(selected)})
             if action=='companies/membership':
                 return JSONResponse({'error':'公司绑定不可直接修改，请创建独立公司账号'},403)
             if action in ('prompts', 'todos') or action.startswith(('prompts/', 'todos/')):

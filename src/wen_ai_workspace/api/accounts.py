@@ -37,6 +37,9 @@ async def account_api(web, request, user, action, body, post):
                                              body.get('role', 'viewer'), company, user)
             store.audit(user['username'], 'user_created', True)
             return JSONResponse({'id': uid})
+        if action == 'users/delete' and post:
+            store.delete_user(user, body.get('id'))
+            return JSONResponse({'ok': True})
         if action == 'users/enabled' and post:
             store.set_user_enabled(user, body.get('id'), body.get('enabled'))
             return JSONResponse({'ok': True})

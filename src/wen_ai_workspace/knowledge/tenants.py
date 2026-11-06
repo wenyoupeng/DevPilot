@@ -168,6 +168,19 @@ class Tenants:
                       notice='预览编号只校验内容一致性，不代表用户已同意；须展示预览并获得明确确认。')
         return result
 
+    def confirmation_preview(self,owner,company,path,content,preview_id,original=''):
+        company,info,kb=self.scope(owner,company)
+        with self.db() as db:
+            row=db.execute('SELECT * FROM receipts WHERE id=?',(preview_id,)).fetchone()
+        if not row or (row[1],row[2],row[3],row[5])!=(owner,company,path,original):raise ValueError('缺少匹配的预览')
+        if row[7]:return {'submitted':json.loads(row[7])}
+        if row[6]<time.time():raise ValueError('预览已过期，请重新预览')
+        self.validate(info,path,content)
+        if hashlib.sha256(content.encode()).hexdigest()!=row[4]:raise ValueError('内容与预览不一致，请重新预览并确认')
+        result=kb.preview(path,content)
+        if original and result['expected_sha256']!=original:raise ValueError('原文已变化，请重新预览')
+        return dict(result,content=content,knowledge_path=company)
+
     def save(self,owner,company,path,content,preview_id,original=''):
         if not isinstance(preview_id,str) or not re.fullmatch('[a-f0-9]{48}',preview_id):raise ValueError('缺少有效预览编号')
         self.authorize_write(owner,company,path)
@@ -193,8 +206,8 @@ class Tenants:
                     result={'path':path,'status':'already_present','knowledge_path':company,'preview_id':preview_id}
                     db.execute('UPDATE receipts SET result=? WHERE id=?',(json.dumps(result,ensure_ascii=False),preview_id))
                     return result
-                destination,body=path,content
-            envelope={'operation':'proposal' if original else 'create','requested_path':path,'preview_id':preview_id,
+                destination='MCP收件箱/待审稿/'+preview_id+'.md'
+            envelope={'operation':'proposal' if original else 'create','requested_path':path,'preview_id':preview_id,'submitter':owner,
                       'original_sha256':original,'content_sha256':hashlib.sha256(content.encode()).hexdigest()}
             packet='<!-- WEN_KB_SUBMISSION '+json.dumps(envelope,ensure_ascii=False)+' -->\n'+content
             queued='MCP收件箱/提交/'+preview_id+'.md'
@@ -205,6 +218,6 @@ class Tenants:
                     result={'path':queued,'sha256':hashlib.sha256(packet.encode()).hexdigest()}
             result['target_path']=destination
             result.update(status='queued',knowledge_path=company,original_path=path,preview_id=preview_id,
-                          notice='已提交收件箱；尚不代表已入库或已推送Gitee。')
+                          notice='已提交收件箱，等待进入审核；尚未发布知识库或推送 Git。')
             db.execute('UPDATE receipts SET result=? WHERE id=?',(json.dumps(result,ensure_ascii=False),preview_id))
         return result

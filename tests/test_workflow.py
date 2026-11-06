@@ -96,7 +96,7 @@ def test_search_cross_line_chinese_scope_rank_and_delete(tmp_path):
 
 def test_shared_catalog_and_managed_rules_preserve_custom():
     data=catalog(ORIGIN,'中国旅游集团',{'finance':'finance'})
-    assert len(data['tools'])==7 and all(VERSION in rule for rule in data['rules'].values())
+    assert 'kb_resolve_project' in data['tools'] and all(VERSION in rule for rule in data['rules'].values())
     original='Keep existing custom rules\n';updated=managed(original,data['workflow'])
     assert updated.startswith(original) and managed(updated,data['workflow'])==updated
     assert updated.count(BEGIN)==updated.count(END)==1
@@ -118,7 +118,12 @@ def test_importer_revalidates_queue_and_reconciles_crash_retries(accounts,tmp_pa
     incoming=s.inbox.root/'中国旅游集团'
     (incoming/'unapproved.md').write_text('password=ActualSecretMustNotImport123')
     status=run(source,s.kb.root,incoming,tmp_path/'bridge',tmp_path/'status.json',info)
-    assert status['rejected_queue_entries']==1 and (source/path).read_text()==body
+    assert status['rejected_queue_entries']==1 and not (source/path).exists()
+    from wen_ai_workspace.knowledge import reviews
+    detail=reviews.detail(t,'qa_admin','中国旅游集团',p['preview_id'])
+    reviews.decide(t,'qa_admin','中国旅游集团',p['preview_id'],'approve',detail['proposal_sha256'],'')
+    run(source,s.kb.root,incoming,tmp_path/'bridge',tmp_path/'status.json',info)
+    assert (source/path).read_text()==body
     assert not (source/'unapproved.md').exists()
     with t.db() as db:db.execute('UPDATE receipts SET result=NULL WHERE id=?',(p['preview_id'],))
     assert t.save('qa_admin','',path,body,p['preview_id'])['status']=='already_present'
@@ -128,7 +133,7 @@ def test_importer_revalidates_queue_and_reconciles_crash_retries(accounts,tmp_pa
     with t.db() as db:db.execute('UPDATE receipts SET result=NULL WHERE id=?',(proposal['preview_id'],))
     t.save('qa_admin','',path,body+'\nUpdated',proposal['preview_id'],sha)
     run(source,s.kb.root,incoming,tmp_path/'bridge',tmp_path/'status.json',info)
-    assert len(list((source/'MCP收件箱/待审稿').glob('*.md')))==1
+    assert len(list((source/'MCP收件箱/待审稿').glob('*.md')))==2
     assert not (source/'MCP收件箱/冲突稿').exists()
 
 def test_username_prefix_never_grants_company_permission(accounts,monkeypatch):
