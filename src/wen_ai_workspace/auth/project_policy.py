@@ -46,6 +46,11 @@ class ProjectPolicy:
             db.execute('BEGIN IMMEDIATE')
             self.store.require_company_manager(db, actor, company)
             self._project(db, company, project)
+            # The legacy knowledge, review and AI entry points do not yet
+            # enforce this policy.  Persisting restricted mode here would
+            # give administrators a false impression that access is isolated.
+            if mode == 'restricted':
+                raise ValueError('受限项目尚未接入全部访问入口，暂不能启用')
             db.execute('INSERT INTO project_policy_v1(company,project,mode) VALUES(?,?,?) '
                        'ON CONFLICT(company,project) DO UPDATE SET mode=excluded.mode,revision=revision+1',
                        (company, project, mode))
