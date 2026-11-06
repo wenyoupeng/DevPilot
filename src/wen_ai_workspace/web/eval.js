@@ -28,11 +28,11 @@ async function renderEval(root){
   const wrap=el('div','eval-trend');wrap.append(el('h3','','通过率轨迹'));
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 600 125');svg.setAttribute('role','img');svg.setAttribute('aria-label','同类评测历史通过率，按时间排列；版本变化处以空心圆标记');
   const draw=(tag,attrs)=>{const n=document.createElementNS(svg.namespaceURI,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));svg.append(n);return n;};
-  [0,50,100].forEach(y=>{draw('line',{x1:35,x2:585,y1:108-y*.9,y2:108-y*.9,stroke:'#e3e7ef'});const text=draw('text',{x:0,y:112-y*.9,fill:'#6d7688','font-size':11});text.textContent=y+'%';});
+  [0,50,100].forEach(y=>{draw('line',{x1:35,x2:585,y1:108-y*.9,y2:108-y*.9,stroke:'#EAE4D2'});const text=draw('text',{x:0,y:112-y*.9,fill:'#6E6A5B','font-size':11});text.textContent=y+'%';});
   let previous=null;
   rows.forEach((r,i)=>{const p=r.metrics.pass_rate;if(typeof p!=='number')return;const x=rows.length===1?310:45+i*530/(rows.length-1),y=108-Math.max(0,Math.min(1,p))*90;const changed=previous&&(r.test_set_sha256!==previous.r.test_set_sha256||r.eval_rules_sha256!==previous.r.eval_rules_sha256);
-   if(previous&&!changed)draw('line',{x1:previous.x,y1:previous.y,x2:x,y2:y,stroke:'#5872cc','stroke-width':2});
-   const point=draw('circle',{cx:x,cy:y,r:4,fill:changed?'white':'#5872cc',stroke:'#5872cc','stroke-width':2});const title=document.createElementNS(svg.namespaceURI,'title');title.textContent=`${r.run_id}：${percent(p)}${changed?'，测试集或规则变化':''}`;point.append(title);previous={x,y,r};
+   if(previous&&!changed)draw('line',{x1:previous.x,y1:previous.y,x2:x,y2:y,stroke:'#1E3A2F','stroke-width':2});
+   const point=draw('circle',{cx:x,cy:y,r:4,fill:changed?'white':'#1E3A2F',stroke:'#1E3A2F','stroke-width':2});const title=document.createElementNS(svg.namespaceURI,'title');title.textContent=`${r.run_id}：${percent(p)}${changed?'，测试集或规则变化':''}`;point.append(title);previous={x,y,r};
   });wrap.append(svg,el('p','muted','仅展示最近 100 份筛选结果。测试集或规则改变时断开连线；不连接不同类型。'));return wrap;
  }
  function renderOverview(data){
