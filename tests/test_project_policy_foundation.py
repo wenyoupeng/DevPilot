@@ -48,3 +48,18 @@ def test_legacy_grants_and_cross_company_accounts_do_not_grant_access(tmp_path):
         policy.set_grant('platform_admin', 'Example', 'one', 'outsider', 'graph_reader', True)
     with pytest.raises(ValueError):
         policy.evaluate('outsider', 'Example', 'one')
+
+
+def test_disabled_account_cannot_use_an_existing_grant(tmp_path):
+    store = AuthStore(tmp_path / 'state', tmp_path / 'legacy')
+    admin_id = store.create_user('platform_admin', 'Synthetic-admin-password-2026', 'admin')
+    admin = store.identity(admin_id)
+    store.configure_company('platform_admin', 'Example', {'one': 'one'})
+    member_id = store.create_user('member', 'Synthetic-member-password-2026', 'viewer', 'Example', admin)
+    policy = ProjectPolicy(store)
+    policy.set_mode('platform_admin', 'Example', 'one', 'restricted')
+    policy.set_grant('platform_admin', 'Example', 'one', 'member', 'graph_reader', True)
+    assert policy.evaluate('member', 'Example', 'one')['allowed']
+    store.set_user_enabled(admin, member_id, False)
+    with pytest.raises(ValueError, match='无权访问'):
+        policy.evaluate('member', 'Example', 'one')

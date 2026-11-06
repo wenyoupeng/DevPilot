@@ -75,8 +75,16 @@ class ProjectPolicy:
     def evaluate(self, username, company, project, capability='graph_reader'):
         if capability not in CAPABILITIES:
             raise ValueError('无效图谱权限')
-        self.store.company(username, company)
         with self.store.db() as db:
+            # Read membership, project registration and grants from one SQLite
+            # snapshot.  A separate membership connection could observe a
+            # different authorization state from the grant query.
+            db.execute('BEGIN')
+            member = db.execute("SELECT 1 FROM users WHERE username=? AND company=? AND enabled=1 "
+                                "AND identity_version=1 AND role IN ('owner','viewer')",
+                                (username, company)).fetchone()
+            if not member:
+                raise ValueError('无权访问此公司知识库')
             self._project(db, company, project)
             row = db.execute('SELECT mode,revision FROM project_policy_v1 WHERE company=? AND project=?',
                              (company, project)).fetchone()
