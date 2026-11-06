@@ -42,7 +42,7 @@ except urllib.error.HTTPError as error:
 
 listed = request('tools/list')
 names = sorted(tool['name'] for tool in listed['result']['tools'])
-assert set(names)=={'kb_list','kb_search','kb_read','kb_preview_save','kb_save','kb_propose_update','kb_sync_status'}
+assert set(names)=={'kb_list','kb_resolve_project','kb_search','kb_read','kb_preview_save','kb_confirm_save','kb_save','kb_propose_update','kb_sync_status'}
 print('Trusted HTTPS + authenticated MCP tool listing: OK')
 print('Available tools:', ', '.join(names))
 result = request('tools/call', {'name': 'kb_list', 'arguments': {'limit': 2, 'knowledge_path': '中国旅游集团'}})

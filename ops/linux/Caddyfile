@@ -24,8 +24,12 @@ https://39.105.127.172 {
     request_body @skills_upload {
         max_size 42MB
     }
+    @video_upload path /api/admin/videos/upload
+    request_body @video_upload {
+        max_size 2GB
+    }
     @regular_request {
-        not path /api/admin/skills/import /api/admin/skills/create /api/admin/skills/save
+        not path /api/admin/skills/import /api/admin/skills/create /api/admin/skills/save /api/admin/videos/upload
     }
     request_body @regular_request {
         max_size 768KB

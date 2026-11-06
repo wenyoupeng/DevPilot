@@ -38,6 +38,13 @@ class Content:
                 if name not in columns:
                     db.execute(f"ALTER TABLE prompts ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
             db.execute('CREATE INDEX IF NOT EXISTS prompts_visibility ON prompts(scope,company,owner)')
+            todo_columns = {r[1] for r in db.execute('PRAGMA table_info(todos)')}
+            if 'resolution' not in todo_columns:
+                db.execute("ALTER TABLE todos ADD COLUMN resolution TEXT NOT NULL DEFAULT ''")
+            if 'outcome_note' not in todo_columns:
+                db.execute("ALTER TABLE todos ADD COLUMN outcome_note TEXT NOT NULL DEFAULT ''")
+            if 'problem' not in todo_columns:
+                db.execute("ALTER TABLE todos ADD COLUMN problem TEXT NOT NULL DEFAULT ''")
             db.commit()
             db.execute('BEGIN IMMEDIATE')
             if not db.execute("SELECT 1 FROM content_meta WHERE name='prompts-v1'").fetchone():
@@ -162,12 +169,16 @@ class Content:
     def todos(self, owner):
         with self.db() as db:
             return {'items': [dict(r) for r in db.execute('SELECT * FROM todos WHERE owner=? ORDER BY '
-                    "CASE status WHEN 'done' THEN 1 ELSE 0 END,CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,updated DESC", (owner,))]}
+                    "CASE status WHEN 'done' THEN 1 ELSE 0 END,CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,created ASC,id", (owner,))]}
 
     def save_todo(self, owner, value):
         title = text(value.get('title'), '待办标题', 200)
         notes = text(value.get('notes', ''), '补充说明', 10000, False)
         status, priority = value.get('status', 'pending'), value.get('priority', 'normal')
+        resolution = value.get('resolution', '')
+        outcome_note = text(value.get('outcome_note', ''), '处理说明', 500, False)
+        if resolution not in ('', 'skipped') or resolution == 'skipped' and status != 'done':
+            raise ValueError('无效的待办处理结果')
         if status not in ('pending', 'doing', 'done') or priority not in ('high', 'normal', 'low'):
             raise ValueError('无效的待办状态或优先级')
         ident, now = value.get('id'), time.time()
@@ -176,13 +187,15 @@ class Content:
             if ident:
                 row = self.row(db, 'todos', ident, owner)
                 self.revision(row, value)
-                db.execute('UPDATE todos SET title=?,notes=?,status=?,priority=?,revision=revision+1,updated=? WHERE id=? AND owner=?',
-                           (title, notes, status, priority, now, ident, owner))
+                problem = text(value.get('problem', row['problem']), '解决什么问题', 10000, False)
+                db.execute('UPDATE todos SET title=?,notes=?,problem=?,status=?,priority=?,resolution=?,outcome_note=?,revision=revision+1,updated=? WHERE id=? AND owner=?',
+                           (title, notes, problem, status, priority, resolution, outcome_note, now, ident, owner))
             else:
                 if db.execute('SELECT count(*) FROM todos WHERE owner=?', (owner,)).fetchone()[0] >= 500:
                     raise ValueError('待办数量已达 500 条上限，请先整理已完成事项')
                 ident = secrets.token_hex(16)
-                db.execute('INSERT INTO todos VALUES(?,?,?,?,?,?,1,?,?)', (ident, owner, title, notes, status, priority, now, now))
+                problem = text(value.get('problem', ''), '解决什么问题', 10000, False)
+                db.execute('INSERT INTO todos(id,owner,title,notes,problem,status,priority,revision,created,updated,resolution,outcome_note) VALUES(?,?,?,?,?,?,?,1,?,?,?,?)', (ident, owner, title, notes, problem, status, priority, now, now, resolution, outcome_note))
             return dict(self.row(db, 'todos', ident, owner))
 
     def delete(self, table, value, owner=None):

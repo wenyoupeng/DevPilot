@@ -67,34 +67,46 @@ async function renderPrompts(root) {
  scope.input.onchange=async()=>{try{await load();}catch(e){if(valid())toast(e.message);}};await load();
 }
 
-const todoStates={pending:'待办',doing:'进行中',done:'已完成'},todoPriorities={high:'高优先级',normal:'普通',low:'低优先级'};
+const todoStates={pending:'待办',doing:'进行中',done:'已完成'},todoPriorities={high:'P0',normal:'P1',low:'P2'};
 async function renderTodos(root) {
  const valid=contentGuard(root);let items=[];
- root.append(el('p','muted','仅你本人可见。记下后续想做的功能、改进和零散想法。'));
- const quick=el('form','todo-quick'),title=el('input');title.placeholder='想到一个功能，先记在这里…';title.setAttribute('aria-label','新增待办标题');title.maxLength=200;title.required=true;
- const add=el('button','primary','记下待办');add.type='submit';const quickError=el('p','error');quick.append(title,add);root.append(quick,quickError);
- const toolbar=el('div','content-toolbar'),query=el('input');query.placeholder='搜索待办和补充说明';query.setAttribute('aria-label','搜索待办');
- const state=contentSelect('状态',[['','全部状态'],...Object.entries(todoStates)],'');toolbar.append(query,state.wrap);
- const summary=el('div','todo-summary'),list=el('div','todo-list');root.append(summary,toolbar,list);
+ root.append(el('p','todo-intro','把重要的事情一件件做好。仅你本人可见。'));
+ const quick=el('form','todo-quick'),title=el('input');title.placeholder='添加一条待办';title.setAttribute('aria-label','新增待办标题');title.maxLength=200;title.required=true;
+ const add=el('button','primary','添加');add.type='submit';const quickError=el('p','error');quick.append(title,add);root.append(quick,quickError);
+ const toolbar=el('div','todo-toolbar'),query=el('input');query.type='search';query.placeholder='搜索待办';query.setAttribute('aria-label','搜索待办');
+ const summary=el('div','todo-summary');toolbar.append(query,summary);const list=el('div','todo-list'),history=el('div','todo-history');root.append(toolbar,list,history);
+ list.tabIndex=0;list.setAttribute('role','region');list.setAttribute('aria-label','待办表格，窄屏可横向滚动');
  async function load(){const data=await api('todos');if(valid()){items=data.items;draw();}}
+ async function change(t,status,resolution=''){try{await api('todos/save',{...t,status,resolution,outcome_note:status==='done'?t.outcome_note||'':''});if(valid()){await load();toast(status==='done'?(resolution?'已移至不打算完成':'已移至已完成'):'已重新打开');}}catch(e){if(valid())toast(e.message);}}
  const edit=t=>contentEditor('编辑待办',form=>{
-  const title=contentField(form,'标题','title',t.title);title.required=true;title.maxLength=200;
-  const notes=contentField(form,'补充说明','notes',t.notes,true);notes.rows=8;notes.maxLength=10000;notes.placeholder='为什么想做、期望效果、相关链接…';
-  const status=contentSelect('状态',Object.entries(todoStates),t.status),priority=contentSelect('优先级',Object.entries(todoPriorities),t.priority);form.append(status.wrap,priority.wrap);
-  return ()=>({...t,title:title.value,notes:notes.value,status:status.input.value,priority:priority.input.value});
+  const title=contentField(form,'模块 / 功能','title',t.title);title.required=true;title.maxLength=200;
+  const notes=contentField(form,'具体实现内容','notes',t.notes,true);notes.rows=3;notes.maxLength=10000;
+  const problem=contentField(form,'解决什么问题','problem',t.problem||'',true);problem.rows=3;problem.maxLength=10000;
+  let outcome=null;if(t.status==='done'){outcome=contentField(form,t.resolution==='skipped'?'不打算完成的说明':'完成说明','outcome_note',t.outcome_note||'',true);outcome.rows=2;outcome.maxLength=500;}
+  const priority=contentSelect('优先级',Object.entries(todoPriorities),t.priority);form.append(priority.wrap);
+  return ()=>({...t,title:title.value,notes:notes.value,problem:problem.value,outcome_note:outcome?outcome.value:t.outcome_note||'',priority:priority.input.value});
  },async value=>{await api('todos/save',value);if(valid()){await load();toast('待办已保存');}});
  function draw(){
-  summary.replaceChildren();for(const [key,label] of Object.entries(todoStates))summary.append(el('span','',label+' '+items.filter(t=>t.status===key).length));
-  const word=query.value.trim().toLocaleLowerCase(),filtered=items.filter(t=>(!state.input.value||t.status===state.input.value)&&(!word||(t.title+' '+t.notes).toLocaleLowerCase().includes(word)));
-  list.replaceChildren();if(!filtered.length)list.append(el('div','empty',items.length?'没有符合筛选条件的待办。':'还没有待办，先记下一个想法。'));
-  for(const t of filtered){
-   const row=el('article','todo-row'+(t.status==='done'?' is-done':'')),body=el('div','todo-body'),heading=el('div','todo-heading');
-   heading.append(el('h2','',t.title),badge(todoStates[t.status],t.status==='done'?'':'warn'));if(t.priority!=='normal')heading.append(badge(todoPriorities[t.priority],t.priority==='high'?'warn':''));body.append(heading);
-   if(t.notes)body.append(el('p','todo-notes',t.notes));body.append(el('small','muted','更新于 '+timeText(t.updated)));
-   const actions=el('div','content-actions');actions.append(button(t.status==='done'?'重新打开':'标记完成',async()=>{await api('todos/save',{...t,status:t.status==='done'?'pending':'done'});if(valid())await load();}),button('编辑',()=>edit(t),'text-button'),button('删除',async()=>{if(!confirm('删除待办“'+t.title+'”？'))return;await api('todos/delete',{id:t.id,revision:t.revision});if(valid())await load();},'text-button'));
-   row.append(body,actions);list.append(row);
+  const word=query.value.trim().toLocaleLowerCase(),match=t=>!word||(t.title+' '+t.notes+' '+(t.problem||'')+' '+(t.outcome_note||'')+' '+todoPriorities[t.priority]).toLocaleLowerCase().includes(word);
+  const active=items.filter(t=>t.status!=='done'&&match(t));
+  summary.textContent=items.filter(t=>t.status!=='done').length+' 条待办';list.replaceChildren();history.replaceChildren();
+  if(!active.length)list.append(el('p','todo-empty',word?'没有匹配的待办。':'当前没有待办。'));
+  const table=el('table','todo-table'),caption=el('caption','sr-only','我的待办'),thead=el('thead'),head=el('tr'),tbody=el('tbody');
+  for(const label of ['模块 / 功能','具体实现内容','解决什么问题','操作']){const cell=el('th','',label);cell.scope='col';head.append(cell);}
+  thead.append(head);table.append(caption,thead,tbody);if(active.length)list.append(table);
+  for(const t of active){
+   const row=el('tr'),name=el('th','todo-module');name.scope='row';name.append(el('span','todo-priority '+t.priority,todoPriorities[t.priority]),el('span','todo-title',t.title));
+   const actions=el('div','todo-line-actions');const done=button('√',()=>change(t,'done'),'todo-action complete'),skip=button('×',()=>change(t,'done','skipped'),'todo-action skip');done.title='标记完成';done.setAttribute('aria-label','标记完成：'+t.title);skip.title='不打算完成';skip.setAttribute('aria-label','不打算完成：'+t.title);
+   actions.append(done,skip,button('编辑',()=>edit(t),'todo-edit'));const actionCell=el('td','todo-actions-cell');actionCell.append(actions);row.append(name,el('td','todo-detail',t.notes||'—'),el('td','todo-detail',t.problem||'—'),actionCell);tbody.append(row);
+  }
+  for(const [key,label] of [['done','已完成'],['skipped','不打算完成']]){
+   const rows=items.filter(t=>t.status==='done'&&(t.resolution==='skipped')===(key==='skipped')&&match(t));
+   const section=el('details','todo-history-section'),head=el('summary');head.append(el('span','',label),el('span','todo-history-count',String(rows.length)));section.append(head);
+   if(!rows.length)section.append(el('p','todo-history-empty','暂无记录'));
+   for(const t of rows){const row=el('div','todo-history-row'),body=el('div');body.append(el('span','',t.title));if(t.outcome_note)body.append(el('p','todo-outcome',t.outcome_note));const actions=el('div','todo-history-actions');actions.append(button('重新打开',()=>change(t,'pending'),'todo-edit'),button('说明',()=>edit(t),'todo-edit'),button('删除',async()=>{if(!confirm('删除待办“'+t.title+'”？'))return;try{await api('todos/delete',{id:t.id,revision:t.revision});if(valid())await load();}catch(e){if(valid())toast(e.message);}},'todo-edit'));row.append(body,actions);section.append(row);}
+   history.append(section);
   }
  }
  quick.onsubmit=async e=>{e.preventDefault();add.disabled=true;quickError.textContent='';try{await api('todos/save',{title:title.value});if(valid()){title.value='';await load();title.focus();}}catch(e){if(valid())quickError.textContent=e.message;}finally{add.disabled=false;}};
- query.oninput=draw;state.input.onchange=draw;await load();
+ query.oninput=draw;await load();
 }

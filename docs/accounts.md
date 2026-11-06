@@ -8,6 +8,8 @@
 
 ## 接口
 
+- `POST /api/admin/users/delete`：传入 `id` 删除账号。平台管理员可删除其他账号，负责人仅可删除本公司普通成员；保护当前账号和最后一位启用的平台管理员／公司负责人。删除从列表移除账号、清除会话、撤销全部 Key，保留历史身份与业务数据，用户名永久保留且无法重新启用，避免同名新账号继承私有数据。
+
 - `GET /api/admin/session`：身份和可用能力；`GET /api/admin/companies`：公司账号返回唯一公司，平台管理员在 `all_companies` 获得登记列表。
 - `POST /api/admin/users`：`username/password/role/company`；平台账号的 company 为 null，负责人创建普通成员时可省略 company，服务端固定本公司。
 - `GET /api/admin/users` 及 `/users/enabled`、`/users/password`：平台管理所有账号，负责人仅管理本公司普通成员。`/users/role` 仅平台管理员调整公司内部角色，保护最后一个启用负责人。

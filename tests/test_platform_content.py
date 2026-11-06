@@ -50,6 +50,48 @@ def test_todos_private_revision_status_and_persistence(tmp_path):
     assert store.todos('admin_one')['items'] == []
 
 
+def test_todo_skip_and_restore_preserves_other_users(tmp_path):
+    store = Content(tmp_path)
+    first = store.save_todo('admin_one', {'title': '第一项', 'priority': 'high'})
+    second = store.save_todo('admin_one', {'title': '第二项', 'priority': 'high'})
+    other = store.save_todo('admin_two', {'title': '私人事项'})
+    skipped = store.save_todo('admin_one', dict(first, status='done', resolution='skipped', outcome_note='暂不适用'))
+    assert skipped['outcome_note'] == '暂不适用'
+    assert Content(tmp_path).todos('admin_one')['items'][1]['resolution'] == 'skipped'
+    restored = store.save_todo('admin_one', dict(skipped, status='pending', resolution='', outcome_note=''))
+    assert [x['id'] for x in store.todos('admin_one')['items']] == [restored['id'], second['id']]
+    assert store.todos('admin_two')['items'][0]['id'] == other['id']
+    with pytest.raises(ValueError):
+        store.save_todo('admin_one', dict(restored, resolution='skipped'))
+
+
+def test_todo_planning_columns_migrate_and_survive_legacy_updates(tmp_path):
+    # The existing database has no problem column before upgrading.
+    with sqlite3.connect(tmp_path / 'platform-content.sqlite3') as db:
+        db.execute('CREATE TABLE todos(id TEXT PRIMARY KEY,owner TEXT NOT NULL,title TEXT NOT NULL,'
+                   'notes TEXT NOT NULL,status TEXT NOT NULL,priority TEXT NOT NULL,revision INTEGER NOT NULL,'
+                   'created REAL NOT NULL,updated REAL NOT NULL)')
+        db.execute("INSERT INTO todos VALUES('legacy','admin_one','旧待办','原说明','pending','high',1,1,1)")
+    store = Content(tmp_path)
+    legacy = store.todos('admin_one')['items'][0]
+    assert legacy['notes'] == '原说明' and legacy['problem'] == ''
+    task = store.save_todo('admin_one', dict(legacy, notes='隔离工作区', problem='避免污染开发目录'))
+    # An older open page can still mark a task complete without losing the new column.
+    old_payload = {key: value for key, value in task.items() if key != 'problem'}
+    done = store.save_todo('admin_one', dict(old_payload, status='done'))
+    assert done['problem'] == '避免污染开发目录'
+    assert Content(tmp_path).todos('admin_one')['items'][0]['problem'] == done['problem']
+    with pytest.raises(ValueError):
+        store.save_todo('admin_two', dict(done, problem='越权'))
+    for invalid in [None, 'x' * 10001, 'bad\x00value']:
+        with pytest.raises(ValueError):
+            store.save_todo('admin_one', dict(done, problem=invalid))
+    cleared = store.save_todo('admin_one', dict(done, problem=''))
+    assert cleared['problem'] == ''
+    new = store.save_todo('admin_two', {'title': '新规划', 'notes': '实现', 'problem': '问题'})
+    assert new['notes'] == '实现' and new['problem'] == '问题'
+
+
 @pytest.fixture
 def content_app(tmp_path, monkeypatch):
     monkeypatch.setenv('KB_SKILLS_OUTBOX', str(tmp_path / 'outbox'))

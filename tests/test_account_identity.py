@@ -32,6 +32,65 @@ async def login(client, user):
     return {'Origin': ORIGIN, 'X-CSRF-Token': r.json()['csrf']}
 
 
+@pytest.mark.asyncio
+async def test_delete_account_revokes_access_and_reserves_identity(identities):
+    s, admin, owner, member, other = identities
+    key = s.store.create_key(member, 'delete test')
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as victim:
+        await login(victim, member)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as manager:
+            h = await login(manager, owner)
+            assert (await manager.get('/api/admin/users/delete')).status_code == 404
+            assert (await manager.post('/api/admin/users/delete', headers={'Origin': ORIGIN}, json={'id': member['id']})).status_code == 403
+            r = await manager.post('/api/admin/users/delete', headers=h, json={'id': member['id']})
+            assert r.status_code == 200, r.text
+            assert member['id'] not in {u['id'] for u in (await manager.get('/api/admin/users')).json()['users']}
+        assert (await victim.get('/api/admin/users')).status_code == 401
+    assert s.store.bearer(key['token']) is None
+    assert s.store.verify_password(member['username'], PASS) is None
+    with pytest.raises(ValueError):
+        s.store.set_user_enabled(admin, member['id'], True)
+    with pytest.raises(ValueError):
+        s.store.reset_password(admin, member['id'], PASS)
+    with pytest.raises(ValueError):
+        s.store.set_user_role(admin, member['id'], 'owner')
+    with pytest.raises(ValueError, match='已存在'):
+        s.store.create_user(member['username'], PASS, 'viewer', COMPANY, admin)
+    with s.store.db() as db:
+        assert db.execute('SELECT username FROM users WHERE id=?', (member['id'],)).fetchone()[0] == member['username']
+        assert db.execute('SELECT count(*) FROM sessions WHERE user_id=?', (member['id'],)).fetchone()[0] == 0
+        assert db.execute('SELECT enabled FROM api_keys WHERE id=?', (key['id'],)).fetchone()[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_delete_account_permission_and_last_owner_protection(identities):
+    s, admin, owner, member, other = identities
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
+        h = await login(c, member)
+        assert (await c.post('/api/admin/users/delete', headers=h, json={'id': owner['id']})).status_code == 403
+        h = await login(c, owner)
+        for target in (admin, owner, other):
+            assert (await c.post('/api/admin/users/delete', headers=h, json={'id': target['id']})).status_code == 400
+        h = await login(c, admin)
+        for target in (admin, owner, other):
+            assert (await c.post('/api/admin/users/delete', headers=h, json={'id': target['id']})).status_code == 400
+        replacement = s.store.create_user('replacement_owner', PASS, 'owner', COMPANY, admin)
+        assert (await c.post('/api/admin/users/delete', headers=h, json={'id': owner['id']})).status_code == 200
+        assert s.store.identity(replacement)['role'] == 'owner'
+
+
+def test_delete_disabled_account_and_survives_restart(identities):
+    s, admin, owner, member, other = identities
+    s.store.set_user_enabled(owner, member['id'], False)
+    s.store.delete_user(owner, member['id'])
+    restarted = AuthStore(s.store.path.parent, s.store.legacy_file)
+    assert member['id'] not in {u['id'] for u in restarted.users()}
+    with pytest.raises(ValueError):
+        restarted.set_user_enabled(admin, member['id'], True)
+    with pytest.raises(ValueError):
+        restarted.delete_user(admin, member['id'])
+
+
 def test_database_identity_and_key_boundaries(identities):
     s, admin, owner, member, other = identities
     assert s.store.companies(admin['username']) == []

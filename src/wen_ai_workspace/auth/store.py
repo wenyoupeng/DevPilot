@@ -71,6 +71,10 @@ class AuthStore:
                 CREATE INDEX IF NOT EXISTS events_at ON events(at);
                 CREATE INDEX IF NOT EXISTS failures_ip ON login_failures(ip,at);
                 CREATE TABLE IF NOT EXISTS companies(name TEXT PRIMARY KEY, projects TEXT NOT NULL DEFAULT '{}');
+                CREATE TABLE IF NOT EXISTS git_projects(company TEXT NOT NULL, project TEXT NOT NULL,
+                    project_id TEXT NOT NULL UNIQUE, PRIMARY KEY(company,project));
+                CREATE TABLE IF NOT EXISTS git_project_aliases(company TEXT NOT NULL, project TEXT NOT NULL,
+                    remote TEXT NOT NULL, PRIMARY KEY(company,remote));
                 CREATE TABLE IF NOT EXISTS company_members(username TEXT NOT NULL, company TEXT NOT NULL REFERENCES companies(name), PRIMARY KEY(username,company));
                 CREATE TABLE IF NOT EXISTS company_migrations(id INTEGER PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS project_access(username TEXT NOT NULL,company TEXT NOT NULL,
@@ -85,6 +89,8 @@ class AuthStore:
             if existing and 'company' not in {r[1] for r in db.execute('PRAGMA table_info(users)')}:
                 db.execute('ALTER TABLE users ADD COLUMN company TEXT REFERENCES companies(name)')
                 db.execute('ALTER TABLE users ADD COLUMN identity_version INTEGER NOT NULL DEFAULT 0')
+            if 'deleted' not in {r[1] for r in db.execute('PRAGMA table_info(users)')}:
+                db.execute('ALTER TABLE users ADD COLUMN deleted REAL')
             # Legacy rows stay untouched until an explicit, backed-up migration.
             db.executescript('''
                 CREATE TRIGGER IF NOT EXISTS identity_insert BEFORE INSERT ON users BEGIN
@@ -107,6 +113,9 @@ class AuthStore:
                 END;
             ''')
         self.path.chmod(0o600)
+        with self.db() as db:
+            if 'display' not in {r[1] for r in db.execute('PRAGMA table_info(git_project_aliases)')}:
+                db.execute("ALTER TABLE git_project_aliases ADD COLUMN display TEXT NOT NULL DEFAULT ''")
 
     @contextlib.contextmanager
     def db(self):
@@ -209,6 +218,8 @@ class AuthStore:
         return self.public_identity(row)
 
     def manages(self, actor, target, allow_self=False):
+        if 'deleted' in target.keys() and target['deleted'] is not None:
+            return False
         if actor['id'] == target['id']:
             return allow_self
         return actor['role'] == 'admin' or (actor['role'] == 'owner' and target['role'] == 'viewer'
@@ -240,11 +251,67 @@ class AuthStore:
         info=self.company(username,company)
         return {'projects':sorted(set(info['projects'].values())), 'shared_read':True, 'unrestricted':True}
 
-    def configure_company(self, actor, name, projects):
+    def git_project_aliases(self, company):
         with self.db() as db:
-            allowed = db.execute("SELECT 1 FROM users WHERE username=? AND role='admin' AND enabled=1 AND identity_version=1", (actor,)).fetchone()
-        if not allowed:
-            raise ValueError('登记公司需要平台管理员权限')
+            rows=db.execute('SELECT project,remote,display FROM git_project_aliases WHERE company=? ORDER BY project,remote',(company,)).fetchall()
+        result={}
+        for row in rows:
+            host,port,path=json.loads(row['remote'])
+            result.setdefault(row['project'],[]).append(row['display'] or 'ssh://git@'+host+(':'+str(port) if port else '')+'/'+path+'.git')
+        return result
+
+    @staticmethod
+    def require_company_manager(db,actor,company):
+        account=db.execute('SELECT role,company FROM users WHERE username=? AND enabled=1 AND identity_version=1',(actor,)).fetchone()
+        if not account or not (account['role']=='admin' or account['role']=='owner' and account['company']==company):
+            raise ValueError('需要本公司负责人或平台管理员权限')
+
+    def configure_git_aliases(self, actor, company, aliases, connection=None):
+        from wen_ai_workspace.knowledge.git_identity import normalize_git_remote
+        if not isinstance(aliases,dict) or len(aliases)>100: raise ValueError('Git 地址配置必须是项目到地址列表的对象')
+        with (self.db() if connection is None else contextlib.nullcontext(connection)) as db:
+            self.require_company_manager(db,actor,company)
+            row=db.execute('SELECT projects FROM companies WHERE name=?',(company,)).fetchone()
+            if not row: raise ValueError('公司未登记')
+            projects=set(json.loads(row['projects']).values()); normalized={}
+            for project,urls in aliases.items():
+                if project not in projects or not isinstance(urls,list) or len(urls)>50: raise ValueError('项目未登记或 Git 地址列表无效')
+                for url in urls:
+                    host,port,path=normalize_git_remote(url)
+                    canonical=json.dumps([host,port,path],ensure_ascii=False,separators=(',',':'))
+                    if canonical in normalized and normalized[canonical][0]!=project: raise ValueError('Git 地址已属于其他项目')
+                    normalized[canonical]=(project,url)
+            db.execute('DELETE FROM git_project_aliases WHERE company=?',(company,))
+            for remote,(project,display) in normalized.items():
+                db.execute('INSERT OR IGNORE INTO git_projects VALUES(?,?,?)',(company,project,secrets.token_hex(16)))
+                db.execute('INSERT INTO git_project_aliases(company,project,remote,display) VALUES(?,?,?,?)',(company,project,remote,display))
+
+    def resolve_git_project(self, username, company, remote='', directory=''):
+        from wen_ai_workspace.knowledge.git_identity import normalize_git_remote
+        info=self.company(username,company)
+        if remote:
+            host,port,path=normalize_git_remote(remote)
+            canonical=json.dumps([host,port,path],ensure_ascii=False,separators=(',',':'))
+            with self.db() as db:
+                row=db.execute('SELECT p.project,p.project_id FROM git_project_aliases a JOIN git_projects p ON p.company=a.company AND p.project=a.project WHERE a.company=? AND a.remote=?',(company,canonical)).fetchone()
+            if not row or row['project'] not in info['projects'].values(): return {'status':'unknown'}
+            return {'status':'matched','project_id':row['project_id'],'project':row['project'],'knowledge_directory':'项目/'+row['project']}
+        matches={v for k,v in info['projects'].items() if k.casefold()==directory.casefold()} if directory else set()
+        if len(matches)!=1: return {'status':'ambiguous' if matches else 'unknown'}
+        project=next(iter(matches))
+        with self.db() as db:
+            row=db.execute('SELECT project_id FROM git_projects WHERE company=? AND project=?',(company,project)).fetchone()
+        return {'status':'matched_legacy','project_id':row[0] if row else None,'project':project,'knowledge_directory':'项目/'+project}
+
+    def configure_company_with_git(self,actor,name,projects,aliases):
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self.configure_company(actor,name,projects,connection=db)
+            self.configure_git_aliases(actor,name,aliases,connection=db)
+
+    def configure_company(self, actor, name, projects, connection=None):
+        with self.db() as db:
+            self.require_company_manager(db,actor,name)
         from wen_ai_workspace.knowledge.tenants import segment
         segment(name)
         if name in {'项目','共享知识','模板','MCP收件箱'}:raise ValueError('公司名称不能使用保留目录名')
@@ -260,12 +327,20 @@ class AuthStore:
         for project in projects.values():
             prior=values.setdefault(project.casefold(),project)
             if prior!=project:raise ValueError('项目名称大小写冲突')
-        with self.db() as db:
+        with (self.db() if connection is None else contextlib.nullcontext(connection)) as db:
+            self.require_company_manager(db,actor,name)
+            account=db.execute('SELECT role FROM users WHERE username=?',(actor,)).fetchone()
+            if account['role']!='admin' and not db.execute('SELECT 1 FROM companies WHERE name=?',(name,)).fetchone():
+                raise ValueError('只有平台管理员可以登记新公司')
             for row in db.execute('SELECT name FROM companies'):
                 if row[0]!=name and row[0].casefold()==name.casefold():raise ValueError('公司名称大小写冲突')
             if not db.execute('SELECT 1 FROM companies WHERE name=?',(name,)).fetchone() and db.execute('SELECT count(*) FROM companies').fetchone()[0]>=20:raise ValueError('公司数量已达上限')
-            new_company=not db.execute('SELECT 1 FROM companies WHERE name=?',(name,)).fetchone()
+            previous=db.execute('SELECT projects FROM companies WHERE name=?',(name,)).fetchone()
+            new_company=not previous
+            old_projects=set(json.loads(previous['projects']).values()) if previous else set()
             db.execute('INSERT INTO companies VALUES(?,?) ON CONFLICT(name) DO UPDATE SET projects=excluded.projects',(name,json.dumps(projects,ensure_ascii=False)))
+            for project in set(projects.values())-old_projects:
+                db.execute('INSERT OR IGNORE INTO git_projects VALUES(?,?,?)',(name,project,secrets.token_hex(16)))
 
     def company_membership(self, username, company, enabled):
         raise ValueError('公司绑定创建后不可更改，请创建独立公司账号或执行明确的迁移')
@@ -436,7 +511,24 @@ class AuthStore:
 
     def users(self):
         with self.db() as db:
-            return [dict(r) for r in db.execute('SELECT id,username,role,company,identity_version,enabled,created FROM users ORDER BY id')]
+            return [dict(r) for r in db.execute('SELECT id,username,role,company,identity_version,enabled,created FROM users WHERE deleted IS NULL ORDER BY id')]
+
+    def delete_user(self, actor, user_id):
+        """Retain identity tombstones: private data is keyed by historical username."""
+        if type(user_id) is not int:
+            raise ValueError('无效账号编号')
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            actor = self.identity(actor['id'])
+            target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
+            if not target or not self.manages(actor, target):
+                raise ValueError('账号不存在、无权删除或不能删除当前账号')
+            self.protect_last(db, target)
+            db.execute('UPDATE users SET enabled=0,deleted=?,password=? WHERE id=?',
+                       (time.time(), DUMMY_HASH, user_id))
+            db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
+            db.execute('UPDATE api_keys SET enabled=0 WHERE user_id=?', (user_id,))
+        self.audit(actor['username'], 'user_deleted', True)
 
     @staticmethod
     def protect_last(db, target):
@@ -484,7 +576,7 @@ class AuthStore:
             target = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
             if not target:
                 raise ValueError('账号不存在')
-            if target['role'] == 'admin' or target['identity_version'] != 1:
+            if target['deleted'] is not None or target['role'] == 'admin' or target['identity_version'] != 1:
                 raise ValueError('账号类型不可直接转换，请使用独立账号')
             if role != target['role']:
                 self.protect_last(db, target)

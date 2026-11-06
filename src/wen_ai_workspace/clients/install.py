@@ -16,11 +16,75 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
+import threading
+import concurrent.futures
+import tempfile
 
 ORIGIN='https://39.105.127.172'
 BEGIN='<!-- WEN_KB_WORKFLOW_BEGIN -->'
 END='<!-- WEN_KB_WORKFLOW_END -->'
 TRANSACTION=None
+
+SEARCH_REMINDER='文序：本会话涉及项目工作时，先使用 Git origin 调用 kb_resolve_project，读取项目说明并按用户问题调用 kb_search/kb_read。未知项目询问一次，服务失败不等于无历史。'
+STOP_REMINDER='文序阶段检查：若刚形成有复用价值的排查结论，请查重并调用 kb_preview_save，然后优先调用 kb_confirm_save 展示完整预览并让用户决定；不支持交互时聊天明确确认。同一阶段已询问、拒绝或正在等待答复时不要重复询问；普通问答无需记录；未验证结论只能是 investigation。完成此检查即可结束，不要继续触发检查。'
+
+def hook_response(client,event,payload,state):
+    if event=='prompt':
+        prompt=payload.get('prompt',payload.get('user_prompt',''))
+        if prompt!=STOP_REMINDER:state['generation']=state.get('generation',0)+1
+        return {'continue':True} if client=='cursor' else {}
+    if event=='start':
+        key='searched'
+        if state.get(key):return {}
+        state[key]=True
+        if client=='cursor':return {'additional_context':SEARCH_REMINDER}
+        return {'hookSpecificOutput':{'hookEventName':'SessionStart','additionalContext':SEARCH_REMINDER}}
+    if event!='stop' or payload.get('stop_hook_active') or payload.get('loop_count',0)>0:return {}
+    text=payload.get('last_assistant_message') or ''
+    if text and not re.search(r'根因|原因|定位|修复|验证|结论|实锤|确定|已解决|排查|完成|上线|root cause|fixed|resolved|verified|confirmed|conclusion|investigat|diagnos',text,re.I):return {}
+    if text and re.search(r'是否.{0,12}(上传|提交)|已提交.{0,8}审核|不上传|不再.{0,8}询问',text):return {}
+    turn=str(payload.get('turn_id') or payload.get('generation_id') or state.get('generation',0))
+    fingerprint=hashlib.sha256(turn.encode()).hexdigest()
+    checked=state.setdefault('checked_turns',[])
+    if fingerprint in checked:return {}
+    checked.append(fingerprint);del checked[:-30]
+    if client=='cursor':return {'followup_message':STOP_REMINDER}
+    if client=='codebuddy':return {'continue':False,'reason':STOP_REMINDER}
+    return {'decision':'block','reason':STOP_REMINDER}
+
+def hook(args):
+    payload=json.load(sys.stdin)
+    session=payload.get('session_id') or payload.get('conversation_id')
+    if not isinstance(session,str) or not session:print('{}');return
+    folder=home_dir()/'hook-state';folder.mkdir(parents=True,exist_ok=True)
+    ident=hashlib.sha256((args.client+session).encode()).hexdigest()
+    state_file=folder/(ident+'.json')
+    try:state=json.loads(state_file.read_text(encoding='utf-8')) if state_file.exists() else {}
+    except (OSError,ValueError):state={}
+    result=hook_response(args.client,args.event,payload,state)
+    with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=folder,delete=False) as stream:
+        json.dump(state,stream);temporary=stream.name
+    os.replace(temporary,state_file)
+    print(json.dumps(result,ensure_ascii=False))
+
+def install_hooks(home,helper,backup):
+    for client,relative in [('codex','.codex/hooks.json'),('claude','.claude/settings.json'),('codebuddy','.codebuddy/settings.json'),('cursor','.cursor/hooks.json')]:
+        target=home/relative
+        data=json.loads(target.read_text(encoding='utf-8-sig')) if target.exists() else {}
+        if client=='cursor':data.setdefault('version',1)
+        hooks=data.setdefault('hooks',{})
+        for event in ['start','prompt','stop']:
+            name={'start':'sessionStart','prompt':'beforeSubmitPrompt','stop':'stop'}[event] if client=='cursor' else {'start':'SessionStart','prompt':'UserPromptSubmit','stop':'Stop'}[event]
+            # Windows Cursor uses PowerShell; CodeBuddy uses Git Bash. Forward
+            # slashes and quoted executable/script paths work for these shells.
+            command='"'+sys.executable.replace('\\','/')+'" "'+str(helper).replace('\\','/')+'" hook --client '+client+' --event '+event
+            if client in ('cursor','codex') and os.name=='nt':command='& '+command
+            entry={'command':command,'timeout':5}
+            if client!='cursor':entry={'hooks':[dict(entry,type='command')]}
+            previous=hooks.setdefault(name,[])
+            previous[:]=[item for item in previous if 'wen-kb-client.py' not in json.dumps(item) or ' hook --client '+client not in json.dumps(item)]
+            previous.append(entry)
+        write(target,json.dumps(data,ensure_ascii=False,indent=2),backup)
 
 class Transaction:
     def __init__(self):self.files={};self.old_environment={name:user_env(name) for name in ['knowledgePath','WEN_KB_CLIENT','WEN_KB_MCP_AUTH']}
@@ -158,17 +222,24 @@ def _configure(args,data):
     env_name=credential_env(args.company);TRANSACTION.old_environment[env_name]=user_env(env_name)
     data=dict(data,credential_env=env_name)
     helper=folder/'wen-kb-client.py';write(helper,Path(__file__).read_text(encoding='utf-8-sig'),backup)
+    install_hooks(Path.home(),helper,backup)
     existing_profile=folder/'client.json'
     previous=json.loads(existing_profile.read_text(encoding='utf-8')) if existing_profile.exists() else {}
     profiles=previous.get('profiles',{})
     if previous.get('knowledge_path'):profiles[previous['knowledge_path']]=previous
+    import tomllib
+    codex_config=Path(os.environ.get('CODEX_HOME',str(Path.home()/'.codex')))/'config.toml'
+    configured=tomllib.loads(codex_config.read_text(encoding='utf-8-sig')) if codex_config.exists() else {}
+    same=[name for name,entry in configured.get('mcp_servers',{}).items() if entry.get('url','').split('?')[0]==data['mcp_url'] and re.fullmatch(r'wen_kb(?:_[a-f0-9]{16})?',name)]
+    service=profiles.get(args.company,{}).get('service_name') or (same[0] if len(same)==1 else ('wen_kb' if args.company=='中国旅游集团' else 'wen_kb_'+data['company_id']))
+    if not re.fullmatch(r'wen_kb(?:_[a-f0-9]{16})?',service):raise ValueError('无效 MCP 连接名称')
+    data['service_name']=service
     profiles[args.company]=data
     write(existing_profile,json.dumps({'profiles':profiles},ensure_ascii=False,indent=2),backup)
-    service='wen_kb' if args.company=='中国旅游集团' else 'wen_kb_'+data['company_id']
     endpoint=data['mcp_url']
     if endpoint!=ORIGIN+'/mcp/'+hashlib.sha256(args.company.encode()).hexdigest()[:16]:raise ValueError('公司 MCP 地址不匹配')
     home=Path.home();codex=Path(os.environ.get('CODEX_HOME',str(home/'.codex')));devin=Path(os.environ.get('APPDATA',str(home/'.config')))/'devin'
-    for path in [codex/'AGENTS.md',devin/'AGENTS.md']:
+    for path in [codex/'AGENTS.md',devin/'AGENTS.md',home/'.claude/CLAUDE.md',home/'.codebuddy/CODEBUDDY.md']:
         old=path.read_text(encoding='utf-8-sig') if path.exists() else ''
         write(path,managed(old,data['workflow'],args.replace_legacy),backup)
     # Store only a reference to the existing credential environment variable.
@@ -181,7 +252,7 @@ def _configure(args,data):
     else:
         valid_urls={endpoint}
         if args.company=='中国旅游集团':valid_urls.add(ORIGIN+'/mcp')
-        if entry.get('url') not in valid_urls or entry.get('env_http_headers',{}).get('Authorization')!=env_name:raise ValueError('现有 Codex 公司 MCP 配置不同，未覆盖')
+        if entry.get('url','').split('?')[0] not in valid_urls or entry.get('env_http_headers',{}).get('Authorization')!=env_name:raise ValueError('现有 Codex 公司 MCP 配置不同，未覆盖')
         pattern=r'(\[mcp_servers\.'+re.escape(service)+r'\][^\[]*)'
         def update(match):return re.sub(r'(?m)^url\s*=.*$',lambda _:'url = "'+endpoint+'"',match[0])
         old=re.sub(pattern,update,old)
@@ -192,6 +263,14 @@ def _configure(args,data):
     if prior and prior.get('url') not in {endpoint,ORIGIN+'/mcp'}:raise ValueError('已有不同的 Cursor MCP 配置，未覆盖')
     settings['mcpServers'][service]={'url':endpoint,'headers':{'Authorization':'${env:'+env_name+'}'}}
     write(cursor,json.dumps(settings,ensure_ascii=False,indent=2),backup)
+    for target in [home/'.claude.json',home/'.codebuddy/.mcp.json']:
+        settings=json.loads(target.read_text(encoding='utf-8-sig')) if target.exists() else {}
+        servers=settings.setdefault('mcpServers',{})
+        bridge={'type':'stdio','command':sys.executable,'args':[str(helper),'bridge','--company',args.company]}
+        if service in servers and servers[service]!=bridge:
+            raise ValueError('已有不同的 '+str(target)+' MCP 配置，未覆盖')
+        servers[service]=bridge
+        write(target,json.dumps(settings,ensure_ascii=False,indent=2),backup)
     write(folder/'cursor-user-rules.md',data['workflow'],backup)
     if args.repo:
         root=repo_root(args.repo);path=root/'.cursor/rules/wen-knowledge.mdc'
@@ -246,9 +325,36 @@ def context(args):
     scope=result.get('structuredContent') or json.loads(result['content'][0]['text'])
     if 'projects' not in scope:raise ValueError('服务器仍是旧接口，项目映射不可用；升级后再检查，不把它当成无历史案例')
     root=repo_root(args.repo or Path.cwd());mapping={k.casefold():v for k,v in scope['projects'].items()}
-    project=mapping.get(root.name.casefold())
+    origin=subprocess.run(['git','-C',str(root),'remote','get-url','--all','origin'],capture_output=True,text=True)
+    origins=list(dict.fromkeys(line.strip() for line in origin.stdout.splitlines() if line.strip())) if origin.returncode==0 else []
+    if len(origins)>1:raise ValueError('origin 包含多个地址，请询问管理员核对项目，不能自动猜测')
+    remote=origins[0] if origins else ''
+    if remote:
+        from urllib.parse import urlsplit,urlunsplit
+        if '://' in remote:
+            parsed=urlsplit(remote)
+            if parsed.query or parsed.fragment:raise ValueError('Git 地址包含查询参数或片段，请管理员核对')
+            if parsed.username or parsed.password:
+                host=parsed.hostname or ''
+                if parsed.port:host+=':'+str(parsed.port)
+                remote=urlunsplit((parsed.scheme,host,parsed.path,'',''))
+        elif '@' in remote and ':' in remote:
+            remote=remote.split('@',1)[1]
+    listed=relay({'jsonrpc':'2.0','id':2,'method':'tools/list'},company)
+    if 'error' in listed or not isinstance(listed.get('result',{}).get('tools'),list):
+        raise ValueError('无法获取 MCP 工具列表，不能猜测项目')
+    available={tool.get('name') for tool in listed['result']['tools']}
+    parsed={}
+    if 'kb_resolve_project' not in available:
+        project=mapping.get(root.name.casefold())
+    else:
+        resolved=relay({'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'kb_resolve_project','arguments':{'knowledge_path':company,'remote':remote,'directory':root.name}}},company)
+        if resolved.get('error') or resolved.get('result',{}).get('isError'):
+            raise ValueError('项目定位失败，请检查服务和 Git 地址；不能猜测项目')
+        result=resolved['result'];parsed=result.get('structuredContent') or json.loads(result['content'][0]['text'])
+        project=parsed.get('project') if parsed.get('status') in ('matched','matched_legacy') else None
     if not project:raise ValueError('项目未登记，请询问管理员核对当前公司的项目映射')
-    return {'knowledge_path':company,'project':project,'repository':str(root),'rule_version':data['version'],'project_spec':'项目/'+project+'/项目说明.md'}
+    return {'knowledge_path':company,'project':project,'project_id':parsed.get('project_id'),'knowledge_directory':parsed.get('knowledge_directory','项目/'+project),'repository':str(root),'rule_version':data['version'],'project_spec':'项目/'+project+'/项目说明.md'}
 
 def relay(message,company=None):
     data=profile(company);chosen=data['knowledge_path']
@@ -262,14 +368,47 @@ def relay(message,company=None):
         return json.loads(raw) if raw else None
 
 def bridge(company=None):
-    for line in sys.stdin:
-        message=None
+    # A tool request must not block reading stdin: elicitation responses arrive
+    # on stdin while the original HTTP/SSE request is still waiting for the user.
+    data=profile(company);chosen=data['knowledge_path'];endpoint=data['mcp_url']
+    expected=ORIGIN+'/mcp/'+hashlib.sha256(chosen.encode()).hexdigest()[:16]
+    if endpoint!=expected:raise ValueError('公司 MCP 地址不可信')
+    session=[None];output_lock=threading.Lock()
+    def emit(message):
+        with output_lock:print(json.dumps(message,ensure_ascii=False),flush=True)
+    def forward(message):
         try:
-            if len(line)>768*1024:raise ValueError('Request too large')
-            message=json.loads(line);result=relay(message,company)
-            if result is not None and 'id' in message:print(json.dumps(result,ensure_ascii=False),flush=True)
+            headers={'Authorization':key_auth(user_env(data.get('credential_env',credential_env(chosen)))),
+                     'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'}
+            if session[0]:headers['MCP-Session-Id']=session[0]
+            request=urllib.request.Request(endpoint,data=json.dumps(message).encode(),headers=headers)
+            with opener().open(request,timeout=300) as response:
+                if message.get('method')=='initialize':session[0]=response.headers.get('Mcp-Session-Id')
+                if response.status in (202,204):return
+                if 'text/event-stream' in response.headers.get('Content-Type',''):
+                    event=[];size=0
+                    for raw in response:
+                        size+=len(raw)
+                        if size>2*1024*1024:raise ValueError('Response too large')
+                        line=raw.decode('utf-8').rstrip('\r\n')
+                        if line.startswith('data:'):event.append(line[5:].lstrip())
+                        elif not line and event:
+                            emit(json.loads('\n'.join(event)));event=[];size=0
+                else:
+                    raw=response.read(2*1024*1024+1)
+                    if len(raw)>2*1024*1024:raise ValueError('Response too large')
+                    if raw:emit(json.loads(raw))
         except Exception:
-            if isinstance(message,dict) and 'id' in message:print(json.dumps({'jsonrpc':'2.0','id':message['id'],'error':{'code':-32000,'message':'Knowledge bridge request failed; check local authentication/network, no credential logged.'}}),flush=True)
+            if 'method' in message and 'id' in message:
+                emit({'jsonrpc':'2.0','id':message['id'],'error':{'code':-32000,'message':'Knowledge bridge request failed; reconnect or check authentication/network. No credential logged.'}})
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as workers:
+        for line in sys.stdin:
+            if len(line)>768*1024:continue
+            try:message=json.loads(line)
+            except ValueError:continue
+            if not isinstance(message,dict):continue
+            if message.get('method')=='initialize' or 'method' not in message or 'id' not in message:forward(message)
+            else:workers.submit(forward,message)
 
 def skills_request(path,company=None,limit=32*1024*1024):
     """Keep company credentials inside the helper; never follow a credential-bearing redirect."""
@@ -341,10 +480,14 @@ def skills(args):
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','select','context','check','bridge','skills']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    for stream in (sys.stdin,sys.stdout,sys.stderr):
+        if hasattr(stream,'reconfigure'):stream.reconfigure(encoding='utf-8')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['install','credential','select','context','check','bridge','skills','hook']);parser.add_argument('--company',default='');parser.add_argument('--repo');parser.add_argument('--replace-legacy',action='store_true');parser.add_argument('--catalog')
+    parser.add_argument('--client',choices=['codex','claude','codebuddy','cursor']);parser.add_argument('--event',choices=['start','prompt','stop'])
     parser.add_argument('skill_action',nargs='?',choices=['list','read','download'],default='list')
     parser.add_argument('--id');parser.add_argument('--version',type=int);parser.add_argument('--path');parser.add_argument('--url');parser.add_argument('--output')
     args=parser.parse_args()
+    if args.action=='hook':hook(args);return
     if args.action=='skills':skills(args);return
     if args.action=='bridge':bridge(args.company);return
     if args.action=='credential':
@@ -373,7 +516,7 @@ def main():
         if set(t['name'] for t in listed['result']['tools'])!=set(data['tools']):raise ValueError('工具清单与平台版本不一致')
         for p in [Path(os.environ.get('CODEX_HOME',str(Path.home()/'.codex')))/'AGENTS.md',Path(os.environ.get('APPDATA',str(Path.home()/'.config')))/'devin/AGENTS.md']:
             if data['workflow'].strip() not in p.read_text(encoding='utf-8'):raise ValueError('客户端规则缺失或版本不一致')
-        result['checks']='company,project,platform-version,seven-tools,Codex/Devin-rule-files passed; actual agent loading still needs a new-session check'
+        result['checks']='company,project,platform-version,tool-catalog,Codex/Devin-rule-files passed; actual agent loading still needs a new-session check'
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
 if __name__=='__main__':

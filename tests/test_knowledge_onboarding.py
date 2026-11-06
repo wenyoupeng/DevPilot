@@ -57,6 +57,12 @@ async def test_plain_nested_markdown_pipeline_and_actionable_errors(accounts,tmp
             decode(await call(c,'kb_save',{'path':shared['path'],'content':shared['content'],'preview_id':shared['preview_id']},key))
             status=run(source,s.kb.root,s.inbox.root/COMPANY,tmp_path/'bridge',tmp_path/'status.json',info)
             assert status['imported_notes']==2 and status['rejected_queue_entries']==0
+            assert (await call(c,'kb_read',{'path':path},key))['result']['isError']
+            for candidate in (p,shared):
+                detail=reviews.detail(s.tenants,'qa_admin',COMPANY,candidate['preview_id'])
+                assert detail['mode']=='create' and not detail['stale']
+                reviews.decide(s.tenants,'qa_admin',COMPANY,candidate['preview_id'],'approve',detail['proposal_sha256'],'')
+            run(source,s.kb.root,s.inbox.root/COMPANY,tmp_path/'bridge',tmp_path/'status.json',info)
             read=decode(await call(c,'kb_read',{'path':path},key))
             assert read['sha256']==hashlib.sha256(p['content'].encode()).hexdigest()
             assert decode(await call(c,'kb_search',{'project':'finance','query':'保留原始需求正文'},key))['matches']
@@ -277,3 +283,79 @@ def test_history_integrity_failure_retains_applied_status_and_deleted_draft(acco
     final=reviews.detail(s.tenants,'qa_admin',COMPANY,p['preview_id'])
     assert final['review']['status']=='applied' and '已移除' in final['content']
     assert reviews.listing(s.tenants,'qa_admin',COMPANY)['entries'][0]['status']=='applied'
+
+
+def test_new_candidate_reject_and_conflict_never_publish(accounts,tmp_path):
+    s,_,_=accounts;company=COMPANY;source=tmp_path/'source';source.mkdir()
+    info=s.store.company('qa_admin',company);incoming=s.inbox.root/company
+    bridge=tmp_path/'bridge';status=tmp_path/'status.json'
+    for decision in ('reject','conflict'):
+        path='项目/finance/故障案例/'+decision+'.md'
+        p=s.tenants.preview('qa_admin',company,path,'# 排查\n问题原因尚未确认。\n')
+        s.tenants.save('qa_admin',company,path,p['content'],p['preview_id'])
+        run(source,s.kb.root,incoming,bridge,status,info)
+        d=reviews.detail(s.tenants,'qa_admin',company,p['preview_id'])
+        assert d['mode']=='create' and d['original_sha256']=='' and not d['stale']
+        reviews.decide(s.tenants,'qa_admin',company,p['preview_id'],'reject' if decision=='reject' else 'approve',d['proposal_sha256'],'')
+        if decision=='conflict':
+            dest=source/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text('别人的新文档',encoding='utf-8')
+        run(source,s.kb.root,incoming,bridge,status,info)
+        result=reviews.detail(s.tenants,'qa_admin',company,p['preview_id'])
+        assert result['review']['status']==('rejected' if decision=='reject' else 'version_conflict')
+        if decision=='reject':assert not (source/path).exists()
+        else:assert (source/path).read_text(encoding='utf-8')=='别人的新文档'
+
+
+def test_create_review_recovers_after_publish_before_history(accounts,tmp_path,monkeypatch):
+    s,_,_=accounts;company=COMPANY;source=tmp_path/'source';source.mkdir();incoming=s.inbox.root/company
+    info=s.store.company('qa_admin',company);bridge=tmp_path/'bridge';status=tmp_path/'status.json'
+    path='项目/finance/故障案例/阶段记录.md'
+    p=s.tenants.preview('qa_admin',company,path,'# 阶段记录\n已核对测试环境。\n')
+    s.tenants.save('qa_admin',company,path,p['content'],p['preview_id']);run(source,s.kb.root,incoming,bridge,status,info)
+    d=reviews.detail(s.tenants,'qa_admin',company,p['preview_id'])
+    reviews.decide(s.tenants,'qa_admin',company,p['preview_id'],'approve',d['proposal_sha256'],'')
+    original=reviews.Knowledge.save;fired=[False]
+    def fail_once(self,name,content,*args,**kwargs):
+        if name.startswith(reviews.HISTORY) and not fired[0]:fired[0]=True;raise OSError('synthetic interruption')
+        return original(self,name,content,*args,**kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(reviews.Knowledge,'save',fail_once)
+        with pytest.raises(OSError):run(source,s.kb.root,incoming,bridge,status,info)
+    assert (source/path).read_text(encoding='utf-8')==p['content']
+    run(source,s.kb.root,incoming,bridge,status,info)
+    assert reviews.detail(s.tenants,'qa_admin',company,p['preview_id'])['review']['status']=='applied'
+
+
+@pytest.mark.asyncio
+async def test_new_candidate_requires_owner_approval(accounts,tmp_path):
+    s,_,_=accounts;company=COMPANY;source=tmp_path/'source';source.mkdir();incoming=s.inbox.root/company
+    info=s.store.company('qa_admin',company);bridge=tmp_path/'bridge';status=tmp_path/'status.json'
+    path='项目/finance/故障案例/现场线索.md'
+    p=s.tenants.preview('qa_admin',company,path,'# 现场线索\n原因尚未验证。\n')
+    s.tenants.save('qa_admin',company,path,p['content'],p['preview_id']);run(source,s.kb.root,incoming,bridge,status,info)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+        h=await login(c,'qa_viewer')
+        assert (await c.get('/api/admin/knowledge-reviews',params={'knowledge_path':company})).status_code==403
+        signed=await login(c,'qa_admin');h={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
+        response=await c.get('/api/admin/knowledge-reviews/detail',params={'knowledge_path':company,'id':p['preview_id']})
+        assert response.status_code==200,response.text
+        detail=response.json();assert detail['mode']=='create' and detail['submitter']=='qa_admin'
+        args={'knowledge_path':company,'id':p['preview_id'],'decision':'approve','proposal_sha256':detail['proposal_sha256'],'original_sha256':''}
+        assert (await c.post('/api/admin/knowledge-reviews/decision',json=args)).status_code==403
+        assert (await c.post('/api/admin/knowledge-reviews/decision',headers=h,json=args)).status_code==200
+    run(source,s.kb.root,incoming,bridge,status,info)
+    assert (s.kb.root/path).read_text(encoding='utf-8')==p['content']
+
+
+def test_legacy_queued_new_note_still_requires_review(accounts,tmp_path):
+    s,_,_=accounts;company=COMPANY;source=tmp_path/'source';source.mkdir();incoming=s.inbox.root/company
+    info=s.store.company('qa_admin',company);bridge=tmp_path/'bridge';status=tmp_path/'status.json'
+    path='项目/finance/故障案例/旧客户端.md'
+    p=s.tenants.preview('qa_admin',company,path,'# 旧客户端\n现象已观察，原因待确认。\n')
+    saved=s.tenants.save('qa_admin',company,path,p['content'],p['preview_id'])
+    queued=incoming/saved['path'];packet=queued.read_text(encoding='utf-8')
+    head,body=packet.split(' -->\n',1);meta=json.loads(head.removeprefix('<!-- WEN_KB_SUBMISSION '));meta.pop('submitter')
+    queued.write_text('<!-- WEN_KB_SUBMISSION '+json.dumps(meta,ensure_ascii=False)+' -->\n'+body,encoding='utf-8')
+    run(source,s.kb.root,incoming,bridge,status,info)
+    assert not (source/path).exists()
+    assert reviews.detail(s.tenants,'qa_admin',company,p['preview_id'])['mode']=='create'

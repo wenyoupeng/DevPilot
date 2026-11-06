@@ -5,8 +5,8 @@
  <meta name="theme-color" content="#F7F8FC"><title>文序 · 知识工作台</title>
  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C2941'/%3E%3Ctext x='16' y='23' text-anchor='middle' fill='white' font-size='22'%3E%E6%96%87%3C/text%3E%3C/svg%3E">
  <link rel="stylesheet" href="/admin/style.css"><link rel="stylesheet" href="/admin/skills.css">
- <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/proxy.js" defer></script><script src="/admin/accounts.js" defer></script><script src="/admin/employees.js" defer></script><script src="/admin/skills.js" defer></script><script src="/admin/content.js" defer></script><script src="/admin/app.js" defer></script>
-<link rel="stylesheet" href="/admin/content.css">
+ <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/proxy.js" defer></script><script src="/admin/accounts.js" defer></script><script src="/admin/employees.js" defer></script><script src="/admin/skills.js" defer></script><script src="/admin/content.js" defer></script><script src="/admin/videos.js" defer></script><script src="/admin/app.js" defer></script>
+<link rel="stylesheet" href="/admin/content.css"><link rel="stylesheet" href="/admin/videos.css">
 </head>
 <body>
 <section id="login" class="login-layout" hidden>
@@ -30,6 +30,7 @@
   <div class="workspace"><span class="workspace-icon" id="company-icon">文</span><div><span id="workspace-company">知识空间</span><small>私有知识空间</small></div></div>
   <nav id="navigation" aria-label="主导航">
    <div class="nav-label">工作空间</div>
+   <button data-view="videos"><span data-icon="file"></span>AI 视频库</button>
    <button data-view="prompts"><span data-icon="chat"></span>Prompt 广场</button>
    <button data-view="skills"><span data-icon="book"></span>Skills</button>
    <button data-view="skill-factory"><span data-icon="file"></span>Skill Factory</button>
@@ -56,5 +57,5 @@
  </div>
 </div>
 <div id="toast" role="status" hidden></div>
-<dialog id="account-dialog"><form id="account-form"><div class="dialog-title"><h2>创建账号</h2><button type="button" id="close-dialog" class="text-button">关闭</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">公司普通成员</option><option value="owner">公司负责人</option><option value="admin">平台管理员</option></select></label><label id="account-company-label">绑定公司<select name="company"></select></label><p id="account-error" class="error"></p><button class="primary wide" type="submit">创建账号</button></form></dialog>
+<dialog id="account-dialog" class="account-create-dialog"><form id="account-form"><div class="account-dialog-head"><div><h2>创建账号</h2><p class="account-dialog-intro">为团队成员设置登录信息和权限。</p></div><button type="button" id="close-dialog" class="account-dialog-close" aria-label="关闭">×</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">公司普通成员</option><option value="owner">公司负责人</option><option value="admin">平台管理员</option></select></label><label id="account-company-label">绑定公司<select name="company"></select></label><p id="account-error" class="error"></p><div class="account-dialog-footer"><button type="button" id="cancel-account" class="secondary">取消</button><button class="primary" type="submit">创建账号</button></div></form></dialog>
 </body></html>

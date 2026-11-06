@@ -64,7 +64,7 @@ async def test_auth_and_protocol(service):
                 'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
             assert listed.status_code == 200, listed.text
             names = {t['name'] for t in listed.json()['result']['tools']}
-            assert names == {'kb_list', 'kb_search', 'kb_read', 'kb_preview_save', 'kb_save', 'kb_sync_status', 'kb_propose_update'}
+            assert names == {'kb_list', 'kb_resolve_project', 'kb_search', 'kb_read', 'kb_preview_save', 'kb_confirm_save', 'kb_save', 'kb_sync_status', 'kb_propose_update'}
             data = await call(c, 'kb_read', {'path': '00-知识库首页.md'})
             assert not data['result'].get('isError')
             assert (await call(c, 'kb_read', {'path': 'test.md'}))['result']['isError']

@@ -16,7 +16,7 @@ async function request(path,company,body,extra={}){
 async function refresh(keepMessage=false){
   const generation=++state.generation,company=state.company;
   state.detailEpoch++;
-  $('list').replaceChildren();$('detail').replaceChildren(el('p','选择一份修改建议查看差异。'));
+  $('list').replaceChildren();$('detail').replaceChildren(el('p','选择一份知识候选查看内容。'));
   try{
     const data=await request('',company);
     if(generation!==state.generation)return;
@@ -25,9 +25,9 @@ async function refresh(keepMessage=false){
     $('company').value=company;
     if(!company){message('请选择公司。');return;}
     if(!keepMessage)message(data.truncated?'当前显示前 200 份建议；更多记录请联系管理员。':'');
-    if(!data.entries.length)$('list').append(el('p','当前公司暂无修改建议。'));
+    if(!data.entries.length)$('list').append(el('p','当前公司暂无知识候选。'));
     for(const item of data.entries){
-      const button=el('button',item.original_path+' · '+(labels[item.status]||item.status));
+      const button=el('button',(item.mode==='create'?'新建 · ':'修改 · ')+item.original_path+' · '+(labels[item.status]||item.status));
       button.onclick=()=>open(item.id,generation,company);$('list').append(button);
     }
   }catch(error){if(generation===state.generation)message(error.message+(error.message.includes('登录')?'，请先点击“返回后台”登录。':''),true);}
@@ -35,15 +35,17 @@ async function refresh(keepMessage=false){
 async function open(id,generation,company){
   const epoch=++state.detailEpoch;
   const current=()=>generation===state.generation&&epoch===state.detailEpoch;
-  $('detail').replaceChildren(el('p','正在读取修改建议…'));
+  $('detail').replaceChildren(el('p','正在读取知识候选…'));
   try{
     const data=await request('/detail',company,null,{id});
     if(!current())return;
     const box=$('detail');box.replaceChildren(el('h2',data.original_path));
+    box.append(el('p',(data.mode==='create'?'新建知识':'修改知识')+(data.submitter?' · 提交人：'+data.submitter:'')));
     if(data.review)box.append(el('p',labels[data.review.status]||data.review.status));
     else if(data.stale)box.append(el('p','原文已变化，请重新生成建议；平台管理的编辑与同步会校验版本。人工维护服务器源文件须先取得仓库锁。'));
     if(data.review?.notice)box.append(el('p',data.review.notice));
-    box.append(el('h3','新旧差异'),el('pre',data.diff||'内容无差异'),el('h3','建议发布的完整内容'),el('pre',data.content));
+    box.append(el('h3',data.mode==='create'?'新增内容':'新旧差异'),el('pre',data.diff||'内容无差异'),el('h3','建议发布的完整内容'),el('pre',data.content));
+    if(data.assessment){box.append(el('h3','相关知识'),el('p',data.assessment.notice));for(const item of data.assessment.related_notes)box.append(el('pre',item.path+' · 第 '+item.line+' 行\n'+item.excerpt));if(data.assessment.search_incomplete)box.append(el('p','相关知识搜索范围不完整，请进一步核对。'));}
     if(data.review)return;
     function poll(attempt=0){
       if(!current())return;
