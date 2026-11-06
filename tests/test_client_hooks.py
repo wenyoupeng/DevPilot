@@ -37,3 +37,17 @@ def test_installer_preserves_foreign_hooks(tmp_path,monkeypatch):
     install.install_hooks(tmp_path,tmp_path/'wen-kb-client.py',backup)
     entries=json.loads(target.read_text())['hooks']['Stop']
     assert len(entries)==2 and entries[0]['hooks'][0]['command']=='my-other-hook'
+
+
+def test_lightweight_search_rules_apply_to_all_clients():
+    from wen_ai_workspace.clients.catalog import catalog
+    from wen_ai_workspace.clients.install import SEARCH_REMINDER
+    data = catalog('https://example.test', 'Example', {})
+    for rule in data['rules'].values():
+        assert '每次任务最多调用一次 kb_search' in rule
+        assert 'limit 不超过 3' in rule
+        assert '服务失败' in rule
+        assert '不额外搜索' in rule
+        assert '用户明确要求深入检索时除外' in rule
+    assert '最多一次 kb_search' in SEARCH_REMINDER
+    assert '不反复搜索' in SEARCH_REMINDER

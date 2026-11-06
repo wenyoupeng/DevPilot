@@ -25,7 +25,7 @@ BEGIN='<!-- WEN_KB_WORKFLOW_BEGIN -->'
 END='<!-- WEN_KB_WORKFLOW_END -->'
 TRANSACTION=None
 
-SEARCH_REMINDER='文序：本会话涉及项目工作时，先使用 Git origin 调用 kb_resolve_project，读取项目说明并按用户问题调用 kb_search/kb_read。未知项目询问一次，服务失败不等于无历史。'
+SEARCH_REMINDER='文序：项目定位后，每次任务最多一次 kb_search（代表性关键词，limit 不超过 3）；仅有明显相关且需要核实的结果时最多读取一篇。无有用结果或服务失败就继续任务，不反复搜索；用户明确要求深入检索时除外。未知项目询问一次，服务失败不等于无历史。'
 STOP_REMINDER='文序阶段检查：若刚形成有复用价值的排查结论，请查重并调用 kb_preview_save，然后优先调用 kb_confirm_save 展示完整预览并让用户决定；不支持交互时聊天明确确认。同一阶段已询问、拒绝或正在等待答复时不要重复询问；普通问答无需记录；未验证结论只能是 investigation。完成此检查即可结束，不要继续触发检查。'
 
 def hook_response(client,event,payload,state):
