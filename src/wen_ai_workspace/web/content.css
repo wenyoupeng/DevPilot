@@ -11,14 +11,15 @@
 /* Keep the three planning columns readable; narrow screens scroll within the table. */
 .todo-quick,.todo-toolbar,.todo-list,.todo-history{max-width:none}
 .todo-list{overflow-x:auto;border-radius:8px}
-.todo-table{width:100%;min-width:940px;table-layout:fixed;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.todo-table{width:100%;min-width:1180px;table-layout:fixed;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .todo-table caption{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.todo-table th,.todo-table td{padding:18px 20px;text-align:left;vertical-align:top;border:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;line-height:1.85}
+.todo-table th,.todo-table td{padding:14px 16px;text-align:left;vertical-align:top;border:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;line-height:1.7}
 .todo-table thead th{background:var(--paper);color:#4A463B;font-size:12px;font-weight:600;padding-top:13px;padding-bottom:13px}
-.todo-table thead th:nth-child(1){width:23%}
-.todo-table thead th:nth-child(2){width:36%}
-.todo-table thead th:nth-child(3){width:27%}
-.todo-table thead th:nth-child(4){width:150px}
+.todo-table thead th:nth-child(1){width:19%}
+.todo-table thead th:nth-child(2){width:28%}
+.todo-table thead th:nth-child(3){width:16%}
+.todo-table thead th:nth-child(4){width:26%}
+.todo-table thead th:nth-child(5){width:128px}
 .todo-table tbody tr:last-child>th,.todo-table tbody tr:last-child>td{border-bottom:0}
 .todo-table tbody tr:hover{background:var(--line-soft)}
 .todo-table .todo-module{font-weight:400}
@@ -26,7 +27,17 @@
 .todo-table .todo-priority{display:inline-block;margin-bottom:8px;padding:1px 7px;border-radius:4px;background:#edf1f7;color:var(--muted);line-height:1.6}
 .todo-table .todo-priority.high{background:var(--line-soft);color:var(--warn)}
 .todo-table .todo-detail{font-size:13px;color:var(--muted);white-space:pre-wrap}
-.todo-table .todo-actions-cell{padding:18px 12px}
-.todo-table .todo-line-actions{gap:5px}
-.todo-table .todo-edit{padding:8px 4px}
+.todo-table .todo-detail .todo-detail-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+.todo-table .todo-detail .todo-detail-text.open{display:block;overflow:visible}
+.todo-more{display:inline-block;margin-top:6px;padding:0;border:0;background:transparent;color:var(--blue);font-size:12px;cursor:pointer}
+.todo-more:hover{text-decoration:underline}
+.todo-more:focus-visible{outline:2px solid var(--board);outline-offset:2px}
+.todo-table .todo-knowledge{background:var(--paper);color:#4A463B}
+.todo-table .todo-actions-cell{padding:14px 8px}
+.todo-table .todo-line-actions{gap:4px}
+.todo-table .todo-edit{padding:8px 2px}
 .todo-list:focus-visible{outline:2px solid var(--board);outline-offset:3px}
+.todo-view-form{min-width:min(720px,86vw);max-width:860px;max-height:78vh;overflow-y:auto;padding-right:6px}
+.todo-view-meta{margin:0;color:var(--muted);font-size:12px}
+.todo-view-label{margin:20px 0 6px;font-size:13px;color:#4A463B}
+.todo-view-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.85;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:14px 16px}
