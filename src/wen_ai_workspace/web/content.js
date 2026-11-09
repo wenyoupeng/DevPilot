@@ -68,6 +68,19 @@ async function renderPrompts(root) {
 }
 
 const todoStates={pending:'待办',doing:'进行中',done:'已完成'},todoPriorities={high:'P0',normal:'P1',low:'P2'};
+function todoKnowledge(text){const i=(text||'').indexOf('面试知识点');return i<0?['',text||'']:[text.slice(0,i).trim(),text.slice(i).trim()];}
+function todoCell(text,extra=''){const cell=el('td','todo-detail '+extra),body=el('div','todo-detail-text',text);cell.append(body);
+ if(text){const toggle=el('button','todo-more','更多');toggle.type='button';toggle.setAttribute('aria-expanded','false');
+  toggle.onclick=()=>{const open=body.classList.toggle('open');toggle.textContent=open?'收起':'更多';toggle.setAttribute('aria-expanded',String(open));};
+  cell.append(toggle);requestAnimationFrame(()=>{if(!body.classList.contains('open')&&body.scrollHeight<=body.clientHeight+2)toggle.hidden=true;});}
+ return cell;}
+function todoView(t){const dialog=el('dialog','content-editor todo-view'),wrap=el('div','todo-view-form'),heading=el('div','dialog-title');
+ heading.append(el('h2','',t.title),button('关闭',()=>dialog.close(),'text-button'));wrap.append(heading);
+ wrap.append(el('p','todo-view-meta',todoPriorities[t.priority]+' · '+todoStates[t.status]+(t.resolution==='skipped'?'（不打算完成）':'')));
+ for(const [label,value] of [['具体实现内容',t.notes],['解决什么问题',t.problem],['完成说明',t.outcome_note]]){
+  if(value)wrap.append(el('h3','todo-view-label',label),el('div','todo-view-text',value));}
+ wrap.append(el('p','muted','阅读视图，需要修改请使用「编辑」。'));
+ dialog.onclose=()=>dialog.remove();dialog.append(wrap);document.body.append(dialog);dialog.showModal();}
 async function renderTodos(root) {
  const valid=contentGuard(root);let items=[];
  root.append(el('p','todo-intro','把重要的事情一件件做好。仅你本人可见。'));
@@ -92,18 +105,19 @@ async function renderTodos(root) {
   summary.textContent=items.filter(t=>t.status!=='done').length+' 条待办';list.replaceChildren();history.replaceChildren();
   if(!active.length)list.append(el('p','todo-empty',word?'没有匹配的待办。':'当前没有待办。'));
   const table=el('table','todo-table'),caption=el('caption','sr-only','我的待办'),thead=el('thead'),head=el('tr'),tbody=el('tbody');
-  for(const label of ['模块 / 功能','具体实现内容','解决什么问题','操作']){const cell=el('th','',label);cell.scope='col';head.append(cell);}
+  for(const label of ['模块 / 功能','具体实现内容','解决什么问题','面试知识点','操作']){const cell=el('th','',label);cell.scope='col';head.append(cell);}
   thead.append(head);table.append(caption,thead,tbody);if(active.length)list.append(table);
   for(const t of active){
    const row=el('tr'),name=el('th','todo-module');name.scope='row';name.append(el('span','todo-priority '+t.priority,todoPriorities[t.priority]),el('span','todo-title',t.title));
    const actions=el('div','todo-line-actions');const done=button('√',()=>change(t,'done'),'todo-action complete'),skip=button('×',()=>change(t,'done','skipped'),'todo-action skip');done.title='标记完成';done.setAttribute('aria-label','标记完成：'+t.title);skip.title='不打算完成';skip.setAttribute('aria-label','不打算完成：'+t.title);
-   actions.append(done,skip,button('编辑',()=>edit(t),'todo-edit'));const actionCell=el('td','todo-actions-cell');actionCell.append(actions);row.append(name,el('td','todo-detail',t.notes||'—'),el('td','todo-detail',t.problem||'—'),actionCell);tbody.append(row);
+   actions.append(done,skip,button('详情',()=>todoView(t),'todo-edit'),button('编辑',()=>edit(t),'todo-edit'));const actionCell=el('td','todo-actions-cell');actionCell.append(actions);const [doing,knowledge]=todoKnowledge(t.notes);
+   row.append(name,todoCell(doing||'—'),todoCell(t.problem||'—'),todoCell(knowledge||'—','todo-knowledge'),actionCell);tbody.append(row);
   }
   for(const [key,label] of [['done','已完成'],['skipped','不打算完成']]){
    const rows=items.filter(t=>t.status==='done'&&(t.resolution==='skipped')===(key==='skipped')&&match(t));
    const section=el('details','todo-history-section'),head=el('summary');head.append(el('span','',label),el('span','todo-history-count',String(rows.length)));section.append(head);
    if(!rows.length)section.append(el('p','todo-history-empty','暂无记录'));
-   for(const t of rows){const row=el('div','todo-history-row'),body=el('div');body.append(el('span','',t.title));if(t.outcome_note)body.append(el('p','todo-outcome',t.outcome_note));const actions=el('div','todo-history-actions');actions.append(button('重新打开',()=>change(t,'pending'),'todo-edit'),button('说明',()=>edit(t),'todo-edit'),button('删除',async()=>{if(!confirm('删除待办“'+t.title+'”？'))return;try{await api('todos/delete',{id:t.id,revision:t.revision});if(valid())await load();}catch(e){if(valid())toast(e.message);}},'todo-edit'));row.append(body,actions);section.append(row);}
+   for(const t of rows){const row=el('div','todo-history-row'),body=el('div');body.append(el('span','',t.title));if(t.outcome_note)body.append(el('p','todo-outcome',t.outcome_note));const actions=el('div','todo-history-actions');actions.append(button('重新打开',()=>change(t,'pending'),'todo-edit'),button('详情',()=>todoView(t),'todo-edit'),button('说明',()=>edit(t),'todo-edit'),button('删除',async()=>{if(!confirm('删除待办“'+t.title+'”？'))return;try{await api('todos/delete',{id:t.id,revision:t.revision});if(valid())await load();}catch(e){if(valid())toast(e.message);}},'todo-edit'));row.append(body,actions);section.append(row);}
    history.append(section);
   }
  }
