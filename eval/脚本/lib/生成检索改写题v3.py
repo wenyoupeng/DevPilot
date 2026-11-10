@@ -121,12 +121,14 @@ def pick_samples(docs, count, seed):
     return picked
 
 
-def call_model(base_url, api_key, model, prompt, timeout=60):
+def call_model(base_url, api_key, model, prompt, timeout=120):
+    payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}],
+               'temperature': 0.8, 'max_tokens': 800}
+    if 'bigmodel' in base_url:  # glm-4.5 是思考模型，禁用推理避免超时
+        payload['thinking'] = {'type': 'disabled'}
     req = urllib.request.Request(
         base_url.rstrip('/') + '/chat/completions',
-        data=json.dumps({'model': model, 'messages': [{'role': 'user', 'content': prompt}],
-                         'temperature': 0.8, 'max_tokens': 800},
-                        ensure_ascii=False).encode('utf-8'),
+        data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
         headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + api_key})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode('utf-8'))
@@ -211,7 +213,7 @@ def negative_candidates(docs, samples, count, seed):
     return out
 
 
-def platform_endpoint(company):
+def platform_endpoint(company, explicit_provider=''):
     """从平台 jobs.sqlite3 读取已配置 API 引擎的 endpoint/模型并解密 Key。
 
     仅支持 deepseek/zhipu/custom 这类 OpenAI 兼容引擎；codex/devin 为 stdio 客户端，
@@ -222,24 +224,31 @@ def platform_endpoint(company):
     queue_dir = os.environ.get('KB_AI_QUEUE', '/var/lib/kb-ai-queue')
     jobs = Jobs(queue_dir)
     cfg = jobs.settings(company=company)
-    provider = cfg['provider']
     urls = {'deepseek': 'https://api.deepseek.com',
             'zhipu': 'https://open.bigmodel.cn/api/paas/v4'}
+    with sqlite3.connect(Path(queue_dir) / 'jobs.sqlite3') as db:
+        db.row_factory = sqlite3.Row
+        secrets = {r['provider']: r['ciphertext'] for r in db.execute(
+            'SELECT provider, ciphertext FROM company_secrets WHERE company=?', (company,))}
+    provider = explicit_provider or cfg['provider']
     if provider not in urls and provider != 'custom':
-        raise SystemExit(f'平台当前引擎 {provider} 为 stdio 客户端，无法直连；请用 --emit-prompts')
+        # 当前引擎是 stdio（codex/devin）：回退到任一已存密钥的 API 引擎
+        for alt in ('zhipu', 'deepseek', 'custom'):
+            if alt in secrets:
+                print(f'平台引擎 {provider} 为 stdio 客户端，改用 {alt}')
+                provider = alt
+                break
+    if provider not in urls and provider != 'custom':
+        raise SystemExit(f'平台引擎 {provider} 为 stdio 客户端且无 API Key 引擎可用；请用 --emit-prompts')
+    if provider not in secrets:
+        raise SystemExit(f'平台未配置 {provider} 的 API Key')
     if provider == 'custom':
         base_url = cfg['custom_base_url'].rstrip('/')
         model = cfg['custom_model']
     else:
         base_url = urls[provider]
         model = cfg[provider + '_model']
-    with sqlite3.connect(Path(queue_dir) / 'jobs.sqlite3') as db:
-        db.row_factory = sqlite3.Row
-        row = db.execute('SELECT ciphertext FROM company_secrets WHERE company=? AND provider=?',
-                         (company, provider)).fetchone()
-    if not row:
-        raise SystemExit(f'平台未配置 {provider} 的 API Key')
-    return base_url, model, decrypt(row['ciphertext'])
+    return base_url, model, decrypt(secrets[provider])
 
 
 def load_jsonl(path):
@@ -268,6 +277,7 @@ def main():
     parser.add_argument('--api-key-env', default='DASHSCOPE_API_KEY')
     parser.add_argument('--via-platform', type=Path, help='平台 src 目录；从 jobs.sqlite3 读取已配置的 API 引擎/模型并解密 Key（仅服务器上可用）')
     parser.add_argument('--company', default='中国旅游集团')
+    parser.add_argument('--provider', default='', choices=['', 'deepseek', 'zhipu', 'custom'], help='via-platform 时指定引擎')
     parser.add_argument('--emit-prompts', type=Path, help='只生成提示词文件，不调模型')
     parser.add_argument('--apply-responses', type=Path, help='读取模型回复 jsonl，生成候选')
     parser.add_argument('--limit-emit', type=int, default=0)
@@ -301,7 +311,7 @@ def main():
 
     if args.via_platform:
         sys.path.insert(0, str(args.via_platform))
-        base_url, model, api_key = platform_endpoint(args.company)
+        base_url, model, api_key = platform_endpoint(args.company, args.provider)
     else:
         base_url, model = args.base_url, args.model
         api_key = os.environ.get(args.api_key_env, '')

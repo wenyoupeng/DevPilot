@@ -16,20 +16,26 @@ from pathlib import Path
 import re
 
 META_LINE = re.compile(r'^[A-Za-z][A-Za-z0-9_ .\-]{0,30}:\s*\S')
+CN_META_LINE = re.compile(r'^(关联|相关|参见|另见|参考|来源|前置|后续|依赖)[：:]\s*')
 STRUCT_LINE = ('!', '#', '|', '>', '`', ':', '---', '* ', '[![')
 URL_LINE = re.compile(r'^https?://')
+TASK_LINE = re.compile(r'^-\s*\[[ xX]\]\s')
+WIKILINK_RATIO = re.compile(r'\[\[[^\]]+\]\]')
 
 
 def is_noise(case):
     q = case['query'].strip()
     if len(q) < 6:
         return '过短'
-    if META_LINE.match(q):
+    if META_LINE.match(q) or CN_META_LINE.match(q):
         return '元数据行'
-    if q.startswith(STRUCT_LINE) or URL_LINE.match(q):
+    if q.startswith(STRUCT_LINE) or URL_LINE.match(q) or TASK_LINE.match(q):
         return '结构/链接行'
     if '![' in q or q.lower().endswith(('.png', '.jpg', '.jpeg', '.gif')):
         return '图片行'
+    links = WIKILINK_RATIO.findall(q)
+    if links and sum(len(x) for x in links) / len(q) > 0.6:
+        return 'wiki链接行'
     return ''
 
 
