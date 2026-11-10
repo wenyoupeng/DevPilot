@@ -294,8 +294,10 @@
 | [eval/测试集/检索基准-v3.json](../eval/测试集/检索基准-v3.json) | 运维入口：检索基准-v3。 |
 | [eval/测试集/生成状态.json](../eval/测试集/生成状态.json) | 运维入口：生成状态。 |
 | [eval/脚本/lib/eval_archive.py](../eval/脚本/lib/eval_archive.py) | 评测结果服务器端校验归档。部署到 /var/lib/kb-eval/bin/eval_archive.py，仅标准库。 |
+| [eval/脚本/lib/run_spike_hybrid.sh](../eval/脚本/lib/run_spike_hybrid.sh) | 运维入口：run_spike_hybrid。 |
 | [eval/脚本/lib/run_spike_test.sh](../eval/脚本/lib/run_spike_test.sh) | 运维入口：run_spike_test。 |
 | [eval/脚本/lib/spike_milvus_features.py](../eval/脚本/lib/spike_milvus_features.py) | 第 3 阶段 spike 之二：Milvus Lite 功能项验证（不依赖百炼 API）。 |
+| [eval/脚本/lib/spike_milvus_hybrid_eval.py](../eval/脚本/lib/spike_milvus_hybrid_eval.py) | 第 3 阶段 spike 之四：真实 embedding × Milvus 内建 BM25 的 hybrid_search 评测。 |
 | [eval/脚本/lib/spike_milvus_lite.py](../eval/脚本/lib/spike_milvus_lite.py) | 第 3 阶段隔离 spike：Milvus Lite + Bailian text-embedding-v4 混合检索可行性验证。 |
 | [eval/脚本/lib/spike_union_analysis.py](../eval/脚本/lib/spike_union_analysis.py) | 第 3 阶段 spike 之三：dense×BM25 理想融合上限（oracle）分析。 |
 | [eval/脚本/lib/合并改写候选v3.py](../eval/脚本/lib/合并改写候选v3.py) | 把人工 approved 的 v3 改写候选合并进 检索基准-v3.json。 |

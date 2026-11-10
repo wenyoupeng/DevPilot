@@ -15,13 +15,24 @@ from pathlib import Path
 RETRIEVAL_DEFAULTS = {'mode': 'lexical', 'lexical_candidates': 300, 'top_k': 10,
                       'coverage_floor': 0.5, 'title_bonus': 5.0, 'identifier_bonus': 2.0,
                       'resolved_bonus': 0.2, 'bm25_title_weight': 5.0,
-                      'bm25_body_weight': 1.0, 'coverage_weight': 3.0}
-_MODES = {'lexical'}
+                      'bm25_body_weight': 1.0, 'coverage_weight': 3.0,
+                      'dense_candidates': 50, 'bm25_candidates': 50, 'fusion': 'rrf',
+                      'rrf_k': 60, 'dense_min_similarity': 0.4, 'rerank_candidates': 30,
+                      'rerank_min_score': 0.5, 'embedding_timeout_s': 3.0,
+                      'rerank_timeout_s': 3.0, 'qa_evidence_chunks': 8,
+                      'bm25_k1': 1.2, 'bm25_b': 0.75}
+_MODES = {'lexical', 'hybrid', 'hybrid_rerank'}
 _BOUNDS = {'lexical_candidates': (50, 1000, int), 'top_k': (1, 30, int),
            'coverage_floor': (0.0, 1.0, float), 'title_bonus': (0.0, 20.0, float),
            'identifier_bonus': (0.0, 10.0, float), 'resolved_bonus': (0.0, 5.0, float),
            'bm25_title_weight': (0.0, 20.0, float), 'bm25_body_weight': (0.0, 10.0, float),
-           'coverage_weight': (0.0, 10.0, float)}
+           'coverage_weight': (0.0, 10.0, float), 'dense_candidates': (10, 200, int),
+           'bm25_candidates': (10, 300, int), 'rrf_k': (1, 200, int),
+           'dense_min_similarity': (0.0, 1.0, float), 'rerank_candidates': (5, 100, int),
+           'rerank_min_score': (0.0, 1.0, float), 'embedding_timeout_s': (1.0, 10.0, float),
+           'rerank_timeout_s': (1.0, 10.0, float), 'qa_evidence_chunks': (1, 20, int),
+           'bm25_k1': (0.5, 3.0, float), 'bm25_b': (0.0, 1.0, float)}
+_FUSIONS = {'rrf', 'weighted'}
 
 
 def retrieval_settings(value):
@@ -29,7 +40,7 @@ def retrieval_settings(value):
     if not isinstance(value, dict) or set(value) - set(RETRIEVAL_DEFAULTS):
         raise ValueError('无效检索设置')
     result = dict(RETRIEVAL_DEFAULTS, **value)
-    if result['mode'] not in _MODES:
+    if result['mode'] not in _MODES or result['fusion'] not in _FUSIONS:
         raise ValueError('无效检索模式')
     for key, (low, high, kind) in _BOUNDS.items():
         item = result[key]
@@ -128,14 +139,154 @@ def company_config(company):
     return load_config(company)['retrieval']
 
 
+def _rrf_merge(leg_hits, k):
+    """Fuse chunk-level leg results by rank position; identical math to the
+    engine's RRFRanker but keeps per-leg rank attribution for post-processing
+    and the debug panel."""
+    score, first, legs = {}, {}, {}
+    for leg, hits in leg_hits.items():
+        for rank, h in enumerate(hits, 1):
+            cid = h['chunk_id']
+            score[cid] = score.get(cid, 0.0) + 1.0 / (k + rank)
+            first.setdefault(cid, h)
+            legs.setdefault(cid, {})[leg] = rank
+    order = [c for c, _ in sorted(score.items(), key=lambda kv: -kv[1])]
+    return [(first[c], score[c], legs[c]) for c in order]
+
+
+def _hybrid(kb, company, query, limit, project, doc_type, cfg):
+    """Chunk-level three-leg recall -> RRF -> post-processing -> doc collapse.
+
+    coverage_floor is deliberately NOT applied here: paraphrased queries share
+    few literal terms and depend on the dense leg; a literal floor would remove
+    exactly the wins hybrid adds. Coverage stays a score boost only."""
+    import re
+    import time
+    from wen_ai_workspace.knowledge import vectors
+    from wen_ai_workspace.knowledge.search import tokens
+
+    store = vectors.VectorStore.get(company)
+    if not store.available():
+        raise ValueError('向量索引不可用')
+    vectors.maybe_reindex(kb, company)
+    expr = vectors.filter_expr(kb, project, doc_type)
+    timings = {}
+    t0 = time.time()
+    qv = vectors.embed_query(company, query, cfg['embedding_timeout_s'])
+    timings['embed_ms'] = round((time.time() - t0) * 1000, 1)
+
+    t0 = time.time()
+    legs = {'dense': store.search_leg('dense', [qv], expr, cfg['dense_candidates']),
+            'bm25': store.search_leg('sparse_text', [query], expr, cfg['bm25_candidates']),
+            'ident': store.search_leg('sparse_ident', [query], expr, cfg['bm25_candidates'])}
+    timings['legs_ms'] = round((time.time() - t0) * 1000, 1)
+
+    fresh = vectors.fresh_doc_shas(company)
+    legs = {k: [h for h in hits if fresh.get(h['path'], h['doc_sha']) == h['doc_sha']]
+            for k, hits in legs.items()}
+    fused = _rrf_merge(legs, cfg['rrf_k'])
+
+    content_terms = [t for t in tokens(query)[:40] if len(t) >= 2]
+    qcf = query.casefold()
+    dense_only_floor = cfg['dense_min_similarity']
+    scored = []
+    for h, rrf, marks in fused[:200]:
+        haystack = (h['path'] + ' ' + h.get('text', '') + ' ' + h.get('heading', '')).casefold()
+        coverage = (sum(1 for t in content_terms if t in haystack) / len(content_terms)
+                    if content_terms else 1.0)
+        ident_hits = sum(1 for t in content_terms
+                         if not re.match('[一-鿿]', t) and len(t) >= 3 and t in h['path'].casefold())
+        only_dense = set(marks) == {'dense'}
+        if only_dense and h['distance'] < dense_only_floor:
+            continue
+        score = (rrf + cfg['coverage_weight'] * coverage
+                 + cfg['identifier_bonus'] * min(ident_hits, 3)
+                 + (cfg['title_bonus'] if qcf in h['path'].casefold() or qcf in h.get('heading', '').casefold() else 0)
+                 + (cfg['resolved_bonus'] if h.get('status') in {'已解决', 'resolved', 'verified'} else 0))
+        scored.append({'hit': h, 'score': score, 'coverage': round(coverage, 3),
+                       'legs': marks, 'sim': round(h['distance'], 4) if 'dense' in marks else None})
+    scored.sort(key=lambda r: (-r['score'], r['hit']['path']))
+
+    rerank_state = 'off'
+    if cfg['mode'] == 'hybrid_rerank' and scored:
+        cand = scored[:cfg['rerank_candidates']]
+        try:
+            key = vectors.bailian_key(company)
+            if not key:
+                raise vectors.BailianUnavailable('未配置百炼 API Key')
+            t0 = time.time()
+            scores = vectors.rerank_texts(key, query,
+                                          [c['hit'].get('text', '')[:2000] for c in cand],
+                                          cfg['rerank_timeout_s'])
+            timings['rerank_ms'] = round((time.time() - t0) * 1000, 1)
+            reranked = [dict(c, rerank=s) for c, s in zip(cand, scores)]
+            kept = [c for c in reranked if c['rerank'] >= cfg['rerank_min_score']]
+            kept.sort(key=lambda r: (-r['rerank'], r['hit']['path']))
+            scored = kept + scored[len(cand):]
+            rerank_state = 'ok'
+        except Exception as exc:
+            logging.getLogger(__name__).warning('rerank 异常，按 RRF 顺序返回 err=%s', exc)
+            rerank_state = 'skipped'
+
+    seen, rows = set(), []
+    for c in scored:
+        path = c['hit']['path']
+        if path in seen:
+            continue
+        seen.add(path)
+        rows.append(c)
+        if len(rows) >= limit:
+            break
+
+    matches = []
+    for c in rows:
+        h = c['hit']
+        try:
+            text = kb.raw(h['path']).decode('utf-8-sig')
+        except (OSError, ValueError):
+            continue
+        lines = text.splitlines()
+        start = max(1, min(h['start'], len(lines)))
+        end = min(len(lines), max(h['end'], start) + 2)
+        status = re.search(r'^status:\s*(.+)$', text, re.M)
+        matches.append({'coverage': c['coverage'], 'path': h['path'], 'line': start,
+                        'start_line': start, 'end_line': min(len(lines), h['end']),
+                        'excerpt': '\n'.join(lines[start - 1:end])[:900],
+                        'sha256': hashlib.sha256(kb.raw(h['path'])).hexdigest(),
+                        'score': round(c.get('rerank', c['score']), 6),
+                        'status': status[1] if status else '未标记',
+                        'matched_terms': [t for t in content_terms
+                                          if t in (h['path'] + ' ' + h.get('text', '')).casefold()][:12],
+                        'reason': '精排命中' if c.get('rerank') is not None else '混合检索命中',
+                        'verified': bool(status and status[1].strip() in {'已解决', 'resolved', 'verified'}),
+                        'legs': c['legs'], 'similarity': c['sim']})
+    return {'matches': matches, 'scanned_notes': len(fresh), 'bounded_search': True,
+            'incomplete': False, 'timings': timings, 'rerank': rerank_state,
+            'notice': '分数表示检索相关性，不是答案置信度；请读取原文核实。'}
+
+
 def retrieve(kb, query, limit=None, project='', doc_type='', config=None):
     cfg = _merged(config)
     limit = limit if limit else cfg['top_k']
-    from wen_ai_workspace.knowledge.search import search
-    result = search(kb, query, limit, project, doc_type, cfg)
+    if not isinstance(query, str) or not query.strip() or len(query) > 500 \
+            or not 1 <= limit <= 30:
+        raise ValueError('搜索限1–500字，返回1–30项')
     company = getattr(kb, 'company', '') or Path(kb.root).name
+    result = None
+    if cfg['mode'] in ('hybrid', 'hybrid_rerank'):
+        try:
+            result = _hybrid(kb, company, query, limit, project, doc_type, cfg)
+            mode = cfg['mode']
+        except Exception as exc:
+            logging.getLogger(__name__).warning('混合检索异常，降级词法检索 company=%s err=%s', company, exc)
+            result = None
+            mode = 'fallback_lexical'
+    if result is None:
+        from wen_ai_workspace.knowledge.search import search
+        result = search(kb, query, limit, project, doc_type, cfg)
+        mode = 'lexical' if cfg['mode'] == 'lexical' else 'fallback_lexical'
     result['retrieval'] = {'mode': cfg['mode'], 'candidates': cfg['lexical_candidates'],
                            'coverage_floor': cfg['coverage_floor'], 'matched': len(result['matches']),
                            'config_revision': retrieval_revision(company, cfg)[:16]}
-    result['retrieval_mode'] = cfg['mode']
+    result['retrieval_mode'] = mode
     return result

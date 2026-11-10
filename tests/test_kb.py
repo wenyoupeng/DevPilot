@@ -81,7 +81,13 @@ def test_retrieval_config_roundtrip_and_revision(tmp_path, monkeypatch):
     assert saved['retrieval']['coverage_floor'] == 0.7 and saved['retrieval']['top_k'] == 5
     assert saved['revision'] != current['revision']
     with pytest.raises(ValueError):
-        save_config('测试公司', {'mode': 'hybrid'}, saved['revision'])
+        save_config('测试公司', {'mode': 'bogus'}, saved['revision'])
+    with pytest.raises(ValueError):
+        save_config('测试公司', {'fusion': 'bogus'}, saved['revision'])
+    hybrid = save_config('测试公司', {'mode': 'hybrid_rerank', 'dense_min_similarity': 0.6},
+                         saved['revision'])
+    assert hybrid['retrieval']['mode'] == 'hybrid_rerank'
+    assert hybrid['retrieval']['dense_min_similarity'] == 0.6
     with pytest.raises(ValueError):
         save_config('测试公司', {'coverage_floor': 2}, saved['revision'])
     with pytest.raises(ValueError):
