@@ -92,6 +92,13 @@ kb-ai worker（知识问答）────────────┘ Unix socke
 
 ### 第 1 阶段：方案 A 上线 ＋ 统一检索模块 ＋ 检索配置页
 
+> **状态：已完成并部署（2026-11-10）**。提交 `eeba32a`（方案 A）、`e2a38ec`（统一入口＋配置页）。
+> 与计划的差异：检索配置未并入 `company_settings` JSON（会与 `providers.settings()` 白名单冲突），
+> 改为独立表 `company_retrieval`；`retrieve()` 签名为 `retrieve(kb, query, limit, project, doc_type, config)`；
+> 结果诊断字段为 `retrieval`/`retrieval_mode`（随检索明细记录），未做独立 debug 面板。
+> 生产冒烟：`retrieval_mode=lexical`、标识符查询命中第一、无关查询返回 0 条、未登录访问配置接口返回 401。
+> 全量测试 392 项通过。备份：`/var/backups/wen-ai-workspace-20261110-124207`。
+
 **1.1 方案 A**（代码已在开发机工作区完成、未提交，差异见附录 A；如工作区不存在则按附录 A 重新实现）
 
 - 只用长度≥2 的词进入 `MATCH`（查询全为单字时回退原逻辑）。
