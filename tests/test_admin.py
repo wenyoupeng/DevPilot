@@ -161,3 +161,12 @@ def test_concurrent_admin_disable_preserves_one_administrator(accounts):
     assert results.count(True)==1
     with s.store.db() as db:
         assert db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0]==1
+
+def test_index_scripts_allowed_by_asset_whitelist():
+    """Every /admin/<file> script or stylesheet in index.html must be servable."""
+    import re
+    from pathlib import Path
+    pkg = Path(__file__).resolve().parents[1] / 'src' / 'wen_ai_workspace'
+    scripts = set(re.findall(r'src="/admin/([\w.-]+)"', (pkg / 'web' / 'index.html').read_text(encoding='utf-8')))
+    allowed = set(re.findall(r"'([\w.-]+\.(?:js|css|png|svg))'", (pkg / 'api' / 'admin.py').read_text(encoding='utf-8')))
+    assert scripts <= allowed, 'index.html references assets missing from the admin whitelist: %s' % (scripts - allowed)
