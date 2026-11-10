@@ -15,6 +15,7 @@
 - [统一工作流与客户端接入](docs/unified-workflow.md)
 - [工作台设计与交互](docs/frontend-design.md)
 - [Skills、制作工厂与 Gitee 发布](docs/skills.md)
+- [检索升级实施方案（生产级混合检索）](docs/retrieval-upgrade-plan.md)
 
 ## 目录
 
