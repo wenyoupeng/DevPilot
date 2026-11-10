@@ -179,7 +179,7 @@ class Knowledge:
             offset = page['next_offset']
         scan_state['incomplete'] = True
 
-    def search(self, query, limit=10, project='', doc_type='', config=None):
+    def search(self, query, limit=None, project='', doc_type='', config=None):
         from wen_ai_workspace.knowledge.retrieval import retrieve
         return retrieve(self,query,limit,project,doc_type,config)
 

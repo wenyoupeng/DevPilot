@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 
 import pytest
@@ -70,20 +71,51 @@ def test_search_single_character_query_and_coverage_field(store):
     assert matches and 'coverage' in matches[0]
 
 
-def test_retrieval_config_roundtrip_and_revision(tmp_path):
-    from wen_ai_workspace.ai.jobs import Jobs
-    jobs = Jobs(tmp_path / 'queue')
-    current = jobs.retrieval('测试公司')
+def test_retrieval_config_roundtrip_and_revision(tmp_path, monkeypatch):
+    monkeypatch.setenv('KB_STATE', str(tmp_path / 'state'))
+    (tmp_path / 'state').mkdir()
+    from wen_ai_workspace.knowledge.retrieval import load_config, save_config
+    current = load_config('测试公司')
     assert current['retrieval']['mode'] == 'lexical' and current['retrieval']['coverage_floor'] == 0.5
-    saved = jobs.save_retrieval('测试公司', {'coverage_floor': 0.7, 'top_k': 5}, current['revision'])
+    saved = save_config('测试公司', {'coverage_floor': 0.7, 'top_k': 5}, current['revision'])
     assert saved['retrieval']['coverage_floor'] == 0.7 and saved['retrieval']['top_k'] == 5
     assert saved['revision'] != current['revision']
     with pytest.raises(ValueError):
-        jobs.save_retrieval('测试公司', {'mode': 'hybrid'}, saved['revision'])
+        save_config('测试公司', {'mode': 'hybrid'}, saved['revision'])
     with pytest.raises(ValueError):
-        jobs.save_retrieval('测试公司', {'coverage_floor': 2}, saved['revision'])
+        save_config('测试公司', {'coverage_floor': 2}, saved['revision'])
     with pytest.raises(ValueError):
-        jobs.save_retrieval('测试公司', {'top_k': 8}, current['revision'])
+        save_config('测试公司', {'top_k': 8}, current['revision'])
+    with pytest.raises(ValueError):
+        save_config('测试公司', {'top_k': 5.5}, saved['revision'])
+    with pytest.raises(ValueError):
+        save_config('测试公司', {'lexical_candidates': True}, saved['revision'])
+
+
+def test_retrieval_top_k_and_diagnostics(tmp_path, monkeypatch, store):
+    monkeypatch.setenv('KB_STATE', str(tmp_path / 'cfgstate'))
+    (tmp_path / 'cfgstate').mkdir()
+    from wen_ai_workspace.knowledge.retrieval import save_config
+    save_config('测试公司', {'top_k': 3}, '')
+    from wen_ai_workspace.knowledge.retrieval import company_config
+    result = store.search('数据库', config=company_config('测试公司'))
+    assert len(result['matches']) <= 3
+    assert result['retrieval']['config_revision']
+    explicit = store.search('数据库', 1, config=company_config('测试公司'))
+    assert len(explicit['matches']) <= 1
+
+
+def test_retrieval_config_migrates_from_jobs_store(tmp_path, monkeypatch):
+    monkeypatch.setenv('KB_STATE', str(tmp_path / 'state'))
+    monkeypatch.setenv('KB_AI_QUEUE', str(tmp_path / 'queue'))
+    (tmp_path / 'state').mkdir()
+    from wen_ai_workspace.ai.jobs import Jobs
+    import sqlite3
+    jobs = Jobs(tmp_path / 'queue')
+    with sqlite3.connect(jobs.path) as db:
+        db.execute("INSERT INTO company_retrieval VALUES('测试公司',?)", (json.dumps({'coverage_floor': 0.8}),))
+    from wen_ai_workspace.knowledge.retrieval import load_config
+    assert load_config('测试公司')['retrieval']['coverage_floor'] == 0.8
 
 
 def test_read_search_and_pagination(store):
