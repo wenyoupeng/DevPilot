@@ -41,4 +41,6 @@ eval/.env.*
 .probe-profile/
 boss-qr.png
 .playwright-cli/
+.playwright-mcp/
+.impeccable/
 boss-session.json
