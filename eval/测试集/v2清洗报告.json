@@ -1,16 +1,16 @@
 {
  "stats": {
   "total_in": 165,
-  "kept": 102,
-  "dropped": 63,
+  "kept": 98,
+  "dropped": 67,
   "kept_by_qtype": {
    "negative": 5,
    "identifier": 33,
    "title": 7,
-   "symptom": 57
+   "symptom": 53
   },
   "drop_reasons": {
-   "元数据行": 54,
+   "元数据行": 58,
    "过短": 2,
    "图片行": 5,
    "重复query": 1,
@@ -448,6 +448,15 @@
    "drop_reason": "元数据行"
   },
   {
+   "id": "V2-S-共享知识/开发规-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "关联：[[CSharp通用规范]]、[[数据库通用规范]]、[[API通用规范]]。",
+   "expected_path": "共享知识/开发规范/AI协作通用规范.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
    "id": "V2-S-共享知识/Wen-0",
    "kind": "hit",
    "qtype": "symptom",
@@ -462,6 +471,15 @@
    "qtype": "symptom",
    "query": "status: 已定位（DDL 清单需按实测修正后执行）",
    "expected_path": "项目/Docking/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-共享知识/开发规-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "关联：[[数据库通用规范]]、[[API通用规范]]、[[AI协作通用规范]]。",
+   "expected_path": "共享知识/开发规范/CSharp通用规范.md",
    "src": "---",
    "drop_reason": "元数据行"
   },
@@ -595,6 +613,15 @@
    "id": "V2-S-项目/TMC3.-0",
    "kind": "hit",
    "qtype": "symptom",
+   "query": "来源：三轮全量菜单回归（61/61 条覆盖）沉淀。",
+   "expected_path": "项目/TMC3.0/项目说明.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
    "query": "status: 已解决（修复在库未部署）",
    "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-002-Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷.md",
    "src": "---",
@@ -606,6 +633,15 @@
    "qtype": "identifier",
    "query": "Layout title: Net8 旧视图缺 _ViewSt",
    "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-共享知识/开发规-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "关联：[[CSharp通用规范]]、[[数据库通用规范]]。",
+   "expected_path": "共享知识/开发规范/API通用规范.md",
    "src": "---",
    "drop_reason": "元数据行"
   },

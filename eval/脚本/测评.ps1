@@ -11,7 +11,10 @@ param(
     [switch]$Smoke,
     [switch]$UseCache,
     [switch]$AutoSync,
-    [switch]$NoRemote
+    [switch]$NoRemote,
+    [string]$Config = '',
+    [string]$TestSet = '',
+    [string]$SuiteName = ''
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -49,6 +52,12 @@ if (-not (Test-Path (Join-Path $evalRoot 'node_modules/promptfoo'))) {
 if ($Smoke) { $config = 'promptfooconfig.smoke.yaml'; $suite = '冒烟'; $testSet = '测试集/冒烟.yaml' }
 elseif ($Agent) { $config = 'promptfooconfig.agent.yaml'; $suite = '端到端'; $testSet = '测试集/基准集-问答.yaml' }
 else { $config = 'promptfooconfig.yaml'; $suite = '检索'; $testSet = '测试集/基准集.yaml' }
+if ($Config) {
+    $config = $Config
+    $suite = if ($SuiteName) { $SuiteName } else { $config -replace '\.yaml$' -replace '^promptfooconfig\.?' }
+    if ($TestSet) { $testSet = $TestSet }
+    elseif ($config -match 'retrieval-v3') { $testSet = '测试集/基准集-v3-dev.yaml' }
+}
 if (-not (Test-Path (Join-Path $evalRoot $config))) { Write-Error "缺少配置 $config"; exit 1 }
 if (-not (Test-Path (Join-Path $evalRoot $testSet))) { Write-Error "缺少测试集 $testSet"; exit 1 }
 

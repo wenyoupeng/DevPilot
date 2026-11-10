@@ -1,0 +1,14 @@
+# Wen 知识库检索基准 v3 评测（校准集 dev；test 集只用于终验，不参与调参）
+# 运行入口：powershell -File 脚本/测评.ps1 -Config promptfooconfig.retrieval-v3.yaml
+description: 'Wen知识库检索评测 v3-dev'
+prompts:
+  - '{{query}}'
+providers:
+  - id: 'file://脚本/providers/mcp_tool.js'
+    label: 'Wen-MCP'
+tests: 'file://测试集/基准集-v3-dev.yaml'
+evaluateOptions:
+  maxConcurrency: 4
+defaultTest:
+  metadata:
+    suite: '检索v3-dev'
