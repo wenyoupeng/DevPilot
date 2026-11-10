@@ -240,6 +240,21 @@ class AdminWeb:
                     self.store.audit(user['username'],'retrieval_configured',True)
                     return JSONResponse(saved)
                 return JSONResponse({**load_config(selected),'defaults':dict(RETRIEVAL_DEFAULTS)})
+            if action=='retrieval/index':
+                if not platform_admin:return JSONResponse({'error':'索引管理仅对平台管理员开放'},403)
+                selected=company or body.get('company') or request.query_params.get('company','')
+                if selected not in {row['name'] for row in self.store.companies()}:raise ValueError('未知公司')
+                from wen_ai_workspace.knowledge import vectors
+                if not post:return JSONResponse(vectors.build_status(selected))
+                from wen_ai_workspace.knowledge.core import Knowledge
+                from wen_ai_workspace.knowledge.retrieval import company_config
+                library=Path(os.environ.get('KB_LIBRARY','/var/lib/kb-mcp-library'))/selected
+                kb=Knowledge(library,vectors._state_dir(),enforce_quota=False)
+                cfg=company_config(selected)['retrieval'];rebuild=body.get('operation')=='rebuild'
+                try:stats=await run_in_threadpool(vectors.build_index,kb,selected,cfg,rebuild)
+                except Exception as exc:return JSONResponse({'error':str(exc)[:200]},400)
+                self.store.audit(user['username'],'retrieval_index_rebuilt' if rebuild else 'retrieval_index_built',True)
+                return JSONResponse({'ok':True,'stats':stats})
             if action in ('prompts', 'todos') or action.startswith(('prompts/', 'todos/')):
                 from wen_ai_workspace.platform_content import content_api
                 return await run_in_threadpool(content_api, self, request, user, action, body, post)

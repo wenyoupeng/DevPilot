@@ -256,6 +256,11 @@ def main():
             try:fcntl.flock(sync_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             except BlockingIOError:continue
             run(repo/name,mirror/name,inbox/name,'/var/lib/kb-mcp-export'+suffix,'/var/lib/kb-mcp-status/library'+suffix+'.json',row)
+            try:
+                from wen_ai_workspace.knowledge.vectors import mark_dirty
+                mark_dirty(name)
+            except Exception:
+                pass
 
 
 if __name__ == '__main__':main()

@@ -4,7 +4,7 @@ async function renderModels(root){
  const config=await api('ai/settings');let catalog=await api('ai/models');if(!live())return;
  const names={codex:'Codex CLI',devin:'Devin CLI',deepseek:'DeepSeek API',zhipu:'智谱 API（GLM）',custom:'自定义 API'};
  const values=Object.fromEntries(Object.keys(names).map(id=>[id,config[id+'_model']||'']));
- const draftKeys={deepseek:'',zhipu:'',custom:''},cleared={deepseek:false,zhipu:false,custom:false};let generation=0;
+ const draftKeys={deepseek:'',zhipu:'',custom:'',bailian:''},cleared={deepseek:false,zhipu:false,custom:false,bailian:false};let generation=0;
  const form=el('form','model-console'),head=el('div','model-console-head');
  head.append(el('div','model-console-mark','AI'),el('div','model-console-heading'));
  head.lastChild.append(el('h2','','模型配置'),el('p','muted','选择当前公司使用的引擎和模型，新任务会使用保存后的配置。'));
@@ -47,6 +47,14 @@ async function renderModels(root){
   result.textContent='正在测试 Key 和模型…';try{const data=await api('ai/connection',{provider:id,operation:'test',model:selectedModel(),api_key:key.value,...(id==='custom'?{base_url:address.value.trim()}:{})});if(live()&&version===generation){result.className='model-console-result '+(data.ok?'is-success':'is-error');result.textContent=data.message;}}catch(e){if(live()&&version===generation){result.className='model-console-result is-error';result.textContent=e.message;}}
  },'secondary');
  const tools=el('div','model-console-tools');tools.append(discover,test);shell.append(grid,customWrap,addressWrap,credential,tools,result);
+ const bailianBlock=el('div','model-console-credential'),bailianLabel=el('label','model-console-field','百炼 API Key（向量检索）'),bailianKey=el('input');
+ bailianKey.type='password';bailianKey.autocomplete='new-password';bailianKey.maxLength=512;bailianKey.placeholder='DashScope Key，仅用于 embedding/rerank';bailianLabel.append(bailianKey);
+ const bailianStatus=el('p','model-console-help'),bailianClear=el('input');bailianClear.type='checkbox';const bailianClearLabel=el('label','model-console-check');
+ bailianClearLabel.append(bailianClear,document.createTextNode('保存时清除已保存的百炼 Key'));bailianBlock.append(bailianLabel,bailianStatus,bailianClearLabel);shell.append(bailianBlock);
+ function bailianState(){bailianStatus.textContent=bailianClear.checked?'保存后将清除百炼 Key，混合检索会降级为关键词检索。':(config.bailian_key_configured?'已保存 Key；留空继续使用。':'尚未保存 Key，混合检索不可用。');}
+ bailianKey.oninput=()=>{draftKeys.bailian=bailianKey.value;if(bailianKey.value){cleared.bailian=false;bailianClear.checked=false;}bailianState();invalidate();};
+ bailianClear.onchange=()=>{cleared.bailian=bailianClear.checked;if(bailianClear.checked){draftKeys.bailian='';bailianKey.value='';}bailianState();invalidate();};
+ bailianState();
  const advanced=el('details','model-advanced'),summary=el('summary','','高级设置'),advancedBody=el('div','model-advanced-body');
  const retries=el('select');[0,1,2].forEach(n=>{const o=el('option','',n+' 次');o.value=String(n);retries.append(o);});retries.value=String(config.retries);const retryLabel=el('label','model-console-field','临时错误重试');retryLabel.append(retries);
  const fallback=el('input');fallback.type='checkbox';fallback.checked=config.fallback_enabled;const fallbackLabel=el('label','model-console-check');fallbackLabel.append(fallback,document.createTextNode('Codex 失败后允许 Devin 接管'));

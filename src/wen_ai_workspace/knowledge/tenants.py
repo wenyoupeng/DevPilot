@@ -47,8 +47,10 @@ class Tenants:
             info=next(c for c in self.store.companies() if c['name']==DEFAULT)
         else:info=self.store.company(owner,company)
         root=self.root if company==DEFAULT else self.root.parent/company
-        return company,info,Knowledge(root,self.state,enforce_quota=False,
+        kb=Knowledge(root,self.state,enforce_quota=False,
             allowed_projects=set(info['projects'].values()),shared_read=True)
+        kb.company=company
+        return company,info,kb
 
     def authorize_write(self,owner,company,path):
         company,info,_=self.scope(owner,company)
