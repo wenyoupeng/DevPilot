@@ -152,4 +152,4 @@ def test_installer_rejects_basic_and_keeps_personal_rules():
     data=catalog(ORIGIN,'中国旅游集团',{'finance':'finance'})
     original='个人偏好：回答简洁。\n'
     assert managed(original,data['workflow']).startswith(original)
-    assert 'Bearer Key' in data['workflow'] and all('先检索，再排查' in r for r in data['rules'].values())
+    assert 'Bearer Key' in data['workflow'] and all('轻量检索' in r for r in data['rules'].values())
