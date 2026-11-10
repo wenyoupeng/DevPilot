@@ -46,7 +46,11 @@ def search(kb,query,limit=10,project='',doc_type=''):
                     if old not in seen:db.execute('DELETE FROM docs WHERE path=?',(old,));db.execute('DELETE FROM terms WHERE path=?',(old,))
         terms=tokens(query)[:40]
         if not terms:return {'matches':[],'scanned_notes':len(seen),'bounded_search':True,'incomplete':incomplete}
-        expression=' OR '.join('"'+t.replace('"','""')+'"' for t in terms)
+        # Single characters match almost everything; rank on meaningful terms and
+        # drop candidates sharing too few of them (see coverage floor below).
+        content_terms=[t for t in terms if len(t)>=2]
+        match_terms=content_terms or terms
+        expression=' OR '.join('"'+t.replace('"','""')+'"' for t in match_terms)
         filters=['terms MATCH ?'];params=[expression]
         if project:
             prefix='项目/'+project+'/'
@@ -72,11 +76,18 @@ def search(kb,query,limit=10,project='',doc_type=''):
             _,index=max(strength,default=(0,0));start=max(0,index-1);end=min(len(lines),index+3)
             status=re.search(r'^status:\s*(.+)$',text,re.M)
             verified=bool(status and status[1].strip() in {'已解决','resolved','verified'})
-            title_hit=query.casefold() in name.casefold();score=-rank+ (5 if title_hit else 0)+(0.2 if verified else 0)
-            matches.append({'path':name,'line':index+1,'start_line':start+1,'end_line':end,'excerpt':'\n'.join(lines[start:end])[:900],
+            title_hit=query.casefold() in name.casefold()
+            haystack=(name+' '+text).casefold()
+            coverage=sum(1 for t in content_terms if t in haystack)/len(content_terms) if content_terms else 1.0
+            ident_hits=sum(1 for t in content_terms if not re.match('[\u3400-\u9fff]',t) and len(t)>=3 and t in name.casefold())
+            score=-rank+(5 if title_hit else 0)+(0.2 if verified else 0)+3*coverage+2*min(ident_hits,3)
+            matches.append({'coverage':round(coverage,3),'path':name,'line':index+1,'start_line':start+1,'end_line':end,'excerpt':'\n'.join(lines[start:end])[:900],
                             'sha256':sha,'score':round(score,6),'status':status[1] if status else '未标记',
                             'matched_terms':[t for t in terms if t in (name+' '+text).casefold()][:12],
                             'reason':'标题匹配' if title_hit else '全文相关性匹配','verified':verified})
+        # Unrelated queries must not return noise: keep only candidates covering
+        # at least half of the meaningful query terms.
+        if content_terms:matches=[m for m in matches if m['coverage']>=0.5]
         matches.sort(key=lambda row:(-row['score'],row['path']))
         return {'matches':matches[:limit],'scanned_notes':len(seen),'bounded_search':True,'incomplete':incomplete,
                 'notice':'分数表示检索相关性，不是答案置信度；请读取原文核实。'}

@@ -46,6 +46,30 @@ def test_fifo_does_not_block(store):
         store.raw('pipe.md')
 
 
+def test_search_rejects_unrelated_queries(tmp_path):
+    root = tmp_path / 'docs'
+    root.mkdir()
+    (root / 'PII.md').write_text('# PII加解密接入指南\nSensitiveEncrypt 用于乘机人姓名与证件号的加解密。\n')
+    (root / '排障.md').write_text('# 生成账单排查手册\n账单生成超过30分钟时核对队列与下游超时。\n')
+    store = Knowledge(root, tmp_path / 'state')
+    assert store.search('密文 不回显')['matches']
+    assert store.search('Kubernetes Pod 重启策略')['matches'] == []
+
+
+def test_search_prefers_identifier_in_path(tmp_path):
+    root = tmp_path / 'docs'
+    root.mkdir()
+    (root / 'PickInfo修复.md').write_text('# PickInfo 修复\n返回字段被解析为非法 JSON 数组。\n')
+    (root / '通用.md').write_text('# 通用规范\n接口字段返回需要按约定处理，错误需要记录。\n')
+    store = Knowledge(root, tmp_path / 'state')
+    assert store.search('PickInfo 非法JSON数组返回500')['matches'][0]['path'] == 'PickInfo修复.md'
+
+
+def test_search_single_character_query_and_coverage_field(store):
+    matches = store.search('库')['matches']
+    assert matches and 'coverage' in matches[0]
+
+
 def test_read_search_and_pagination(store):
     read = store.read('经验.md', 2, 1)
     assert '数据库' in read['content']
