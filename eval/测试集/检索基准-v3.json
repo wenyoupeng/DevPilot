@@ -1114,5 +1114,4272 @@
    7,
    34
   ]
+ },
+ {
+  "id": "V3R-0001",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何设置客户相关税费参数",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   68,
+   73
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0002",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个客户税费配置页面链接是啥来着？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   68,
+   73
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0003",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "找不到系统里的税率设置入口",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   68,
+   73
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0004",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "税率配置和税额计算有什么关联？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   68,
+   73
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0005",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "本阶段交互功能是否有调整，仍沿用旧版财务总分结构吗？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   75,
+   75
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0006",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个财务总分结构的交互还是老样子没变吧？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   75,
+   75
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0007",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "总指标和业务分项都能点进详情页，但交互没更新。",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   75,
+   75
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0008",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "本次迭代PRD和9月3日版本在交互设计上有何不同？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   75,
+   75
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0009",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "会议会展服务卡片与其他业务共用相同的评估指标体系。",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   70,
+   70
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0010",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个会议会展卡片，是不是跟差旅和福利用一样的考核标准？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   70,
+   70
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0011",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "不同业务板块的考核指标结构不一致怎么办？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   70,
+   70
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0012",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "会议会展卡片和疗休养权益的指标是否需对齐？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   70,
+   70
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0013",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "配送订单状态占位符未被正确转换显示",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md",
+  "src": "BUG-20261019-006-Net8配送订单status占位符未解析",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md"
+ },
+ {
+  "id": "V3R-0014",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个订单状态显示不出，是哪里没处理好？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md",
+  "src": "BUG-20261019-006-Net8配送订单status占位符未解析",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md"
+ },
+ {
+  "id": "V3R-0015",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "订单详情里状态字段显示为占位符符号",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md",
+  "src": "BUG-20261019-006-Net8配送订单status占位符未解析",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md"
+ },
+ {
+  "id": "V3R-0016",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何解决配送订单状态与角色权限不匹配的问题",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md",
+  "src": "BUG-20261019-006-Net8配送订单status占位符未解析",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md"
+ },
+ {
+  "id": "V3R-0017",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何单独保存当前模块内容而不影响其他模块数据？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   107,
+   107
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0018",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个保存草稿和发布的区别是啥？只保存当前模块行吗？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   107,
+   107
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0019",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "保存了草稿但领导端没更新，发布后才更新，这是怎么回事？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   107,
+   107
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0020",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "草稿和发布状态如何影响领导端数据同步？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   107,
+   107
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0021",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何实现商旅对账单业务小类的自动匹配配置",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0022",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前商旅报单的业务小类总对不上，怎么解决呀？",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0023",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "对账单自动带出的业务小类和实际不符，需要手动调整",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0024",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "商旅系统业务小类配置与培训费科目如何联动？",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0025",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "账单中客户姓名信息为何显示异常，部分字段存在空值但密文有数据？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   18,
+   18
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0026",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前遇到的那个账单姓名不显示的问题，数据库里明明有值为啥界面不展示？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   18,
+   18
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0027",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "为什么账单详情页的乘客姓名有时能显示有时不显示？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   18,
+   18
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0028",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "BUG-20261013-001与BUG-20261014-002的PII数据不一致问题是否有关联？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   18,
+   18
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0029",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何确保邓保模块会员等级接口返回的数据与测试环境一致？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+  "src": "BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口",
+  "expected_lines": [
+   33,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md"
+ },
+ {
+  "id": "V3R-0030",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个邓保接口的数据对不上，后来是怎么解决的来着？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+  "src": "BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口",
+  "expected_lines": [
+   33,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md"
+ },
+ {
+  "id": "V3R-0031",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "接口响应正常但数据字段和预期不符。",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+  "src": "BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口",
+  "expected_lines": [
+   33,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md"
+ },
+ {
+  "id": "V3R-0032",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "邓保接口数据校验问题是否影响其他相关接口的返回结果？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+  "src": "BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口",
+  "expected_lines": [
+   33,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md"
+ },
+ {
+  "id": "V3R-0033",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "总指标如何展示在详情上方，包括数值、图表和说明？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   610,
+   610
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0034",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "为啥总指标固定在上边，不能切换啊？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   610,
+   610
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0035",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "页面顶部有固定显示的数值和图表，但无法切换查看其他指标。",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   610,
+   610
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0036",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "总指标是否在详情页固定展示，且与分指标切换逻辑一致？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   610,
+   610
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0037",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何排查账单生成耗时过长的查询与批量写入性能问题",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0038",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前生成账单超30分钟是啥原因，排查时该看哪些日志",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0039",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统处理账单时耗时过长，需要分析查询和写入环节",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0040",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "账单生成慢与数据未结转有关，如何检查历史数据清理流程",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0041",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "漏斗中切换指标时右侧内容如何联动？流程关系是否依赖数据推算？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0042",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个漏斗图点别的指标，右边内容会跟着变吗？数据不是算出来的吧？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0043",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "点击漏斗不同部分时，右侧显示内容会切换，但数据不会自动计算。",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0044",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "漏斗指标切换逻辑是否与LTC数据埋点文档中的转化率定义一致？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0045",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "切换业务分项时，对应的图表和说明会联动更新，整体指标保持稳定",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0046",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "为啥切换分项后图表跟着变，但总指标不变？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0047",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "切换分项时图表变了但总指标没动",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0048",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "切换分项时如何保持弹窗不关闭且指标不变？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0049",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "新增出差类型字段，包含本地公出、异地出差和出差培训三种选项",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0050",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个新增的apply_type字段，I/O/E分别代表啥类型来着？",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0051",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统里出差类型选错了导致报销出问题",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0052",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "新增apply_type字段后，如何与现有的费用报销流程关联？",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0053",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "测试验证订单结转时敏感数据未正确写入主表和旅客信息表的问题",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   31,
+   33
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0054",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个机票订单结转，敏感信息怎么没写到表里啊？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   31,
+   33
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0055",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "订单结转后敏感字段为空，但解密能正常返回数据",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   31,
+   33
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0056",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何确保结转后敏感字段在主表和旅客表都正确写入？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   31,
+   33
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0057",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "当用户具备特殊权限时，系统如何验证其角色是否包含相关命令的访问权限？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   131,
+   131
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0058",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个特殊角色权限检查是怎么弄的？要怎么确保用户有对应的命令权限？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   131,
+   131
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0059",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "用户有特殊权限时却提示无命令访问权限，这是什么原因？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   131,
+   131
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0060",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何结合税率接口的权限检查与用户角色表进行权限验证？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   131,
+   131
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0061",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "每次页面刷新后重新获取当前页面的引用，避免使用固定的查询标识符",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0062",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个页面切换后，为啥又要重新抓取数据啊，之前的标识符不能用了吗？",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0063",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "页面切换后数据获取失败，因为引用没有及时更新",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0064",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何在SQL平台跨环境查询时保持引用一致性？",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0065",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何确保与核心模块的数据处理方式保持一致？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   85,
+   85
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0066",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个flightsearchcore和TGHuaweiCsms.SensitiveDataUtil的对接怎么弄的？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   85,
+   85
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0067",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统对接时两边数据加密方式不一致怎么办？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   85,
+   85
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0068",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何将PII加解密与其他系统模块的数据处理逻辑同步？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   85,
+   85
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0069",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何验证部署版本中退票订单计数偏差的问题根源？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md"
+ },
+ {
+  "id": "V3R-0070",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个退票订单数不对差了3个，之前遇到过类似的吗？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md"
+ },
+ {
+  "id": "V3R-0071",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "为什么退票后系统统计的订单数量总是少算几个？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md"
+ },
+ {
+  "id": "V3R-0072",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "退票计数异常和超前仓库数据同步有什么关联？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md"
+ },
+ {
+  "id": "V3R-0073",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何处理财务数据标记异常且无法同步绑定的问题",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   77,
+   80
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0074",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个账单里有些钱记了但没对上，之前是怎么弄的？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   77,
+   80
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0075",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统显示已记账但实际未绑定，需要补充历史数据",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   77,
+   80
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0076",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何结合调账流程处理服务费标记与绑定不一致的情况？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   77,
+   80
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0077",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "客户满足属性白名单条件时，仅显示符合条件的酒店信息。",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   315,
+   318
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0078",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个客户同时设置了黑白名单，黑名单为啥没用啊？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   315,
+   318
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0079",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "明明加了指定酒店，系统却提示不符合条件，还让继续操作。",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   315,
+   318
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0080",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "指定酒店白名单和属性白名单冲突时，以哪个为准？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   315,
+   318
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0081",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何查看已关联客户名单的查询方案",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md",
+  "src": "酒店黑白名单屏蔽功能上线准备",
+  "expected_lines": [
+   111,
+   111
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+ },
+ {
+  "id": "V3R-0082",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个绑定客户的查询方案怎么查来着？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md",
+  "src": "酒店黑白名单屏蔽功能上线准备",
+  "expected_lines": [
+   111,
+   111
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+ },
+ {
+  "id": "V3R-0083",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "需要查询哪些客户关联了查询方案但找不到入口",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md",
+  "src": "酒店黑白名单屏蔽功能上线准备",
+  "expected_lines": [
+   111,
+   111
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+ },
+ {
+  "id": "V3R-0084",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "查询方案绑定客户后如何同步更新到酒店列表？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md",
+  "src": "酒店黑白名单屏蔽功能上线准备",
+  "expected_lines": [
+   111,
+   111
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+ },
+ {
+  "id": "V3R-0085",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何处理已标记为待开发的酒店房型名单方案？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   53,
+   55
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0086",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个机票航司的名单评审开发是不是分开搞的？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   53,
+   55
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0087",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统里找不到删除名单的入口，只能启用或停用。",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   53,
+   55
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0088",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "机票航司名单和酒店名单的评审流程是否一致？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   53,
+   55
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0089",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何一键发布当月所有模块和指标的数据",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   675,
+   675
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0090",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个统一发布按钮在哪？怎么一次搞定整个月的内容？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   675,
+   675
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0091",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "录入端看不到领导看板入口了，怎么回事？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   675,
+   675
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0092",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "统一发布按钮和权限配置文档中的角色权限有什么关联？",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   675,
+   675
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0093",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何处理无法撤销的工单及其状态变更问题",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0094",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个工单撤销按钮点不动怎么办，实际状态要怎么报告",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0095",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "工单撤销功能失效，状态无法回退",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0096",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何区分工单撤销与SQL数据回滚的操作差异",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   137,
+   137
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0097",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何为不同客户设置税率，并确保金额计算准确",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   52,
+   58
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0098",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个客户税额规则怎么配置，老报错",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   52,
+   58
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0099",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "显示税率0但实际计算不对",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   52,
+   58
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0100",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何确保税额修改后历史订单数据同步更新",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   52,
+   58
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0101",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何在生产环境中执行DML操作并选择正确数据库",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   84,
+   85
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0102",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个工单申请怎么弄，生产库的DML操作怎么选数据库",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   84,
+   85
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0103",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "操作时选错数据库导致环境混淆",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   84,
+   85
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0104",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何区分生产环境和测试环境的数据库操作",
+  "expected_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md",
+  "src": "自动查询sql平台正式环境数据",
+  "expected_lines": [
+   84,
+   85
+  ],
+  "source_path": "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+ },
+ {
+  "id": "V3R-0105",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "敏感字段在结转表中未存储加密值的原因是什么",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   16,
+   18
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0106",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个机票结转敏感字段没写进去的问题，是怎么解决的？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   16,
+   18
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0107",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "结转后乘客信息全空，敏感数据丢失",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   16,
+   18
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0108",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "BUG-20261105-Net8 与 BUG-20261203-Flight 的加密机制冲突吗？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   16,
+   18
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0109",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何测试手机号码的敏感数据接口调用？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   78,
+   78
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0110",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个飞机票的测试接口，手机号怎么传参数啊？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   78,
+   78
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0111",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "输入手机号后接口测试失败，怎么办？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   78,
+   78
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0112",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "PII加解密后，如何验证数据是否正确？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   78,
+   78
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0113",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何将旧站点的操作方法迁移到Net8控制器并处理业务接口",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0114",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个旧站点的Action体怎么弄到Net8里？接口不够咋整？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0115",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "迁移后功能缺失，操作无法正常执行",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0116",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "Net8迁移中如何处理TaskCenter接口与business_task_center表的关联？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   61,
+   61
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0117",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "新增税率配置成功后返回了什么信息",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   600,
+   615
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0118",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前新增保存成功了，返回的数据里都有啥内容",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   600,
+   615
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0119",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "新增操作成功了，但不知道返回了哪些字段",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   600,
+   615
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0120",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "新增税率配置后如何与历史税率记录关联查询",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   600,
+   615
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0121",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "订单信息解密异常导致出票完成页显示缺失",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   33,
+   36
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0122",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个机票订单详情页，为什么联系人信息看不到了？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   33,
+   36
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0123",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "出票后页面联系人信息不显示，但后台数据正常",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   33,
+   36
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0124",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "BUG-20261105-Net8机票密文订单详情与出票完成页不一致问题排查",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   33,
+   36
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0125",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何限制异常处理范围避免影响其他功能？",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "TRB-20260826-001-登录接口444异常-待验证",
+  "expected_lines": [
+   37,
+   39
+  ],
+  "source_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md"
+ },
+ {
+  "id": "V3R-0126",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前登录页那个444错，后来咋只留了关键捕获点？",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "TRB-20260826-001-登录接口444异常-待验证",
+  "expected_lines": [
+   37,
+   39
+  ],
+  "source_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md"
+ },
+ {
+  "id": "V3R-0127",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "登录时返回444错误，提示根异常类型和固定定位消息",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "TRB-20260826-001-登录接口444异常-待验证",
+  "expected_lines": [
+   37,
+   39
+  ],
+  "source_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md"
+ },
+ {
+  "id": "V3R-0128",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "登录接口444错误与全局过滤器撤销是否有直接关联？",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "TRB-20260826-001-登录接口444异常-待验证",
+  "expected_lines": [
+   37,
+   39
+  ],
+  "source_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md"
+ },
+ {
+  "id": "V3R-0129",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "月度数据查看时，两张年度趋势图如何联动显示？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   170,
+   170
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0130",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个月份数据看的时候，两图能不能同步到同一个月？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   170,
+   170
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0131",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "点击月份后，两张图没联动，数据对不上。",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   170,
+   170
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0132",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "LTC二期折线图联动规则与LTC一期有何不同？",
+  "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   170,
+   170
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md"
+ },
+ {
+  "id": "V3R-0133",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "新版机票系统对未解密客户的订单处理方式是怎样的？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0134",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个Net8出票后，乘机人敏感信息怎么显示不出来？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0135",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "出票完成页乘机人信息空白，但订单已生成",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0136",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "旧版驱动解密与新版本灰度控制的区别是什么？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0137",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "企业账单中乘车人姓名信息为何无法显示？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0138",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前遇到账单页申请人名字不出来的情况，你知道咋回事吗？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0139",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "账单里乘车人姓名显示为空，但会员名字正常。",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0140",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何区分账单数据回显问题与权限控制缺陷？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0141",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "实际使用的表和密文列如何确定？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   43,
+   45
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0142",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个加密字段配置咋弄的？之前没注册的列访问出问题了吗？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   43,
+   45
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0143",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "访问某些表时突然变成明文了，这是怎么回事？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   43,
+   45
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0144",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "加密配置和PAAS权限申请流程有什么关联？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   43,
+   45
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0145",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "注册字段区分标记，密文查询需完全匹配，模板需包含密文字段",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   243,
+   249
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0146",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个加了星号的字段和不加的是不是分开注册的啊？密文查询为啥LIKE不行？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   243,
+   249
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0147",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "明明设置了加密，查询结果却是空的，解密也失败",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   243,
+   249
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0148",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "密钥更新后解密失败，是否需要重启服务？历史数据如何兼容？",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "PII加解密接入指南",
+  "expected_lines": [
+   243,
+   249
+  ],
+  "source_path": "共享知识/PII加解密/PII加解密接入指南.md"
+ },
+ {
+  "id": "V3R-0149",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "票台详情弹窗调用的非只读接口未执行解密，导致明文字段为空",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0150",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个机票详情弹窗的数据为啥显示不全？密文订单下信息全没了",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0151",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "出票完成后页面显示不全，部分乘客信息空白",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0152",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何解决密文订单详情页与正常订单页的数据不一致问题？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "BUG-20261105-Net8机票只写密文订单详情出票完成页不回显",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+ },
+ {
+  "id": "V3R-0153",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何将旧文件转移到新位置并保留备份？",
+  "expected_path": "重构迁移映射-20261021.md",
+  "src": "重构迁移映射-20261021",
+  "expected_lines": [
+   3,
+   3
+  ],
+  "source_path": "重构迁移映射-20261021.md"
+ },
+ {
+  "id": "V3R-0154",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个旧路径文件怎么挪新地方，之前备份放哪了？",
+  "expected_path": "重构迁移映射-20261021.md",
+  "src": "重构迁移映射-20261021",
+  "expected_lines": [
+   3,
+   3
+  ],
+  "source_path": "重构迁移映射-20261021.md"
+ },
+ {
+  "id": "V3R-0155",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "找不到文件原来的存放位置，需要恢复之前的备份",
+  "expected_path": "重构迁移映射-20261021.md",
+  "src": "重构迁移映射-20261021",
+  "expected_lines": [
+   3,
+   3
+  ],
+  "source_path": "重构迁移映射-20261021.md"
+ },
+ {
+  "id": "V3R-0156",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "迁移旧文件时如何确保数据完整性，参考数据迁移注意事项文档",
+  "expected_path": "重构迁移映射-20261021.md",
+  "src": "重构迁移映射-20261021",
+  "expected_lines": [
+   3,
+   3
+  ],
+  "source_path": "重构迁移映射-20261021.md"
+ },
+ {
+  "id": "V3R-0157",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何确保代码风格统一且所有测试场景都已覆盖？",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "CSharp通用规范",
+  "expected_lines": [
+   55,
+   58
+  ],
+  "source_path": "共享知识/开发规范/CSharp通用规范.md"
+ },
+ {
+  "id": "V3R-0158",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个代码提交前要检查哪些东西？好像之前测试没全覆盖。",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "CSharp通用规范",
+  "expected_lines": [
+   55,
+   58
+  ],
+  "source_path": "共享知识/开发规范/CSharp通用规范.md"
+ },
+ {
+  "id": "V3R-0159",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "新功能上线后，有些场景没测到，导致出问题。",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "CSharp通用规范",
+  "expected_lines": [
+   55,
+   58
+  ],
+  "source_path": "共享知识/开发规范/CSharp通用规范.md"
+ },
+ {
+  "id": "V3R-0160",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "除了代码规范，文档更新和测试记录怎么才算完整？",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "CSharp通用规范",
+  "expected_lines": [
+   55,
+   58
+  ],
+  "source_path": "共享知识/开发规范/CSharp通用规范.md"
+ },
+ {
+  "id": "V3R-0161",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "处理Excel表格时因缺少系统字体导致程序崩溃",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+  "src": "BUG-20261021-002-Net8任务中心执行失败NoFonts",
+  "expected_lines": [
+   22,
+   22
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
+ },
+ {
+  "id": "V3R-0162",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前做报表时，机器没装字体导致任务执行失败是咋回事？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+  "src": "BUG-20261021-002-Net8任务中心执行失败NoFonts",
+  "expected_lines": [
+   22,
+   22
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
+ },
+ {
+  "id": "V3R-0163",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "部署环境空白时运行任务就报错，字体相关问题",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+  "src": "BUG-20261021-002-Net8任务中心执行失败NoFonts",
+  "expected_lines": [
+   22,
+   22
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
+ },
+ {
+  "id": "V3R-0164",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何解决NPOI在无字体系统上的兼容性问题？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+  "src": "BUG-20261021-002-Net8任务中心执行失败NoFonts",
+  "expected_lines": [
+   22,
+   22
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
+ },
+ {
+  "id": "V3R-0165",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "机票敏感信息未解密导致出票页面显示空白的原因",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0166",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个Net8机票页面怎么乘机人信息没显示出来啊？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0167",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "出票成功后页面乘机人姓名和证件号不显示",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0168",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "Net8机票系统与旧站解密机制差异是什么？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0169",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "人工智能和开发者在协作过程中各自承担哪些职责？",
+  "expected_path": "共享知识/开发规范/AI协作通用规范.md",
+  "src": "AI协作通用规范",
+  "expected_lines": [
+   12,
+   12
+  ],
+  "source_path": "共享知识/开发规范/AI协作通用规范.md"
+ },
+ {
+  "id": "V3R-0170",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个AI和咱们一起干活时，到底谁该干啥活儿？",
+  "expected_path": "共享知识/开发规范/AI协作通用规范.md",
+  "src": "AI协作通用规范",
+  "expected_lines": [
+   12,
+   12
+  ],
+  "source_path": "共享知识/开发规范/AI协作通用规范.md"
+ },
+ {
+  "id": "V3R-0171",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "代码完成后不知道该由谁负责检查和发布怎么办？",
+  "expected_path": "共享知识/开发规范/AI协作通用规范.md",
+  "src": "AI协作通用规范",
+  "expected_lines": [
+   12,
+   12
+  ],
+  "source_path": "共享知识/开发规范/AI协作通用规范.md"
+ },
+ {
+  "id": "V3R-0172",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何结合《代码审查规范》确保AI生成的代码符合标准？",
+  "expected_path": "共享知识/开发规范/AI协作通用规范.md",
+  "src": "AI协作通用规范",
+  "expected_lines": [
+   12,
+   12
+  ],
+  "source_path": "共享知识/开发规范/AI协作通用规范.md"
+ },
+ {
+  "id": "V3R-0173",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "应优先通过界面操作而非直接修改数据，以避免遗漏关联处理",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0174",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个为啥非要页面操作？直接改字段不行吗？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0175",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "手动改数据后，账单状态和关联信息没同步更新",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0176",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何处理服务费结转状态与账单不一致的问题？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   59,
+   59
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0177",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "Net8版本更新后，出票成功页显示乘机人信息为明文而非密文",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0178",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个Net8更新后，出票完成页的乘客信息怎么直接显示真实姓名了？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0179",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "出票完成后页面显示乘客姓名证件号却不是加密状态",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0180",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "BUG-20261106-002如何解决密文显示异常问题，与本案例的明文回显有何关联？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+  "src": "BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md"
+ },
+ {
+  "id": "V3R-0181",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "汇总值和三个子项的表头如何合并显示",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   253,
+   253
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0182",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个总值和三个分项的标题怎么弄，好像要合并一行？",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   253,
+   253
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0183",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "表格里数值和分项排列对不齐，标题显示有问题",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   253,
+   253
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0184",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "LTC系统数据汇总表头如何与历史版本保持一致",
+  "expected_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md",
+  "src": "LTC本轮迭代PRD_飞书导入版",
+  "expected_lines": [
+   253,
+   253
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC一期-PRD（已完成）/LTC本轮迭代PRD_飞书导入版.md"
+ },
+ {
+  "id": "V3R-0185",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何配置敏感字段的加解密开关与密钥参数？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   39,
+   39
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0186",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个敏感字段加密的开关和密钥在哪配啊？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   39,
+   39
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0187",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "配置了密钥但加密没生效，原文直接透传了",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   39,
+   39
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0188",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "加密密钥非法时如何处理？和REQ-20260920-002的异常处理流程一致吗？",
+  "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+  "src": "REQ-20260920-001-接入PII敏感字段加密",
+  "expected_lines": [
+   39,
+   39
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+ },
+ {
+  "id": "V3R-0189",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何获取账户税率字典的数据",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   288,
+   288
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0190",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个获取税率字典的接口怎么调用来着？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   288,
+   288
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0191",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统里找不到税率相关的字典数据",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   288,
+   288
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0192",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "税率字典接口和税率计算接口有什么区别？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   288,
+   288
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md"
+ },
+ {
+  "id": "V3R-0193",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "编译构建后检查本地冒烟测试的接口响应状态",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   83,
+   84
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0194",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个导出订单Excel的接口怎么返回10003啊？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   83,
+   84
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0195",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "调用导出功能时提示非登录状态但路由正常",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   83,
+   84
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0196",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何区分正常拦截和404/501报错的场景？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   83,
+   84
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0197",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "TMC数据在展示前需经过名单筛选规则处理",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   125,
+   127
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0198",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个TMC名单过滤是怎么实现的？影响对外接口吗？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   125,
+   127
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0199",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "数据展示前被筛选过，但客户那边没变化",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   125,
+   127
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0200",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "名单规则变更后，如何确保对接客户的数据同步更新？",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "酒店属性黑白名单-需求规格说明",
+  "expected_lines": [
+   125,
+   127
+  ],
+  "source_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+ },
+ {
+  "id": "V3R-0201",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何为客户设置系统中的税费信息并确保其能正确获取",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   54,
+   54
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0202",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个客户税率配置好了，为啥订单里还是没看到税额数据呢",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   54,
+   54
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0203",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "明明配置了客户信息，却拉取不到对应的税费内容",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   54,
+   54
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0204",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "客户税率规则配置后，如何与订单接口同步数据？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   54,
+   54
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0205",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "机票订单数据为何同时存储加密和非加密内容，明明只应写入密文？",
+  "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+  "src": "BUG-20261014-001-Java密文密钥不匹配与cipher-only双写",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md"
+ },
+ {
+  "id": "V3R-0206",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个ZLJP开头的机票订单，为啥明文密文都写了，不是该只存密文吗？",
+  "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+  "src": "BUG-20261014-001-Java密文密钥不匹配与cipher-only双写",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md"
+ },
+ {
+  "id": "V3R-0207",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "订单信息重复存储，但实际要求只保留加密版本。",
+  "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+  "src": "BUG-20261014-001-Java密文密钥不匹配与cipher-only双写",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md"
+ },
+ {
+  "id": "V3R-0208",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "BUG-20261014-001与密钥管理规范冲突，如何统一双写策略？",
+  "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+  "src": "BUG-20261014-001-Java密文密钥不匹配与cipher-only双写",
+  "expected_lines": [
+   16,
+   16
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md"
+ },
+ {
+  "id": "V3R-0209",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "加密订单数据在结转过程中敏感字段未被记录",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   10,
+   10
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0210",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个机票订单结转，敏感信息怎么全没了？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   10,
+   10
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0211",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "出票后结转表里的客户资料全部为空",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   10,
+   10
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0212",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "密文模式下结转敏感字段丢失与加密方案关联吗？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+  "src": "BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表",
+  "expected_lines": [
+   10,
+   10
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md"
+ },
+ {
+  "id": "V3R-0213",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何排查财务数据异常并验证不同支付类型的字段准确性？",
+  "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+  "src": "BUG-20260826-001-全产品线用车报表字段异常",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md"
+ },
+ {
+  "id": "V3R-0214",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个报表字段不对的bug，最后是怎么定位原因的？",
+  "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+  "src": "BUG-20260826-001-全产品线用车报表字段异常",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md"
+ },
+ {
+  "id": "V3R-0215",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "用车报表里因公因私和支付方式的数据对不上怎么办？",
+  "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+  "src": "BUG-20260826-001-全产品线用车报表字段异常",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md"
+ },
+ {
+  "id": "V3R-0216",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "结合BUG-20260826-001，如何确保跨产品线报表字段的一致性？",
+  "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+  "src": "BUG-20260826-001-全产品线用车报表字段异常",
+  "expected_lines": [
+   34,
+   34
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md"
+ },
+ {
+  "id": "V3R-0217",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "当仓库地址以http(s)开头时，如何通过项目别名指定目录而非remote参数？",
+  "expected_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md",
+  "src": "WenKB直连MCP接入与项目解析",
+  "expected_lines": [
+   42,
+   43
+  ],
+  "source_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md"
+ },
+ {
+  "id": "V3R-0218",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个http仓库为啥remote参数不行啊，得怎么处理项目别名？",
+  "expected_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md",
+  "src": "WenKB直连MCP接入与项目解析",
+  "expected_lines": [
+   42,
+   43
+  ],
+  "source_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md"
+ },
+ {
+  "id": "V3R-0219",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "使用http仓库时remote参数失效，需要其他方式指定目录",
+  "expected_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md",
+  "src": "WenKB直连MCP接入与项目解析",
+  "expected_lines": [
+   42,
+   43
+  ],
+  "source_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md"
+ },
+ {
+  "id": "V3R-0220",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何配置远程仓库直连解析，需要管理员在服务端做什么操作？",
+  "expected_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md",
+  "src": "WenKB直连MCP接入与项目解析",
+  "expected_lines": [
+   42,
+   43
+  ],
+  "source_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md"
+ },
+ {
+  "id": "V3R-0221",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何规范地设计接口路径和协议，确保请求响应格式稳定且可维护？",
+  "expected_path": "共享知识/开发规范/API通用规范.md",
+  "src": "API通用规范",
+  "expected_lines": [
+   12,
+   15
+  ],
+  "source_path": "共享知识/开发规范/API通用规范.md"
+ },
+ {
+  "id": "V3R-0222",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个接口字段改了老报错，新接口要怎么搞才不会踩坑？",
+  "expected_path": "共享知识/开发规范/API通用规范.md",
+  "src": "API通用规范",
+  "expected_lines": [
+   12,
+   15
+  ],
+  "source_path": "共享知识/开发规范/API通用规范.md"
+ },
+ {
+  "id": "V3R-0223",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "修改字段后接口调用失败，返回格式突然变了，怎么避免这种问题？",
+  "expected_path": "共享知识/开发规范/API通用规范.md",
+  "src": "API通用规范",
+  "expected_lines": [
+   12,
+   15
+  ],
+  "source_path": "共享知识/开发规范/API通用规范.md"
+ },
+ {
+  "id": "V3R-0224",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "API版本管理规范中如何处理破坏性修改的兼容期，与通用规范冲突时怎么办？",
+  "expected_path": "共享知识/开发规范/API通用规范.md",
+  "src": "API通用规范",
+  "expected_lines": [
+   12,
+   15
+  ],
+  "source_path": "共享知识/开发规范/API通用规范.md"
+ },
+ {
+  "id": "V3R-0225",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "给客户展示订单信息时，如何附带税费相关数据供财务使用？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0226",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个订单详情里要加什么给财务对账开票用？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0227",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "订单数据里缺少税率信息导致对账困难。",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0228",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "税率计算规则如何与发票模板字段对应？",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+  "src": "税率税额",
+  "expected_lines": [
+   20,
+   20
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+ },
+ {
+  "id": "V3R-0229",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何查询客户报告创建相关的操作记录和时间",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   69,
+   72
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0230",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个生成客户报告超时了，怎么查操作日志啊？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   69,
+   72
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0231",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统生成账单时卡住超过30分钟，排查原因",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   69,
+   72
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0232",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "结合TRB-账单生成慢案例，如何定位操作日志瓶颈",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   69,
+   72
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0233",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "财务对账开票金额不一致的原因是什么？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   74,
+   77
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0234",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个客户说对不上账，是不是金额舍入搞错了？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   74,
+   77
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0235",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "客户反馈开票金额和实际计算对不上。",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   74,
+   77
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0236",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "税率配置变更后如何修复历史订单数据？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "REQ-20260722-001-税率税额",
+  "expected_lines": [
+   74,
+   77
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+ },
+ {
+  "id": "V3R-0237",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何排查内部任务未创建的账单生成问题",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0238",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个生成账单卡在创建中状态，怎么查原因啊？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0239",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "账单生成超过30分钟一直处于创建中状态",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0240",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "账单生成超时如何与应用日志关联排查",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+  "src": "TRB-生成账单超过30分钟排查手册",
+  "expected_lines": [
+   26,
+   26
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+ },
+ {
+  "id": "V3R-0241",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "为什么标记为财务类型2的数据与实际处理的订单记录不匹配？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0242",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个服务费标记了2的订单，怎么实际写入的时候没全处理？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0243",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "已标记的财务数据未全部生效，部分订单遗漏处理。",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0244",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何解决服务费标记与订单同步不一致的问题，参考TRB-20261019-001的解决方案？",
+  "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+  "src": "TRB-20261019-002-服务费结转已入账未进账单",
+  "expected_lines": [
+   30,
+   30
+  ],
+  "source_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+ },
+ {
+  "id": "V3R-0245",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "会展客户信息从10列精简到8列，需要同步调整PC表格和H5客户卡片的数据结构。",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   52,
+   52
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0246",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个会展客户明细的列数是不是减少了？之前好像有10列，现在只有8列了。",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   52,
+   52
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0247",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统里会展客户的信息项突然变少了，表格和卡片显示不全。",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   52,
+   52
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0248",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "会展客户明细调整后，如何同步更新LTC Ver 2.1的其他相关报表配置？",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   52,
+   52
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0249",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何解决金融系统中敏感数据读取网关与写入复制机制的双重漏洞？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   44,
+   46
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0250",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个账单姓名显示不出来的问题，修复时要注意啥？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   44,
+   46
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0251",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "新接入数据源时字段引用报错，账单关键信息无法展示。",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   44,
+   46
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0252",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何确保跨表复制敏感数据时加密哈希列的完整性？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+  "src": "BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷",
+  "expected_lines": [
+   44,
+   46
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+ },
+ {
+  "id": "V3R-0253",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "某些列值直接采用表格数据，不依赖其他列计算，超过100%的百分数保持原样",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   40,
+   40
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0254",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个Y、Z、AA列的数据直接取表格里的就行吧？100%以上的数值不用调整吧？",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   40,
+   40
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0255",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "导出的百分比数据跟预期不符，超过100%的值被错误截断",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   40,
+   40
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0256",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "会展渗透率表中哪些列的数据需要额外处理，与原始数据解析规则有何冲突？",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   40,
+   40
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0257",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "系统初始化阶段涉及哪些模块注册和中间件配置？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   30
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0258",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个项目启动时都做了哪些初始化操作啊？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   30
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0259",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "访问服务时出现路由冲突，怎么排查配置问题？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   30
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0260",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何确保新接口的跨域配置不与现有Web.config策略冲突？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   30
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0261",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "哪些模块的视图文件缺少了必要的起始布局文件？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+  "src": "BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装",
+  "expected_lines": [
+   24,
+   24
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
+ },
+ {
+  "id": "V3R-0262",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个Net8视图被布局包装的问题，具体影响了哪些目录来着？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+  "src": "BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装",
+  "expected_lines": [
+   24,
+   24
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
+ },
+ {
+  "id": "V3R-0263",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "系统运行时部分页面显示异常，布局错乱。",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+  "src": "BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装",
+  "expected_lines": [
+   24,
+   24
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
+ },
+ {
+  "id": "V3R-0264",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何解决视图文件与布局文件不匹配导致的渲染问题？",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+  "src": "BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装",
+  "expected_lines": [
+   24,
+   24
+  ],
+  "source_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
+ },
+ {
+  "id": "V3R-0265",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "近期系统修复了哪些功能缺陷和已知问题？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   78,
+   79
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0266",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个酒店黑白名单和税率的问题后来咋样了？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   78,
+   79
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0267",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "服务费漏收了，最近是不是有类似故障案例？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   78,
+   79
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0268",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "BUG-20261019-* 编号段的迁移缺陷涉及哪些需求规格？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   78,
+   79
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0269",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何将年会展总交易额相关字段中的差旅替换为会展？",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0270",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个会展总交易额的差旅字段怎么改成会展了？",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0271",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "表格里的交易额项名称突然变了，但排序项没动。",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0272",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "会展渗透率表和交易额表的数据同步规则是什么？",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "LTC Ver 2.1 会展渗透率表解析需求",
+  "expected_lines": [
+   58,
+   58
+  ],
+  "source_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+ },
+ {
+  "id": "V3R-0273",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "货币系统的通用请求处理流程是怎样的？",
+  "expected_path": "项目/currencyapi/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   40,
+   42
+  ],
+  "source_path": "项目/currencyapi/项目说明.md"
+ },
+ {
+  "id": "V3R-0274",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个LTC模块的调用路径是咋样的？之前遇到个问题想看看",
+  "expected_path": "项目/currencyapi/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   40,
+   42
+  ],
+  "source_path": "项目/currencyapi/项目说明.md"
+ },
+ {
+  "id": "V3R-0275",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "订单提交后数据没存进去，可能涉及哪些中间环节？",
+  "expected_path": "项目/currencyapi/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   40,
+   42
+  ],
+  "source_path": "项目/currencyapi/项目说明.md"
+ },
+ {
+  "id": "V3R-0276",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何确认订单处理是否依赖了外部服务？需要结合错误排查文档吗？",
+  "expected_path": "项目/currencyapi/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   40,
+   42
+  ],
+  "source_path": "项目/currencyapi/项目说明.md"
+ },
+ {
+  "id": "V3R-0277",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "数据加密配置修复后密文字段恢复正常，之前的漏洞问题也一并解决了。",
+  "expected_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md",
+  "src": "TRB-20261020-001-PII加密配置层不生效排查",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+ },
+ {
+  "id": "V3R-0278",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个PII加密不生效的问题，补了config后怎么样了？",
+  "expected_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md",
+  "src": "TRB-20261020-001-PII加密配置层不生效排查",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+ },
+ {
+  "id": "V3R-0279",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "密文字段显示异常，配置更新后数据加密功能恢复正常。",
+  "expected_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md",
+  "src": "TRB-20261020-001-PII加密配置层不生效排查",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+ },
+ {
+  "id": "V3R-0280",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "加密配置不生效如何排查？是否与BUG-002的读白名单问题相关？",
+  "expected_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md",
+  "src": "TRB-20261020-001-PII加密配置层不生效排查",
+  "expected_lines": [
+   38,
+   38
+  ],
+  "source_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+ },
+ {
+  "id": "V3R-0281",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何处理退款失败页面的跨页面链接问题？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   38,
+   41
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0282",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个火车票导出Excel的功能之前没有代码，咋办？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   38,
+   41
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0283",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "导出订单时遇到501错误提示怎么办？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   38,
+   41
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0284",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何整合行程单标题与菜单链路的缺失部分？",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "REQ-20261016-001-Net8菜单整链缺口补齐",
+  "expected_lines": [
+   38,
+   41
+  ],
+  "source_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+ },
+ {
+  "id": "V3R-0285",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "系统启动流程和敏感数据存储位置在哪里？",
+  "expected_path": "项目/finance/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   27
+  ],
+  "source_path": "项目/finance/项目说明.md"
+ },
+ {
+  "id": "V3R-0286",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个项目启动文件和配置文件具体放哪儿了？",
+  "expected_path": "项目/finance/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   27
+  ],
+  "source_path": "项目/finance/项目说明.md"
+ },
+ {
+  "id": "V3R-0287",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "访问静态页面时出现路径错误，找不到相关资源。",
+  "expected_path": "项目/finance/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   27
+  ],
+  "source_path": "项目/finance/项目说明.md"
+ },
+ {
+  "id": "V3R-0288",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何配置项目的依赖注入和中间件？",
+  "expected_path": "项目/finance/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   27,
+   27
+  ],
+  "source_path": "项目/finance/项目说明.md"
+ },
+ {
+  "id": "V3R-0289",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何确保接口变更不影响现有前端页面调用逻辑？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   50,
+   55
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0290",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个接口改了返回值，前端页面会不会崩啊？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   50,
+   55
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0291",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "接口返回200但实际业务失败了，怎么回事？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   50,
+   55
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0292",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何结合故障案例中的数据修复规范进行SQL操作？",
+  "expected_path": "项目/TMC3.0/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   50,
+   55
+  ],
+  "source_path": "项目/TMC3.0/项目说明.md"
+ },
+ {
+  "id": "V3R-0293",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何优化服务中的高频调用和批量操作以避免性能瓶颈？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   80,
+   84
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0294",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个后台系统处理大量请求时卡顿，怎么优化比较好？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   80,
+   84
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0295",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "导出数据时页面卡死，批量写入时重复通知导致压力过大。",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   80,
+   84
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0296",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何结合缓存策略和幂等设计解决高频回调导致的重复写入问题？",
+  "expected_path": "项目/Docking/项目说明.md",
+  "src": "项目说明",
+  "expected_lines": [
+   80,
+   84
+  ],
+  "source_path": "项目/Docking/项目说明.md"
+ },
+ {
+  "id": "V3R-0297",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何在不影响现有导出格式的前提下扩展关联数据？",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   19,
+   21
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0298",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个报表导出时数据怎么重复了，之前是不是没做抽样校验？",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   19,
+   21
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0299",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "导出文件里金额总数对不上，明细项数也翻倍了。",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   19,
+   21
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0300",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "新增列后如何确保导出权限与旧流程一致？",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   19,
+   21
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0301",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何优化订单号匹配置信机制以提升中行对账数据的完整显示？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+  "src": "BUG-20261013-002-中行对账明细PII字段不回显",
+  "expected_lines": [
+   32,
+   35
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md"
+ },
+ {
+  "id": "V3R-0302",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个中行对账时客户和订单信息为啥不显示啊？之前是不是没配好密文？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+  "src": "BUG-20261013-002-中行对账明细PII字段不回显",
+  "expected_lines": [
+   32,
+   35
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md"
+ },
+ {
+  "id": "V3R-0303",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "对账明细里客户和订单信息缺失，明明数据存在却看不到。",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+  "src": "BUG-20261013-002-中行对账明细PII字段不回显",
+  "expected_lines": [
+   32,
+   35
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md"
+ },
+ {
+  "id": "V3R-0304",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "加密字段比对未注册时，如何与中行PII不回显问题协同处理？",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+  "src": "BUG-20261013-002-中行对账明细PII字段不回显",
+  "expected_lines": [
+   32,
+   35
+  ],
+  "source_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md"
+ },
+ {
+  "id": "V3R-0305",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "查询结果为空时系统误判为成功的原因是什么",
+  "expected_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md",
+  "src": "BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
+ },
+ {
+  "id": "V3R-0306",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个bug，单号不存在为啥还显示成功？",
+  "expected_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md",
+  "src": "BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
+ },
+ {
+  "id": "V3R-0307",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "没有数据时系统错误提示成功",
+  "expected_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md",
+  "src": "BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
+ },
+ {
+  "id": "V3R-0308",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何校验预算字段格式防止解析异常",
+  "expected_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md",
+  "src": "BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功",
+  "expected_lines": [
+   26,
+   27
+  ],
+  "source_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
+ },
+ {
+  "id": "V3R-0309",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "如何更新配置表中的任务名称与链接信息",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   75,
+   82
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0310",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个任务编码存在时，怎么改页面地址和说明文字",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   75,
+   82
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0311",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "修改已有任务时，显示内容和链接不生效",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   75,
+   82
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0312",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "如何同时更新任务显示顺序和颜色配置",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md",
+  "src": "税率税额前端入口SQL整理",
+  "expected_lines": [
+   75,
+   82
+  ],
+  "source_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md"
+ },
+ {
+  "id": "V3R-0313",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "那个商旅单同步的文档在哪来着？",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   63,
+   63
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0314",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "找不到商旅单同步的资料文件",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   63,
+   63
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0315",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "商旅单同步接口文档和订单推送有什么关系？",
+  "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+  "src": "TMC订单推送商旅报单接口的改造（e+人需求）",
+  "expected_lines": [
+   63,
+   63
+  ],
+  "source_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+ },
+ {
+  "id": "V3R-0316",
+  "kind": "hit",
+  "qtype": "rewrite_synonym",
+  "query": "报表数据导出功能已完成参数验证，但未在实际环境中测试明细导出。",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   40,
+   41
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0317",
+  "kind": "hit",
+  "qtype": "rewrite_colloquial",
+  "query": "之前那个报表导出功能，参数链路是通的，为啥没实际跑过明细导出啊？",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   40,
+   41
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0318",
+  "kind": "hit",
+  "qtype": "rewrite_symptom_only",
+  "query": "报表导出功能已完成验证，但实际环境中无法导出明细数据。",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   40,
+   41
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3R-0319",
+  "kind": "hit",
+  "qtype": "rewrite_cross_doc",
+  "query": "报表导出功能参数已验证，如何与数据脱敏规范结合使用？",
+  "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+  "src": "REQ-20260716-001-全产品线报表查询与导出优化",
+  "expected_lines": [
+   40,
+   41
+  ],
+  "source_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md"
+ },
+ {
+  "id": "V3N-001",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "collaboration 在BUG-20261021-003-Net里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-002",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "snake_case 在BUG-20261019-006-Net里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-003",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "GetJudgeAuth 在REQ-20260826-001-登录异里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-004",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "bug_id 在自动查询sql平台正式环境数据里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-005",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "currencyapi 在REQ-20260722-001-税率税里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-006",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "tmc3db 在LTC本轮迭代PRD里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-007",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "t.task_name 在TMC订单推送商旅报单接口的改造（e+人里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-008",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "TaskCenter 在黑白名单（机酒增加仅屏蔽、仅展示功能）测里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-009",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "WhitelistGate 在PII加解密接入指南里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-010",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "Mobile 在高危名单排查里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-011",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "cashier_carryover_bill_customer_orderlist 在BUG-20261014-001-Jav里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-012",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "condition 在REQ-20260715-003-接入C里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-013",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "net45 在LTC本轮迭代PRD里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-014",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "image7 在WenKB直连MCP接入与项目解析里的配置",
+  "expected_path": "",
+  "src": ""
+ },
+ {
+  "id": "V3N-015",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "WHERE 在酒店属性黑白名单-需求规格说明里的配置",
+  "expected_path": "",
+  "src": ""
  }
 ]
