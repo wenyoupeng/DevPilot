@@ -70,6 +70,22 @@ def test_search_single_character_query_and_coverage_field(store):
     assert matches and 'coverage' in matches[0]
 
 
+def test_retrieval_config_roundtrip_and_revision(tmp_path):
+    from wen_ai_workspace.ai.jobs import Jobs
+    jobs = Jobs(tmp_path / 'queue')
+    current = jobs.retrieval('测试公司')
+    assert current['retrieval']['mode'] == 'lexical' and current['retrieval']['coverage_floor'] == 0.5
+    saved = jobs.save_retrieval('测试公司', {'coverage_floor': 0.7, 'top_k': 5}, current['revision'])
+    assert saved['retrieval']['coverage_floor'] == 0.7 and saved['retrieval']['top_k'] == 5
+    assert saved['revision'] != current['revision']
+    with pytest.raises(ValueError):
+        jobs.save_retrieval('测试公司', {'mode': 'hybrid'}, saved['revision'])
+    with pytest.raises(ValueError):
+        jobs.save_retrieval('测试公司', {'coverage_floor': 2}, saved['revision'])
+    with pytest.raises(ValueError):
+        jobs.save_retrieval('测试公司', {'top_k': 8}, current['revision'])
+
+
 def test_read_search_and_pagination(store):
     read = store.read('经验.md', 2, 1)
     assert '数据库' in read['content']

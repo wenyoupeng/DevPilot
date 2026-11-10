@@ -155,7 +155,9 @@ def detail(tenants,owner,company,ident):
     path=parts(data['original_path']);project=path[1] if len(path)>1 and path[0]=='项目' else ''
     scoped=tenants.scope(owner,company)[2]
     query=path[-1].removesuffix('.md')[:200]
-    try:related=scoped.search(query,limit=5,project=project) if query else {'matches':[],'incomplete':False}
+    try:
+        from wen_ai_workspace.knowledge.retrieval import company_config
+        related=scoped.search(query,limit=5,project=project,config=company_config(company)) if query else {'matches':[],'incomplete':False}
     except (OSError,ValueError,sqlite3.Error):related={'matches':[],'incomplete':True}
     data['assessment']={'related_notes':[{'path':x['path'],'line':x['line'],'excerpt':x['excerpt']} for x in related['matches'] if x['path']!=data['original_path']],
                         'search_incomplete':related.get('incomplete',False),

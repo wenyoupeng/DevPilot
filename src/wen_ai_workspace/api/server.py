@@ -94,7 +94,8 @@ def kb_search(query: str, limit: int = 10, knowledge_path: str = '', project: st
     """Rank title/error/module/full-text matches, including Chinese and cross-line terms. Read sources to verify."""
     company,info,scoped=tenants.scope(principal.get(),knowledge_path)
     if project and project not in info['projects'].values():raise ValueError('Unknown project')
-    result=scoped.search(query,limit,project,doc_type);result['knowledge_path']=company
+    from wen_ai_workspace.knowledge.retrieval import company_config
+    result=scoped.search(query,limit,project,doc_type,config=company_config(company));result['knowledge_path']=company
     return result
 
 

@@ -15,7 +15,9 @@ def tokens(text):
             out.extend(x.casefold() for x in re.findall(r'[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|\d+',chunk))
     return list(dict.fromkeys(out))
 
-def search(kb,query,limit=10,project='',doc_type=''):
+def search(kb,query,limit=10,project='',doc_type='',cfg=None):
+    from wen_ai_workspace.knowledge.retrieval import RETRIEVAL_DEFAULTS
+    cfg=dict(RETRIEVAL_DEFAULTS,**(cfg or {}))
     if not isinstance(query,str) or not query.strip() or len(query)>500 or not 1<=limit<=30:raise ValueError('搜索限1–500字，返回1–30项')
     if project:
         from wen_ai_workspace.knowledge.tenants import segment
@@ -59,7 +61,7 @@ def search(kb,query,limit=10,project='',doc_type=''):
         elif doc_type=='requirement':filters.append('instr(path,?)>0');params.append('/需求规格/')
         elif doc_type=='project':filters.append('substr(path,-8)=?');params.append('/项目说明.md')
         elif doc_type=='shared':filters.append('substr(path,1,5)=?');params.append('共享知识/')
-        candidates=db.execute('SELECT path,bm25(terms,0,5,1) FROM terms WHERE '+' AND '.join(filters)+' ORDER BY bm25(terms,0,5,1) LIMIT 300',params).fetchall()
+        candidates=db.execute('SELECT path,bm25(terms,0,5,1) FROM terms WHERE '+' AND '.join(filters)+' ORDER BY bm25(terms,0,5,1) LIMIT ?',params+[cfg['lexical_candidates']]).fetchall()
         matches=[]
         for name,rank in candidates:
             # Never return stale/deleted data from an incomplete index refresh.
@@ -80,14 +82,14 @@ def search(kb,query,limit=10,project='',doc_type=''):
             haystack=(name+' '+text).casefold()
             coverage=sum(1 for t in content_terms if t in haystack)/len(content_terms) if content_terms else 1.0
             ident_hits=sum(1 for t in content_terms if not re.match('[\u3400-\u9fff]',t) and len(t)>=3 and t in name.casefold())
-            score=-rank+(5 if title_hit else 0)+(0.2 if verified else 0)+3*coverage+2*min(ident_hits,3)
+            score=-rank+(cfg['title_bonus'] if title_hit else 0)+(cfg['resolved_bonus'] if verified else 0)+3*coverage+cfg['identifier_bonus']*min(ident_hits,3)
             matches.append({'coverage':round(coverage,3),'path':name,'line':index+1,'start_line':start+1,'end_line':end,'excerpt':'\n'.join(lines[start:end])[:900],
                             'sha256':sha,'score':round(score,6),'status':status[1] if status else '未标记',
                             'matched_terms':[t for t in terms if t in (name+' '+text).casefold()][:12],
                             'reason':'标题匹配' if title_hit else '全文相关性匹配','verified':verified})
         # Unrelated queries must not return noise: keep only candidates covering
-        # at least half of the meaningful query terms.
-        if content_terms:matches=[m for m in matches if m['coverage']>=0.5]
+        # enough of the meaningful query terms.
+        if content_terms:matches=[m for m in matches if m['coverage']>=cfg['coverage_floor']]
         matches.sort(key=lambda row:(-row['score'],row['path']))
         return {'matches':matches[:limit],'scanned_notes':len(seen),'bounded_search':True,'incomplete':incomplete,
                 'notice':'分数表示检索相关性，不是答案置信度；请读取原文核实。'}

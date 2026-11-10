@@ -1,0 +1,38 @@
+'use strict';
+async function renderRetrieval(root){
+ const epoch=navigationEpoch,live=()=>root.isConnected&&epoch===navigationEpoch&&currentView==='retrieval';
+ const data=await api('retrieval/settings');if(!live())return;
+ const config=data.retrieval,fields=[
+  ['mode','检索模式','select',[['lexical','关键词检索（FTS5/BM25）']],'目前只有关键词检索；混合检索与精排在后续阶段开放。'],
+  ['lexical_candidates','关键词候选数','number',[50,1000,50],'进入打分的候选文档数，增大可提高召回但变慢。'],
+  ['top_k','默认返回条数','number',[1,30,1],'MCP kb_search 未指定 limit 时的返回条数。'],
+  ['coverage_floor','覆盖度拒答门槛','number',[0,1,0.05],'命中的有效词占比低于该值的结果被过滤，0 表示不过滤。'],
+  ['title_bonus','标题命中加分','number',[0,20,0.5],'问题整体出现在标题或路径中时的加分。'],
+  ['identifier_bonus','标识符路径加分','number',[0,10,0.5],'问题中的 API/表名等标识符命中路径时，每个标识符的加分（最多计 3 个）。'],
+  ['resolved_bonus','已解决文档加分','number',[0,5,0.1],'status 为已解决的文档的小幅加权。']];
+ const form=el('form','model-console'),head=el('div','model-console-head');
+ head.append(el('div','model-console-mark','检索'),el('div','model-console-heading'));
+ head.lastChild.append(el('h2','','检索配置'),el('p','muted','当前公司：'+currentCompany+'。保存后对 MCP kb_search、知识文档搜索与审核页相似推荐同时生效。'));
+ const shell=el('section','model-console-panel'),grid=el('div','model-console-grid'),inputs={};
+ for(const [key,label,kind,extra,help] of fields){
+  const wrap=el('label','model-console-field',label);let input;
+  if(kind==='select'){input=el('select');for(const [v,text] of extra){const o=el('option','',text);o.value=v;input.append(o);}input.value=config[key];}
+  else{input=el('input');input.type='number';input.min=extra[0];input.max=extra[1];input.step=extra[2];input.required=true;input.value=config[key];}
+  inputs[key]=input;wrap.append(input,el('span','model-console-help',help));grid.append(wrap);
+ }
+ const result=el('p','model-console-result');result.setAttribute('role','status');shell.append(grid,result);
+ const note=el('p','muted','每次检索的模式与候选数记录在「调用记录 → 检索明细」的 retrieval 字段中，可用于核对配置是否生效。');
+ const save=el('button','primary','保存配置');save.type='submit';
+ const footer=el('div','model-console-footer'),status=el('p','model-console-save-status');status.setAttribute('role','status');
+ footer.append(save,status);form.append(head,shell,note,footer);root.append(form);
+ Object.values(inputs).forEach(input=>input.oninput=()=>{result.textContent='';status.textContent='';});
+ form.onsubmit=async event=>{event.preventDefault();save.disabled=true;status.className='model-console-save-status';status.textContent='正在保存…';
+  try{
+   const body={retrieval:{},expected_revision:data.revision};
+   for(const [key,,kind] of fields){const raw=inputs[key].value;body.retrieval[key]=kind==='number'?Number(raw):raw;
+    if(kind==='number'&&!Number.isFinite(body.retrieval[key]))throw Error('请填写有效的数字参数');}
+   const updated=await api('retrieval/settings',body);if(!live())return;
+   Object.assign(config,updated.retrieval);data.revision=updated.revision;
+   status.textContent='已保存，新检索立即生效。';toast('检索配置已保存');
+  }catch(e){if(live()){status.className='error';status.textContent=e.message;}}finally{save.disabled=false;}};
+}
