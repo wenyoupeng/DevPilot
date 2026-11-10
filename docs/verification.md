@@ -82,3 +82,31 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 用户只读验收通过，但发现Git Bash进程APPDATA与Codex打包环境不同，旧helper无法找到client.json。普通Roaming和Codex LocalCache在当前环境经samefile验证映射为同一文件。已将规则升级至2026.10.22.1，Windows用户级WEN_KB_CLIENT登记实际helper路径；安装器备份更新已有管理规则块，helper优先读取自身目录的client.json。实际故意传入错误APPDATA后，tmc33仍识别为中国旅游集团/TMC3.0，无需全局覆盖APPDATA。客户端认证信息不输出、不写入源码。
 
 最终完整测试131项通过，另4个同步凭据子测试通过；实际Git Bash中清空knowledgePath进程变量并调用PowerShell读取HKCU后，context退出码0，返回中国旅游集团/TMC3.0及2026.10.22.1。独立限定代码复审未发现发布阻断问题。
+
+
+## 检索升级第3阶段 spike 验证（2026-11-10）
+
+环境：服务器 `/var/lib/kb-eval/milvus-spike/venv`（pymilvus 2.6.18 + milvus-lite 3.2.2 + jieba 0.42.1）；语料 70 篇切 623 块；embedding 为百炼 text-embedding-v4 dim=1024；评测集 v3-dev 222 题（210 命中＋12 负例）、v3-test 210 题（202 命中＋8 负例）。脚本 `eval/脚本/lib/spike_milvus_*.py`，结果文件在服务器 spike 目录。
+
+### 功能项（全部通过）
+
+- Jieba 分词器＋BM25 Function 建索引与中文检索通过；分析器在 milvus-lite 内以 Python 实现，需客户端显式安装 `jieba` 包，否则建表报 `JiebaAnalyzer requires the 'jieba' package`。
+- 两稀疏＋一稠密 `hybrid_search`＋`RRFRanker` 运行通过；`project`/`doc_type`/`path like 前缀` 标量过滤实测生效；别名切换前后查询无中断且结果随目标 collection 变化。
+- 第二进程打开同一数据目录报 `ConnectionConfigException: Open local milvus failed`——单进程文件锁成立，印证 kb-mcp 独占架构。
+- 623 块进程 VmRSS 增量约 121MB（1.6G 服务器可行）；Milvus Lite 3.x 数据库为目录形态；跨进程重开后 collection 为 released，必须 `load_collection` 才能检索。
+- 本地检索延迟：BM25 路 p50 8.8–18.4ms、p95 25.8–38.8ms；引擎内两路 hybrid_search p50 35.3ms、p95 103ms；query embedding（百炼）p50 141ms。
+
+### 效果（dev 命中题 n=210，R@1/R@3/R@5）
+
+- FTS5 词法（现网）0.276/0.333/0.338；dense 单路 0.581/0.805/0.852；Milvus BM25(Jieba) 单路 0.552/0.810/0.867——仅换词法引擎即接近 dense。
+- 应用层 RRF(dense+FTS5) 0.600/0.857/0.910；引擎内 RRF(dense+BM25) 0.590/0.829/0.895；三路＋ident 0.586/0.848/0.910。
+- 理想融合上限（逐题取两路最好 rank）：dense×BM25 为 0.752/0.919/0.938，dense×FTS5 为 0.710/0.895/0.929；32/210 题仅一路能命中。
+- test 集复跑（命中 n=202）：dense 0.609/0.787/0.856，FTS5 0.366/0.401/0.406，应用层 RRF 0.663/0.832/0.881——dev 结论在 test 上成立；单查询 p50 452.9ms、p95 693.4ms（含 embedding 网络耗时）。
+- dense top1 余弦分布：命中且召回 p50 0.728、命中未召回 p50 0.662、负例题 p50 0.609，三者重叠明显——`dense_min_similarity` 只能做宽松过滤，拒答门限依赖第 4 阶段 rerank。
+- 分题型：ident 稀疏路对标识符题有补偿（`edab83f2` 单路全漏、三路融合后排第 5）；V3R-0184 单路均出 top-10、融合后到第 3。改写题 dense 优势明显（口语 0.732 vs BM25 0.61），但 RRF 在口语/症状题 R@1 略低于最强单路，top-1 精度需 rerank 兑现。
+
+### 发现的问题与边界
+
+- `共享知识/高危名单排查/高危名单排查.md` 全文 129 字节，按现规则产出 0 块、块级检索不可见——切块规则需「无有效块时整篇入索引」兜底。
+- 负例题 `empty` 判定失效（dense、词法均恒返回 top-k），拒答只能按分数阈值；dev 中 V3-S-013、V3-S-045 为 markdown 残片查询，属基准清洗对象而非检索缺陷。
+- 期间百炼账户欠费时 DashScope 返回 `400 Arrearage`（embedding/rerank 均不可用），充值后恢复；此类失败应按超时/异常路径降级到 FTS5 兜底。
