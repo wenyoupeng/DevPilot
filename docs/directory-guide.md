@@ -275,21 +275,40 @@
 | [eval/package-lock.json](../eval/package-lock.json) | 运维入口：package-lock。 |
 | [eval/package.json](../eval/package.json) | 运维入口：package。 |
 | [eval/promptfooconfig.agent.yaml](../eval/promptfooconfig.agent.yaml) | 运维入口：promptfooconfig.agent。 |
+| [eval/promptfooconfig.retrieval-v3.yaml](../eval/promptfooconfig.retrieval-v3.yaml) | 运维入口：promptfooconfig.retrieval-v3。 |
 | [eval/promptfooconfig.smoke.yaml](../eval/promptfooconfig.smoke.yaml) | 运维入口：promptfooconfig.smoke。 |
 | [eval/promptfooconfig.yaml](../eval/promptfooconfig.yaml) | 运维入口：promptfooconfig。 |
 | [eval/同步配置.json](../eval/同步配置.json) | 运维入口：同步配置。 |
+| [eval/测试集/v2清洗报告.json](../eval/测试集/v2清洗报告.json) | 运维入口：v2清洗报告。 |
+| [eval/测试集/v3候选预筛报告.json](../eval/测试集/v3候选预筛报告.json) | 运维入口：v3候选预筛报告。 |
+| [eval/测试集/候选集-v3.jsonl](../eval/测试集/候选集-v3.jsonl) | 运维入口：候选集-v3。 |
 | [eval/测试集/候选集.jsonl](../eval/测试集/候选集.jsonl) | 运维入口：候选集。 |
 | [eval/测试集/冒烟.yaml](../eval/测试集/冒烟.yaml) | 运维入口：冒烟。 |
+| [eval/测试集/基准集-v3-dev.yaml](../eval/测试集/基准集-v3-dev.yaml) | 运维入口：基准集-v3-dev。 |
+| [eval/测试集/基准集-v3-test.yaml](../eval/测试集/基准集-v3-test.yaml) | 运维入口：基准集-v3-test。 |
 | [eval/测试集/基准集-问答.yaml](../eval/测试集/基准集-问答.yaml) | 运维入口：基准集-问答。 |
 | [eval/测试集/基准集.yaml](../eval/测试集/基准集.yaml) | 运维入口：基准集。 |
 | [eval/测试集/检索基准-v2.json](../eval/测试集/检索基准-v2.json) | 运维入口：检索基准-v2。 |
+| [eval/测试集/检索基准-v3-dev.json](../eval/测试集/检索基准-v3-dev.json) | 运维入口：检索基准-v3-dev。 |
+| [eval/测试集/检索基准-v3-test.json](../eval/测试集/检索基准-v3-test.json) | 运维入口：检索基准-v3-test。 |
+| [eval/测试集/检索基准-v3.json](../eval/测试集/检索基准-v3.json) | 运维入口：检索基准-v3。 |
 | [eval/测试集/生成状态.json](../eval/测试集/生成状态.json) | 运维入口：生成状态。 |
 | [eval/脚本/lib/eval_archive.py](../eval/脚本/lib/eval_archive.py) | 评测结果服务器端校验归档。部署到 /var/lib/kb-eval/bin/eval_archive.py，仅标准库。 |
-| [eval/脚本/lib/检索离线评测.py](../eval/脚本/lib/检索离线评测.py) | 离线检索评测：在知识库副本上直接调用检索函数，输出 Recall@k、MRR 与分题型统计。 |
+| [eval/脚本/lib/run_spike_test.sh](../eval/脚本/lib/run_spike_test.sh) | 运维入口：run_spike_test。 |
+| [eval/脚本/lib/spike_milvus_features.py](../eval/脚本/lib/spike_milvus_features.py) | 第 3 阶段 spike 之二：Milvus Lite 功能项验证（不依赖百炼 API）。 |
+| [eval/脚本/lib/spike_milvus_lite.py](../eval/脚本/lib/spike_milvus_lite.py) | 第 3 阶段隔离 spike：Milvus Lite + Bailian text-embedding-v4 混合检索可行性验证。 |
+| [eval/脚本/lib/spike_union_analysis.py](../eval/脚本/lib/spike_union_analysis.py) | 第 3 阶段 spike 之三：dense×BM25 理想融合上限（oracle）分析。 |
+| [eval/脚本/lib/合并改写候选v3.py](../eval/脚本/lib/合并改写候选v3.py) | 把人工 approved 的 v3 改写候选合并进 检索基准-v3.json。 |
+| [eval/脚本/lib/拆分检索基准v3.py](../eval/脚本/lib/拆分检索基准v3.py) | 把 v3 基准集按文档分层拆分为校准集(dev)与留出测试集(test)。 |
+| [eval/脚本/lib/检索离线评测.py](../eval/脚本/lib/检索离线评测.py) | 离线检索评测：在知识库副本上直接调用检索函数，输出 Recall@k、MRR、nDCG@5、 |
+| [eval/脚本/lib/清洗检索基准v2.py](../eval/脚本/lib/清洗检索基准v2.py) | 清洗检索基准 v2 噪声题 → v3 基础集，并把 gold 回标到“路径＋行号范围”。 |
 | [eval/脚本/lib/生成候选题.py](../eval/脚本/lib/生成候选题.py) | 从本地知识库 Markdown 生成候选测试题（JSONL），以及把已审核候选合并进基准集。 |
 | [eval/脚本/lib/生成检索基准v2.py](../eval/脚本/lib/生成检索基准v2.py) | 从知识库副本规则化生成检索基准 v2：原文摘录症状题、高频标识符题、标题题与无答案题。 |
+| [eval/脚本/lib/生成检索改写题v3.py](../eval/脚本/lib/生成检索改写题v3.py) | v3 改写题生成：抽样文档段落 → LLM 用户语言改写 → Jaccard 重合过滤 → 候选集。 |
 | [eval/脚本/lib/补充详情.py](../eval/脚本/lib/补充详情.py) | 从已有 result.json 生成与原始清单绑定的逐题详情；不采集当前版本、不执行评测。 |
+| [eval/脚本/lib/转换检索基准v3.py](../eval/脚本/lib/转换检索基准v3.py) | 把 v3 检索基准 JSON 转成 promptfoo 测试 YAML（沿用 mcp_tool.js provider 与现有断言约定）。 |
 | [eval/脚本/lib/运行清单.py](../eval/脚本/lib/运行清单.py) | 评测运行清单：收集版本信息、聚合指标、生成中文摘要.md 与 清单.json。 |
+| [eval/脚本/lib/预筛改写候选v3.py](../eval/脚本/lib/预筛改写候选v3.py) | v3 改写候选自动预筛：在人工审核前先标出硬伤，降低审核量。 |
 | [eval/脚本/providers/agent_ask.js](../eval/脚本/providers/agent_ask.js) | 运维入口：agent_ask。 |
 | [eval/脚本/providers/mcp_tool.js](../eval/脚本/providers/mcp_tool.js) | 运维入口：mcp_tool。 |
 | [eval/脚本/同步.ps1](../eval/脚本/同步.ps1) | 同步。 |
@@ -383,6 +402,7 @@
 | [src/wen_ai_workspace/knowledge/export.py](../src/wen_ai_workspace/knowledge/export.py) | 导入已确认收件箱并导出供公共服务读取的只读镜像。 |
 | [src/wen_ai_workspace/knowledge/git_identity.py](../src/wen_ai_workspace/knowledge/git_identity.py) | Conservative, offline normalization of Git remote identities. |
 | [src/wen_ai_workspace/knowledge/provision.py](../src/wen_ai_workspace/knowledge/provision.py) | Root-only, fixed personal-company provisioning. Repository is prepared separately. |
+| [src/wen_ai_workspace/knowledge/retrieval.py](../src/wen_ai_workspace/knowledge/retrieval.py) | Unified retrieval entry: one algorithm behind MCP, web and review search. |
 | [src/wen_ai_workspace/knowledge/reviews.py](../src/wen_ai_workspace/knowledge/reviews.py) | Version-bound review commands; source replacement runs only in the import bridge. |
 | [src/wen_ai_workspace/knowledge/search.py](../src/wen_ai_workspace/knowledge/search.py) | 按公司隔离的SQLite全文索引、中文切词与有来源的排序结果。 |
 | [src/wen_ai_workspace/knowledge/status.py](../src/wen_ai_workspace/knowledge/status.py) | 生成不联网拉取的Git状态快照。 |
@@ -415,6 +435,7 @@
 | [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
 | [src/wen_ai_workspace/web/models.js](../src/wen_ai_workspace/web/models.js) | 运维入口：models。 |
 | [src/wen_ai_workspace/web/proxy.js](../src/wen_ai_workspace/web/proxy.js) | 运维入口：proxy。 |
+| [src/wen_ai_workspace/web/retrieval.js](../src/wen_ai_workspace/web/retrieval.js) | 运维入口：retrieval。 |
 | [src/wen_ai_workspace/web/reviews.css](../src/wen_ai_workspace/web/reviews.css) | 运维入口：reviews。 |
 | [src/wen_ai_workspace/web/reviews.html](../src/wen_ai_workspace/web/reviews.html) | 运维入口：reviews。 |
 | [src/wen_ai_workspace/web/reviews.js](../src/wen_ai_workspace/web/reviews.js) | 运维入口：reviews。 |
