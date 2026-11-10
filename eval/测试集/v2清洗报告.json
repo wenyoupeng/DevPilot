@@ -1,0 +1,631 @@
+{
+ "stats": {
+  "total_in": 165,
+  "kept": 102,
+  "dropped": 63,
+  "kept_by_qtype": {
+   "negative": 5,
+   "identifier": 33,
+   "title": 7,
+   "symptom": 57
+  },
+  "drop_reasons": {
+   "元数据行": 54,
+   "过短": 2,
+   "图片行": 5,
+   "重复query": 1,
+   "结构/链接行": 1
+  },
+  "unlocated": [
+   {
+    "id": "V2-S-项目/TMC3.-1",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-S-项目/TMC3.-0",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-I-项目/TMC3.",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-I-项目/TMC3.",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-I-项目/TMC3.",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-T-项目/TMC3.",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-S-项目/TMC3.-1",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-S-项目/TMC3.-1",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-I-项目/TMC3.",
+    "reason": "文档不存在"
+   },
+   {
+    "id": "V2-T-项目/TMC3.",
+    "reason": "文档不存在"
+   }
+  ]
+ },
+ "dropped": [
+  {
+   "id": "V2-I-共享知识/开发规",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "standard type: standard",
+   "expected_path": "共享知识/开发规范/AI协作通用规范.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 待验证（修复在库，待 Tmc.Finance.Service 发版后复测）",
+   "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/Docki-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已解决（2026-10-22 beta 实测通过）",
+   "expected_path": "项目/Docking/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-共享知识/开发规",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "standard type: standard",
+   "expected_path": "共享知识/开发规范/数据库通用规范.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8菜单整链缺口补齐",
+   "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 缺 DengBao/GetMemberLevels 星级字典接口（部署版有、仓库无）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已解决（修复在库未部署）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/finan",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "finance project: finance",
+   "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 任务中心任务执行失败 error=No fonts found installed",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "sabre",
+   "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/黑白名单（机酒增加仅屏蔽、仅展示功能）测试用例.md",
+   "src": "黑白名单（机酒增加仅屏蔽、仅展示功能）测试用例",
+   "drop_reason": "过短"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: finance 接入 CAT 监控",
+   "expected_path": "项目/finance/需求规格/REQ-20260715-003-接入CAT监控.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "merged_from: [排查/生成账单超过30分钟排查, 常用sql/生成账单双写功能灰度查询-java异步步骤]",
+   "expected_path": "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已提交配置（告警验证待 CAT 服务端联动确认）",
+   "expected_path": "项目/finance/需求规格/REQ-20260715-003-接入CAT监控.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/curre",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "image ![image\\.png](图片和附件/imag",
+   "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+   "src": "LTC本轮迭代PRD",
+   "drop_reason": "图片行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 配送订单 status_list 占位符 @status 未解析（视图 @@ 误转义）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "image ![image\\.png](图片和附件/imag",
+   "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md",
+   "src": "税率税额",
+   "drop_reason": "图片行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "mice.feishu.cn source: https://ctg-mice",
+   "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 旧视图缺 _ViewStart 被 _Layout 包装（title 错乱/文档嵌套）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已解决（修复在库未部署）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/Docki-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已解决（2026-10-22 beta 实测通过）",
+   "expected_path": "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/finan",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "requirement type: requirement",
+   "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8机票只写密文订单结转后敏感字段未写入结转表",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单结转敏感字段未入结转表.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/Docki-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: PII 加密\"不生效\"——配置层而非代码层",
+   "expected_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 待验证（机制修复在库，零字体场景待部署机复核）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/Docki",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "Docking project: Docking",
+   "expected_path": "项目/Docking/项目说明.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/Docki",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "image ![image\\.png](图片和附件/imag",
+   "expected_path": "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md",
+   "src": "TMC订单推送商旅报单接口的改造（e\\+人需求）",
+   "drop_reason": "图片行"
+  },
+  {
+   "id": "V2-I-共享知识/开发规",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "standard type: standard",
+   "expected_path": "共享知识/开发规范/API通用规范.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/finan",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "finance project: finance",
+   "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "JavaScriptSerializer title: Net8 坏 Dao 静默缓存 +",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-002-Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/curre",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "image1 ![image1\\.png](图片和附件/ima",
+   "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+   "src": "LTC本轮迭代PRD",
+   "drop_reason": "图片行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 处理中（根因待确认，待生产只读核对授权）",
+   "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 页面 JSON 请求体绑定缺失（多接口参数为 null）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 全产品线报表查询与导出优化（多车辆绑定）",
+   "expected_path": "项目/finance/需求规格/REQ-20260716-001-全产品线报表查询与导出优化.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "DengBao title: Net8 缺 DengBao/Ge",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 火车票申请改预订一直loading（CheckPriceBy 444 companyId未被填充）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "status title: Net8 配送订单 status_",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 处理中（组件修复已提交 ac716a5732，待 beta 发版复测）",
+   "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 欠款报表页“欠款客户单位”下拉为空（数据权限模型已定位）",
+   "expected_path": "项目/finance/故障案例/TRB-20260716-001-欠款报表客户单位下拉为空.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "fonts title: Net8 任务中心任务执行失败 e",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 全产品线用车报表字段异常",
+   "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 服务费结转已入账但未进账单（多客户漏收，三条代码缺陷在线）",
+   "expected_path": "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 账单明细页申请人/乘车人姓名不回显（PII 读 Gate 计线口径 + 写侧明文列拷贝双缺陷）",
+   "expected_path": "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 异常响应安全诊断详情（登录接口 444 最小定位）",
+   "expected_path": "项目/finance/需求规格/REQ-20260826-001-登录异常最小定位.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-共享知识/Wen-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: WenKB 直连 MCP 接入与 kb_resolve_project 地址形态",
+   "expected_path": "共享知识/WenKB接入/WenKB直连MCP接入与项目解析.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/Docki-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已定位（DDL 清单需按实测修正后执行）",
+   "expected_path": "项目/Docking/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: finance 接入 PII 敏感字段加密（DbProviderFactory 驱动层）",
+   "expected_path": "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 坏 Dao 静默缓存 + JavaScriptSerializer 嵌套类型缺陷（多接口返回空）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-002-Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/finan",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "cipher title: 结转主表双写（cipher-onl",
+   "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已提交（待 beta 发布复现以捕获空对象）",
+   "expected_path": "项目/finance/需求规格/REQ-20260826-001-登录异常最小定位.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/finan",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "bug_id bug_id: BUG-20260826-001",
+   "expected_path": "项目/finance/故障案例/BUG-20260826-001-全产品线用车报表字段异常.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-共享知识/高危名",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "e1f47af ![[0e1f47af-c14a-44fd-ae",
+   "expected_path": "共享知识/高危名单排查/高危名单排查.md",
+   "src": "![[0e1f47af-c14a-44fd-ae8a-ed6a5f6c32fb.png]]",
+   "drop_reason": "图片行"
+  },
+  {
+   "id": "V2-T-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "title",
+   "query": "项目说明",
+   "expected_path": "项目/TMC3.0/项目说明.md",
+   "src": "项目说明",
+   "drop_reason": "过短"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已确认权限配置口径（业务侧核对中）",
+   "expected_path": "项目/finance/故障案例/TRB-20260716-001-欠款报表客户单位下拉为空.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/Docki-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已定位（复测闭环）",
+   "expected_path": "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-共享知识/Gra",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "graphify name: graphify",
+   "expected_path": "共享知识/Graphify-SKILL.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/curre",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "prototype python3 -m http.server 4",
+   "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/集团LTC指标监控平台_交互原型包_20260910/prototype/README.md",
+   "src": "集团 LTC 指标监控平台交互原型",
+   "drop_reason": "重复query"
+  },
+  {
+   "id": "V2-S-项目/curre-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "![image2\\.png](图片和附件/image2.png)",
+   "expected_path": "项目/currencyapi/需求规格/LTC二期-PRD（20260910）/LTC本轮迭代PRD.md",
+   "src": "LTC本轮迭代PRD",
+   "drop_reason": "结构/链接行"
+  },
+  {
+   "id": "V2-S-项目/Docki-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: PII DDL 文件标注\"已存在\"≠生产状态——上线前必须过 information_schema",
+   "expected_path": "项目/Docking/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: Net8 机票只写密文时出票完成页不回显乘机人姓名/证件号",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/TMC3.-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 已解决（修复在库未部署）",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-002-Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-I-项目/TMC3.",
+   "kind": "hit",
+   "qtype": "identifier",
+   "query": "Layout title: Net8 旧视图缺 _ViewSt",
+   "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-0",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "title: 中行对账明细页 PII 字段不回显（zlbank_*）",
+   "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  },
+  {
+   "id": "V2-S-项目/finan-1",
+   "kind": "hit",
+   "qtype": "symptom",
+   "query": "status: 排查中（密钥对齐待 Java 组改 Nacos）",
+   "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+   "src": "---",
+   "drop_reason": "元数据行"
+  }
+ ]
+}

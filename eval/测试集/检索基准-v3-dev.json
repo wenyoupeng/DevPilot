@@ -1,0 +1,659 @@
+[
+ {
+  "id": "V3-S-003",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "5. 已注册表的读写改为 `PiiQuery` / `PiiSave` / `PiiDao`。",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "敏感字段加解密接入指南",
+  "expected_lines": [
+   235,
+   237
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-005",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "PublicPlugin 从本仓库 `PublicPlugin` 拷到新项",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "敏感字段加解密接入指南",
+  "expected_lines": [
+   24,
+   276
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-052",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "\"SensitiveEncryptKey\": \"<Base64，解码后 16 或 32 字节>\",",
+  "expected_path": "共享知识/PII加解密/PII加解密接入指南.md",
+  "src": "敏感字段加解密接入指南",
+  "expected_lines": [
+   52,
+   54
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-025",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "DTO / Entity：外部契约、领域模型、持久化模型分离",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "---",
+  "expected_lines": [
+   32,
+   34
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-039",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "关联：[[数据库通用规范]]、[[API通用规范]]、[[AI协作通用规范]]。",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "---",
+  "expected_lines": [
+   59,
+   61
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-031",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "Adapter Repository / Data Adapte",
+  "expected_path": "共享知识/开发规范/CSharp通用规范.md",
+  "src": "---",
+  "expected_lines": [
+   21,
+   38
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-004",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "tb.MemberLevel",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "---",
+  "expected_lines": [
+   22,
+   53
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-027",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "4. 测试基线是「部署 beta 实测行为」，不是「仓库 net45 源码」（迁移规则的行为对齐条款）。",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "---",
+  "expected_lines": [
+   53,
+   54
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-038",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "「仓库源码 ≠ 部署 beta 实际行为」是**双向**偏移且已成体系：",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+  "src": "---",
+  "expected_lines": [
+   40,
+   42
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-011",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "1. 先查库确认明文列 NULL、encrypthash 列有 v2: 密文（区分写侧与读侧问题）。",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "---",
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-013",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "encrypthash 1. 先查库确认明文列 NULL、encrypt",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "---",
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-040",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "2. 对照 `_ro` 与非 `_ro` 同名方法的解密调用差异。",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md",
+  "src": "---",
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-019",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "tax_rate",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "---",
+  "expected_lines": [
+   33,
+   47
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-047",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "入口不显示/无权限都是**配置数据**问题，不是页面缺陷：",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "---",
+  "expected_lines": [
+   42,
+   44
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-050",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "向客户传递订单详情时同步税率和按规则计算的税额，作为客户财务对账及开票参考。",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+  "src": "---",
+  "expected_lines": [
+   16,
+   18
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-007",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "\"field_name\": \"退票费\"",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   340,
+   342
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-012",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "string |`client_id`|string|是|客户",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   47,
+   758
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-051",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "\"message\": \"查询成功\",",
+  "expected_path": "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md",
+  "src": "税率税额接口文档",
+  "expected_lines": [
+   68,
+   785
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-003",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "Excel |**页面字段**|**Excel列**|**格",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "---",
+  "expected_lines": [
+   14,
+   63
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-024",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "会展子页面下载的原始Excel，扩展名前加“（会展）”。除上述变化外，文件名称生成的机制与差旅的保持一致。",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "---",
+  "expected_lines": [
+   61,
+   63
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-044",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "读取到A列“会展业务合计”时，停止读取客户明细。合计行本身及其下方的单位说明、零散数据均忽略，不固定合计行号。",
+  "expected_path": "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md",
+  "src": "---",
+  "expected_lines": [
+   43,
+   45
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-001",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "prototype python3 -m http.server 4",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/集团LTC指标监控平台_交互原型包_20260914/prototype/README.md",
+  "src": "集团 LTC 指标监控平台交互原型",
+  "expected_lines": [
+   9,
+   67
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-028",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "TMC 录入端：http://127.0.0.1:4173/?view=entry",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/集团LTC指标监控平台_交互原型包_20260914/prototype/README.md",
+  "src": "集团 LTC 指标监控平台交互原型",
+  "expected_lines": [
+   16,
+   18
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-056",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "1. 打开默认入口进入领导看板。",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/集团LTC指标监控平台_交互原型包_20260914/prototype/README.md",
+  "src": "集团 LTC 指标监控平台交互原型",
+  "expected_lines": [
+   37,
+   39
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-042",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "1. beta 重现后确认 `GetDataHelper` 栈帧/方法/反射类型具体哪个为空。",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "---",
+  "expected_lines": [
+   42,
+   44
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-028",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "FinanceOneDao",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "---",
+  "expected_lines": [
+   18,
+   39
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-054",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "2. 确认后建 Bug 记录并做最小修复；回归正常账号、错误账号和无 Cookie 请求。",
+  "expected_path": "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md",
+  "src": "---",
+  "expected_lines": [
+   43,
+   44
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-002",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "4. 日志、导出、异常和知识库中不得保存生产查询结果、连接参数或敏感字段。",
+  "expected_path": "共享知识/开发规范/数据库通用规范.md",
+  "src": "---",
+  "expected_lines": [
+   35,
+   37
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-016",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "1. 在需求中列出表、字段、索引、默认值、回填、兼容窗口和回滚路径。",
+  "expected_path": "共享知识/开发规范/数据库通用规范.md",
+  "src": "---",
+  "expected_lines": [
+   32,
+   34
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-049",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "用户反馈 2026-11-06；代码对比 TMC.Web 旧站 vs TMC.Web.Net8。",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md",
+  "src": "---",
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-027",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "DengBao - Net8 全仓仅 `OrderHandle.",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md",
+  "src": "---",
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-006",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "Project - [x] `dotnet build Proj",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "---",
+  "expected_lines": [
+   3,
+   84
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-017",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "逐页真实点击（查询/重置/展开/导出/弹窗/下载）+ console + beta 同点对照：",
+  "expected_path": "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md",
+  "src": "---",
+  "expected_lines": [
+   95,
+   97
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-001",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "指定酒店、房型白名单 > 酒店属性白名单 > 酒店属性黑名单",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "---",
+  "expected_lines": [
+   147,
+   149
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-006",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "原始需求只要求控制菜单权限，未要求细分新增、编辑、绑定、启停、日志等按钮权限。",
+  "expected_path": "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+  "src": "---",
+  "expected_lines": [
+   84,
+   86
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-005",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "图25 标注①：会议会展渗透率恢复数值、备注和附件入口；标注②：会议会展离网率恢复数值和备注输入。",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   420,
+   422
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-037",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "图17 能力模块。标注①：直接展示8项指标，不设置差旅/会议会展切换；标注②：点击指标切换折线、定义、口径和备注。",
+  "expected_path": "项目/currencyapi/需求规格/LTC三期-0914更新/LTC本轮迭代PRD (2)/LTC本轮迭代PRD.md",
+  "src": "LTC本轮迭代PRD",
+  "expected_lines": [
+   294,
+   296
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-026",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "OrderNo",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+  "src": "---",
+  "expected_lines": [
+   17,
+   41
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-T-007",
+  "kind": "hit",
+  "qtype": "title",
+  "query": "BUG-20261013-002-中行对账明细PII字段不回显",
+  "expected_path": "项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md",
+  "src": "BUG-20261013-002-中行对账明细PII字段不回显",
+  "expected_lines": [
+   1,
+   30
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-015",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "Controller | 模块 | Controller | DAO",
+  "expected_path": "项目/finance/项目说明.md",
+  "src": "---",
+  "expected_lines": [
+   21,
+   63
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-035",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "项目根目录：`D:/Work/Project/finance`",
+  "expected_path": "项目/finance/项目说明.md",
+  "src": "---",
+  "expected_lines": [
+   17,
+   19
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-057",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "关联：[[CSharp通用规范]]、[[数据库通用规范]]。",
+  "expected_path": "共享知识/开发规范/API通用规范.md",
+  "src": "---",
+  "expected_lines": [
+   36,
+   38
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-020",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "README | 00-知识库首页、10-50 索引、READ",
+  "expected_path": "重构迁移映射-20261021.md",
+  "src": "重构迁移映射（2026-10-21）",
+  "expected_lines": [
+   22,
+   71
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-018",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "travel_detail # BUG-20261020-002 Trave",
+  "expected_path": "项目/Docking/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md",
+  "src": "---",
+  "expected_lines": [
+   7,
+   40
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-017",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "tmc3db",
+  "expected_path": "项目/Docking/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md",
+  "src": "---",
+  "expected_lines": [
+   20,
+   33
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-025",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "jsonData",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md",
+  "src": "---",
+  "expected_lines": [
+   25,
+   40
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-026",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "{\"statusCode\":200,\"message\":\"查询成功\",\"data\":{\"vipThreshold\":5,",
+  "expected_path": "项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md",
+  "src": "---",
+  "expected_lines": [
+   22,
+   24
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-S-048",
+  "kind": "hit",
+  "qtype": "symptom",
+  "query": "4. 回填验证口径：`SensitiveDataUtil.Decrypt(密文, 默认key)` 能还原明文。",
+  "expected_path": "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+  "src": "---",
+  "expected_lines": [
+   33,
+   35
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-010",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "Transaction",
+  "expected_path": "项目/finance/需求规格/REQ-20260715-003-接入CAT监控.md",
+  "src": "---",
+  "expected_lines": [
+   21,
+   32
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-I-016",
+  "kind": "hit",
+  "qtype": "identifier",
+  "query": "Login beta `/Home/Login` 444，本",
+  "expected_path": "项目/finance/需求规格/REQ-20260826-001-登录异常最小定位.md",
+  "src": "---",
+  "expected_lines": [
+   17,
+   29
+  ],
+  "split": "dev"
+ },
+ {
+  "id": "V3-N-001",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "MongoDB 聚合管道性能优化",
+  "expected_path": "",
+  "src": "",
+  "split": "dev"
+ },
+ {
+  "id": "V3-N-004",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "发票税率变更的SAP配置",
+  "expected_path": "",
+  "src": "",
+  "split": "dev"
+ },
+ {
+  "id": "V3-N-005",
+  "kind": "no_result",
+  "qtype": "negative",
+  "query": "Kubernetes Pod 重启策略配置",
+  "expected_path": "",
+  "src": "",
+  "split": "dev"
+ }
+]
