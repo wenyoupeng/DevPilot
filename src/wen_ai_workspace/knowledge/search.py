@@ -15,9 +15,10 @@ def tokens(text):
             out.extend(x.casefold() for x in re.findall(r'[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|\d+',chunk))
     return list(dict.fromkeys(out))
 
-def search(kb,query,limit=10,project='',doc_type='',cfg=None):
+def search(kb,query,limit=None,project='',doc_type='',cfg=None):
     from wen_ai_workspace.knowledge.retrieval import RETRIEVAL_DEFAULTS
     cfg=dict(RETRIEVAL_DEFAULTS,**(cfg or {}))
+    limit=limit if limit else cfg['top_k']
     if not isinstance(query,str) or not query.strip() or len(query)>500 or not 1<=limit<=30:raise ValueError('搜索限1–500字，返回1–30项')
     if project:
         from wen_ai_workspace.knowledge.tenants import segment
@@ -61,7 +62,10 @@ def search(kb,query,limit=10,project='',doc_type='',cfg=None):
         elif doc_type=='requirement':filters.append('instr(path,?)>0');params.append('/需求规格/')
         elif doc_type=='project':filters.append('substr(path,-8)=?');params.append('/项目说明.md')
         elif doc_type=='shared':filters.append('substr(path,1,5)=?');params.append('共享知识/')
-        candidates=db.execute('SELECT path,bm25(terms,0,5,1) FROM terms WHERE '+' AND '.join(filters)+' ORDER BY bm25(terms,0,5,1) LIMIT ?',params+[cfg['lexical_candidates']]).fetchall()
+        # bm25() column weights must be numeric literals, not bound parameters.
+        tw,bw=float(cfg['bm25_title_weight']),float(cfg['bm25_body_weight'])
+        candidates=db.execute(f'SELECT path,bm25(terms,0,{tw},{bw}) FROM terms WHERE '+' AND '.join(filters)+f' ORDER BY bm25(terms,0,{tw},{bw}) LIMIT ?',
+                              params+[cfg['lexical_candidates']]).fetchall()
         matches=[]
         for name,rank in candidates:
             # Never return stale/deleted data from an incomplete index refresh.
@@ -82,7 +86,7 @@ def search(kb,query,limit=10,project='',doc_type='',cfg=None):
             haystack=(name+' '+text).casefold()
             coverage=sum(1 for t in content_terms if t in haystack)/len(content_terms) if content_terms else 1.0
             ident_hits=sum(1 for t in content_terms if not re.match('[\u3400-\u9fff]',t) and len(t)>=3 and t in name.casefold())
-            score=-rank+(cfg['title_bonus'] if title_hit else 0)+(cfg['resolved_bonus'] if verified else 0)+3*coverage+cfg['identifier_bonus']*min(ident_hits,3)
+            score=-rank+(cfg['title_bonus'] if title_hit else 0)+(cfg['resolved_bonus'] if verified else 0)+cfg['coverage_weight']*coverage+cfg['identifier_bonus']*min(ident_hits,3)
             matches.append({'coverage':round(coverage,3),'path':name,'line':index+1,'start_line':start+1,'end_line':end,'excerpt':'\n'.join(lines[start:end])[:900],
                             'sha256':sha,'score':round(score,6),'status':status[1] if status else '未标记',
                             'matched_terms':[t for t in terms if t in (name+' '+text).casefold()][:12],

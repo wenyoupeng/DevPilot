@@ -419,33 +419,6 @@ class Jobs:
                 db.execute('INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value',(company,json.dumps(selected)))
             return self._public_settings(db,company)
 
-    @staticmethod
-    def _retrieval_config(row):
-        from wen_ai_workspace.knowledge.retrieval import RETRIEVAL_DEFAULTS, retrieval_settings
-        stored=json.loads(row[0]) if row else {}
-        if not isinstance(stored,dict):stored={}
-        return retrieval_settings({k:v for k,v in stored.items() if k in RETRIEVAL_DEFAULTS})
-
-    def retrieval(self, company):
-        from wen_ai_workspace.knowledge.retrieval import retrieval_revision
-        with self.db() as db:
-            row=db.execute('SELECT value FROM company_retrieval WHERE company=?',(company,)).fetchone()
-        merged=self._retrieval_config(row)
-        return {'retrieval':merged,'revision':retrieval_revision(company,merged)}
-
-    def save_retrieval(self, company, value, expected_revision):
-        from wen_ai_workspace.knowledge.retrieval import retrieval_revision, retrieval_settings
-        merged=retrieval_settings(value)
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row=db.execute('SELECT value FROM company_retrieval WHERE company=?',(company,)).fetchone()
-            current=self._retrieval_config(row)
-            if expected_revision!=retrieval_revision(company,current):
-                raise ValueError('检索配置已被修改，请刷新页面后重试')
-            db.execute('INSERT INTO company_retrieval VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value',
-                       (company,json.dumps(merged,ensure_ascii=False)))
-        return self.retrieval(company)
-
     def api_key(self, revision,company='中国旅游集团',provider='deepseek'):
         if provider not in ('deepseek','zhipu','custom'):raise ValueError('无效 API 引擎')
         with self.db() as db:

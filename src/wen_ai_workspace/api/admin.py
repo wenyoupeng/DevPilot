@@ -234,11 +234,12 @@ class AdminWeb:
                 if not platform_admin:return JSONResponse({'error':'检索配置仅对平台管理员开放'},403)
                 selected=company or body.get('company') or request.query_params.get('company','')
                 if selected not in {row['name'] for row in self.store.companies()}:raise ValueError('未知公司')
+                from wen_ai_workspace.knowledge.retrieval import RETRIEVAL_DEFAULTS, load_config, save_config
                 if post:
-                    saved=self.jobs().save_retrieval(selected,body.get('retrieval'),body.get('expected_revision',''))
+                    saved=save_config(selected,body.get('retrieval'),body.get('expected_revision',''))
                     self.store.audit(user['username'],'retrieval_configured',True)
                     return JSONResponse(saved)
-                return JSONResponse(self.jobs().retrieval(selected))
+                return JSONResponse({**load_config(selected),'defaults':dict(RETRIEVAL_DEFAULTS)})
             if action in ('prompts', 'todos') or action.startswith(('prompts/', 'todos/')):
                 from wen_ai_workspace.platform_content import content_api
                 return await run_in_threadpool(content_api, self, request, user, action, body, post)

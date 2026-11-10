@@ -15,7 +15,7 @@ function card(title){const c=el('section','card');const top=el('div','card-title
 function timeText(stamp){return stamp?new Date(stamp*1000).toLocaleString('zh-CN',{hour12:false}):'—';}
 function table(headings,rows,cls){const wrap=el('div','table-wrap'),t=el('table',cls||''),head=el('thead'),tr=el('tr');headings.forEach(x=>tr.append(el('th','',x)));head.append(tr);t.append(head);const body=el('tbody');rows.forEach(row=>{const r=el('tr');row.forEach(x=>{const d=el('td');d.append(x instanceof Node?x:document.createTextNode(String(x)));r.append(d);});body.append(r);});t.append(body);wrap.append(t);if(!rows.length)wrap.append(el('div','empty','还没有记录，工具调用后会在这里显示。'));return wrap;}
 function showLogin(){disposeAI();disposeEmployees();disposeSkills();disposeContent();currentCompany='';document.body.classList.remove('nav-open'); $('#dashboard').hidden=true;$('#login').hidden=false;$('#password').value=''; }
-function allowedViews(){return session.user.role==='admin'?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','videos']:(session.user.role==='owner'?Object.keys(labels).filter(x=>!['models','proxy','todos'].includes(x)):Object.keys(labels).filter(x=>!['models','proxy','users','eval','todos'].includes(x)));}
+function allowedViews(){return session.user.role==='admin'?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','videos']:(session.user.role==='owner'?Object.keys(labels).filter(x=>!['models','proxy','retrieval','todos'].includes(x)):Object.keys(labels).filter(x=>!['models','proxy','retrieval','users','eval','todos'].includes(x)));}
 async function enter(){
  currentCompany='';
  const roster=await api('companies'),platform=session.user.role==='admin';
@@ -23,7 +23,7 @@ async function enter(){
  if(!platform&&!currentCompany)throw Error('账号尚未完成公司绑定，请联系管理员');
  let select=$('#company-select');if(select)select.remove();
  if(platform){
-  select=el('select');select.id='company-select';select.setAttribute('aria-label','模型配置目标公司');
+  select=el('select');select.id='company-select';select.setAttribute('aria-label','配置目标公司');
   for(const c of roster.all_companies){const o=el('option','',c.name);o.value=c.name;select.append(o);}
   currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(currentView==='models'||currentView==='retrieval')navigate(currentView);};$('.topbar').prepend(select);
  }

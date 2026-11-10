@@ -23,8 +23,11 @@ async function renderRetrieval(root){
  const result=el('p','model-console-result');result.setAttribute('role','status');shell.append(grid,result);
  const note=el('p','muted','每次检索的模式与候选数记录在「调用记录 → 检索明细」的 retrieval 字段中，可用于核对配置是否生效。');
  const save=el('button','primary','保存配置');save.type='submit';
+ const reset=el('button','ghost','恢复默认');reset.type='button';
+ reset.onclick=()=>{for(const [key,,kind] of fields){if(key in (data.defaults||{}))inputs[key].value=data.defaults[key];}
+  status.className='model-console-save-status';status.textContent='已填入默认值，点击保存生效。';};
  const footer=el('div','model-console-footer'),status=el('p','model-console-save-status');status.setAttribute('role','status');
- footer.append(save,status);form.append(head,shell,note,footer);root.append(form);
+ footer.append(save,reset,status);form.append(head,shell,note,footer);root.append(form);
  Object.values(inputs).forEach(input=>input.oninput=()=>{result.textContent='';status.textContent='';});
  form.onsubmit=async event=>{event.preventDefault();save.disabled=true;status.className='model-console-save-status';status.textContent='正在保存…';
   try{

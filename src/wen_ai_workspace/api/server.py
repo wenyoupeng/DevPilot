@@ -90,8 +90,8 @@ def kb_resolve_project(remote: str = '', directory: str = '', knowledge_path: st
 
 @mcp.tool(title=TOOL_TITLES['kb_search'], annotations={'readOnlyHint': True, 'openWorldHint': False})
 @knowledge_call
-def kb_search(query: str, limit: int = 10, knowledge_path: str = '', project: str = '', doc_type: str = '') -> dict:
-    """Rank title/error/module/full-text matches, including Chinese and cross-line terms. Read sources to verify."""
+def kb_search(query: str, limit: int = 0, knowledge_path: str = '', project: str = '', doc_type: str = '') -> dict:
+    """Rank title/error/module/full-text matches, including Chinese and cross-line terms. Read sources to verify. limit=0 uses the configured default top_k."""
     company,info,scoped=tenants.scope(principal.get(),knowledge_path)
     if project and project not in info['projects'].values():raise ValueError('Unknown project')
     from wen_ai_workspace.knowledge.retrieval import company_config
