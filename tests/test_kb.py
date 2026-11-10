@@ -52,7 +52,7 @@ def test_search_rejects_unrelated_queries(tmp_path):
     (root / 'PII.md').write_text('# PII加解密接入指南\nSensitiveEncrypt 用于乘机人姓名与证件号的加解密。\n')
     (root / '排障.md').write_text('# 生成账单排查手册\n账单生成超过30分钟时核对队列与下游超时。\n')
     store = Knowledge(root, tmp_path / 'state')
-    assert store.search('密文 不回显')['matches']
+    assert store.search('加解密 SensitiveEncrypt')['matches'][0]['path'] == 'PII.md'
     assert store.search('Kubernetes Pod 重启策略')['matches'] == []
 
 
