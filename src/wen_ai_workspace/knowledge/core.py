@@ -179,9 +179,9 @@ class Knowledge:
             offset = page['next_offset']
         scan_state['incomplete'] = True
 
-    def search(self, query, limit=10, project='', doc_type=''):
-        from wen_ai_workspace.knowledge.search import search
-        return search(self,query,limit,project,doc_type)
+    def search(self, query, limit=10, project='', doc_type='', config=None):
+        from wen_ai_workspace.knowledge.retrieval import retrieve
+        return retrieve(self,query,limit,project,doc_type,config)
 
     def save(self, path, content, expected_sha256=''):
         """Create only. Existing documents are NEVER replaced, even with a matching hash."""

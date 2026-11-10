@@ -230,6 +230,15 @@ class AdminWeb:
                 return JSONResponse({'aliases':self.store.git_project_aliases(selected)})
             if action=='companies/membership':
                 return JSONResponse({'error':'公司绑定不可直接修改，请创建独立公司账号'},403)
+            if action=='retrieval/settings':
+                if not platform_admin:return JSONResponse({'error':'检索配置仅对平台管理员开放'},403)
+                selected=company or body.get('company') or request.query_params.get('company','')
+                if selected not in {row['name'] for row in self.store.companies()}:raise ValueError('未知公司')
+                if post:
+                    saved=self.jobs().save_retrieval(selected,body.get('retrieval'),body.get('expected_revision',''))
+                    self.store.audit(user['username'],'retrieval_configured',True)
+                    return JSONResponse(saved)
+                return JSONResponse(self.jobs().retrieval(selected))
             if action in ('prompts', 'todos') or action.startswith(('prompts/', 'todos/')):
                 from wen_ai_workspace.platform_content import content_api
                 return await run_in_threadpool(content_api, self, request, user, action, body, post)
