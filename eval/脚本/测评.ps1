@@ -48,18 +48,19 @@ if (-not (Test-Path (Join-Path $evalRoot 'node_modules/promptfoo'))) {
     if ($LASTEXITCODE -ne 0) { Write-Error 'npm ci 失败'; exit 1 }
 }
 
-# 3) 选择配置与测试集
-if ($Smoke) { $config = 'promptfooconfig.smoke.yaml'; $suite = '冒烟'; $testSet = '测试集/冒烟.yaml' }
-elseif ($Agent) { $config = 'promptfooconfig.agent.yaml'; $suite = '端到端'; $testSet = '测试集/基准集-问答.yaml' }
-else { $config = 'promptfooconfig.yaml'; $suite = '检索'; $testSet = '测试集/基准集.yaml' }
+# 3) 选择配置与测试集（局部变量必须避开参数同名：PowerShell 变量不区分大小写，
+#    $config 与参数 $Config 是同一变量，默认赋值会覆盖调用方传入值）
+if ($Smoke) { $cfgFile = 'promptfooconfig.smoke.yaml'; $suite = '冒烟'; $testSetFile = '测试集/冒烟.yaml' }
+elseif ($Agent) { $cfgFile = 'promptfooconfig.agent.yaml'; $suite = '端到端'; $testSetFile = '测试集/基准集-问答.yaml' }
+else { $cfgFile = 'promptfooconfig.yaml'; $suite = '检索'; $testSetFile = '测试集/基准集.yaml' }
 if ($Config) {
-    $config = $Config
-    $suite = if ($SuiteName) { $SuiteName } else { $config -replace '\.yaml$' -replace '^promptfooconfig\.?' }
-    if ($TestSet) { $testSet = $TestSet }
-    elseif ($config -match 'retrieval-v3') { $testSet = '测试集/基准集-v3-dev.yaml' }
+    $cfgFile = $Config
+    $suite = if ($SuiteName) { $SuiteName } else { $cfgFile -replace '\.yaml$' -replace '^promptfooconfig\.?' }
+    if ($TestSet) { $testSetFile = $TestSet }
+    elseif ($cfgFile -match 'retrieval-v3') { $testSetFile = '测试集/基准集-v3-dev.yaml' }
 }
-if (-not (Test-Path (Join-Path $evalRoot $config))) { Write-Error "缺少配置 $config"; exit 1 }
-if (-not (Test-Path (Join-Path $evalRoot $testSet))) { Write-Error "缺少测试集 $testSet"; exit 1 }
+if (-not (Test-Path (Join-Path $evalRoot $cfgFile))) { Write-Error "缺少配置 $cfgFile"; exit 1 }
+if (-not (Test-Path (Join-Path $evalRoot $testSetFile))) { Write-Error "缺少测试集 $testSetFile"; exit 1 }
 
 # 4) runId 与输出目录
 $runId = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N').Substring(0, 6))
@@ -68,14 +69,14 @@ New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 Write-Host "运行编号 runId=$runId 套件=$suite"
 
 # 5) 执行 promptfoo eval（退出码 100 = 存在断言失败，仍属正常完成）
-$evalArgs = @('promptfoo', 'eval', '-c', $config, '-o', "$runDir/result.json", '-o', "$runDir/report.html")
+$evalArgs = @('promptfoo', 'eval', '-c', $cfgFile, '-o', "$runDir/result.json", '-o', "$runDir/report.html")
 if (-not $UseCache) { $evalArgs += '--no-cache' }
 & npx @evalArgs
 $evalExit = $LASTEXITCODE
 if ($evalExit -ne 0 -and $evalExit -ne 100) { Write-Error "promptfoo 引擎执行失败（退出码 $evalExit），请查看上方错误输出。"; exit $evalExit }
 
 # 6) 生成清单与中文摘要（记录版本信息与指标；远程信息采集失败不阻塞）
-$manifestArgs = @((Join-Path $scriptDir 'lib/运行清单.py'), '--run-dir', $runDir, '--result', "$runDir/result.json", '--suite', $suite, '--test-set', $testSet)
+$manifestArgs = @((Join-Path $scriptDir 'lib/运行清单.py'), '--run-dir', $runDir, '--result', "$runDir/result.json", '--suite', $suite, '--test-set', $testSetFile)
 if (-not $NoRemote) { $manifestArgs += '--collect-remote' }
 & python @manifestArgs
 if ($LASTEXITCODE -ne 0) { Write-Warning '清单/摘要生成失败，评测原始结果仍在 result.json' }
