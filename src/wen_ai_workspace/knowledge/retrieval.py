@@ -17,7 +17,8 @@ RETRIEVAL_DEFAULTS = {'mode': 'lexical', 'lexical_candidates': 300, 'top_k': 10,
                       'resolved_bonus': 0.2, 'bm25_title_weight': 5.0,
                       'bm25_body_weight': 1.0, 'coverage_weight': 3.0,
                       'dense_candidates': 50, 'bm25_candidates': 50, 'fusion': 'rrf',
-                      'rrf_k': 60, 'dense_min_similarity': 0.4, 'rerank_candidates': 30,
+                      'rrf_k': 60, 'dense_min_similarity': 0.4, 'rerank_enabled': False,
+                      'rerank_candidates': 30,
                       'rerank_min_score': 0.5, 'embedding_timeout_s': 3.0,
                       'rerank_timeout_s': 3.0, 'qa_evidence_chunks': 8,
                       'bm25_k1': 1.2, 'bm25_b': 0.75}
@@ -42,6 +43,8 @@ def retrieval_settings(value):
     result = dict(RETRIEVAL_DEFAULTS, **value)
     if result['mode'] not in _MODES or result['fusion'] not in _FUSIONS:
         raise ValueError('无效检索模式')
+    if not isinstance(result['rerank_enabled'], bool):
+        raise ValueError('检索参数超出允许范围')
     for key, (low, high, kind) in _BOUNDS.items():
         item = result[key]
         if isinstance(item, bool) or not isinstance(item, (int, float)) or not low <= item <= high:
@@ -213,7 +216,8 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
     scored.sort(key=lambda r: (-r['score'], r['hit']['path']))
 
     rerank_state = 'off'
-    if cfg['mode'] == 'hybrid_rerank' and scored:
+    rerank_on = cfg['mode'] == 'hybrid_rerank' or cfg['rerank_enabled']
+    if rerank_on and scored:
         cand = scored[:cfg['rerank_candidates']]
         try:
             key = vectors.bailian_key(company)
