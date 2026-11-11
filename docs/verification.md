@@ -110,3 +110,12 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 - `共享知识/高危名单排查/高危名单排查.md` 全文 129 字节，按现规则产出 0 块、块级检索不可见——切块规则需「无有效块时整篇入索引」兜底。
 - 负例题 `empty` 判定失效（dense、词法均恒返回 top-k），拒答只能按分数阈值；dev 中 V3-S-013、V3-S-045 为 markdown 残片查询，属基准清洗对象而非检索缺陷。
 - 期间百炼账户欠费时 DashScope 返回 `400 Arrearage`（embedding/rerank 均不可用），充值后恢复；此类失败应按超时/异常路径降级到 FTS5 兜底。
+
+## 发布记录（2026-11-11）
+
+- 推送 9 个提交至 `origin/main`（6dbef5d..4f12059），服务器源码 `/opt/agent-kb/wen-ai-workspace` 已 `git pull --ff-only` 同步。
+- 两次升级失败均由环境状态触发自动回滚，非代码缺陷：
+  1. `/var/lib/kb-eval` 存在 5 个符号链接（spike venv 内 `bin/python*`、`lib64` 及 `src->/opt/kb-mcp`），命中 `upgrade-workspace.sh` 第 230 行防链接逃逸检查——已将 `/var/lib/kb-eval/milvus-spike` 移至 `/opt/agent-kb/milvus-spike`（venv 经 `venv/bin/python` 直调仍可用），删除 `src` 链接。
+  2. `skills` Outbox pinned 模式要求 `/var/lib/kb-skills-outbox/outbox.sqlite3-journal` 存在且 root:kb-skills 660——服务干净关闭时 SQLite 删除了该文件。按 `install-skills.sh` 语义补建空占位文件后 pinned 校验通过。
+- 第三次发布成功：`Wen AI Workspace ready`，备份 `/var/backups/wen-ai-workspace-20261111-101536`；kb-mcp/kb-ai/kb-https 均 active，`/healthz` 正常，`glossary.js` 与新检索模块已部署（静态路由返回 421 系 localhost Host 头校验，属预期）。
+- **注意**：发布包 `.release/` 内容需平铺到 `/opt/agent-kb/workspace-release/` 根下（root-command.txt 直接引用 `upgrade-verified.py`），scp 时传目录内容而非目录本身。
