@@ -258,7 +258,7 @@ class AdminWeb:
             if action in ('prompts', 'todos') or action.startswith(('prompts/', 'todos/')):
                 from wen_ai_workspace.platform_content import content_api
                 return await run_in_threadpool(content_api, self, request, user, action, body, post)
-            from wen_ai_workspace.api.accounts import account_api
+            from wen_ai_workspace.api.accounts import account_api, ADMIN_COMPANY_ACTIONS
             account_response = await account_api(self, request, user, action, body, post)
             if account_response is not None:
                 return account_response
@@ -270,8 +270,15 @@ class AdminWeb:
                 choices=self.store.companies(user['username'])
                 if len(choices)!=1:raise ValueError('请明确选择公司')
                 company=choices[0]['name']
-            company_info=self.store.company(user['username'],company)
-            access=self.store.access_scope(user['username'],company)
+            if platform_admin:
+                if action not in ADMIN_COMPANY_ACTIONS:
+                    return JSONResponse({'error':'平台管理员不能访问公司业务，请使用公司账号'},403)
+                company_info=next((c for c in self.store.companies() if c['name']==company),None)
+                if not company_info:raise ValueError('请选择已登记的目标公司')
+                access={'projects':sorted(set(company_info['projects'].values())),'shared_read':True,'unrestricted':True}
+            else:
+                company_info=self.store.company(user['username'],company)
+                access=self.store.access_scope(user['username'],company)
             if action.startswith(('skills/', 'skill-factory/')):
                 from wen_ai_workspace.skills.http import web_api
                 return await run_in_threadpool(web_api,self,request,company,user,action,body,post)
@@ -361,7 +368,7 @@ class AdminWeb:
                         return Response(content,media_type='application/json' if is_json else 'text/markdown',headers={'Content-Disposition':'attachment; filename="'+filename+'"'})
                 return JSONResponse({'error':'员工接口不存在'},404)
             def authorized_job(ident='',conversation=''):
-                self.jobs().authorize_scope(user['username'],company,self.store.access_scope(user['username'],company),ident,conversation)
+                self.jobs().authorize_scope(user['username'],company,access,ident,conversation)
                 return True
             def visible_job(row,conversation=False):
                 try:return authorized_job(conversation=row['id']) if conversation else authorized_job(row['job_id'])

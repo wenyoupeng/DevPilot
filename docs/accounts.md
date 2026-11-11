@@ -13,7 +13,7 @@
 - `GET /api/admin/session`：身份和可用能力；`GET /api/admin/companies`：公司账号返回唯一公司，平台管理员在 `all_companies` 获得登记列表。
 - `POST /api/admin/users`：`username/password/role/company`；平台账号的 company 为 null，负责人创建普通成员时可省略 company，服务端固定本公司。
 - `GET /api/admin/users` 及 `/users/enabled`、`/users/password`：平台管理所有账号，负责人仅管理本公司普通成员。`/users/role` 仅平台管理员调整公司内部角色，保护最后一个启用负责人。
-- `/companies/membership` 拒绝在线修改绑定。`/ai/settings`、`/ai/models` 仅平台管理员使用，须明确目标 `knowledge_path`。
+- `/companies/membership` 拒绝在线修改绑定。`/ai/settings`、`/ai/models` 仅平台管理员使用，须明确目标 `knowledge_path`。`/api/admin/ai/*` 问答接口（提交任务、会话、历史、流式结果）对平台管理员开放，同样须明确目标 `knowledge_path`；任务与会话归属管理员账号，与公司用户会话互相隔离，用于配置调整后立即验证问答效果。管理员仍不能使用知识读写工具、Key 与公司其他业务接口。
 - `/keys` 仅本人签发；负责人可查看及撤销本公司普通成员的 Key。停用账号或撤销 Key 后新请求立即失效。
 
 ## 旧账号迁移
