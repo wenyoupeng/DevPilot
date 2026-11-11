@@ -227,7 +227,7 @@ def invoke(provider, model, prompt, schema, run_root, binary, cancelled, emit, t
             env['TMPDIR']=folder
             env.pop('CODEX_HOME',None)
             command = [os.environ.get('KB_DEVIN_BINARY','/home/agentops/.local/share/devin/cli/_versions/3000.11.92/bin/devin'),
-                       'acp','--agent-type','summarizer','--model',model]
+                       'acp','--model',model]
         rpc = RPC(command,env,folder,cancelled,time.monotonic()+timeout)
         text = ''; emitted = ''
         def delta(piece):
@@ -260,10 +260,17 @@ def invoke(provider, model, prompt, schema, run_root, binary, cancelled, emit, t
                 rpc.request('initialize',{'protocolVersion':1,'clientCapabilities':{},
                     'clientInfo':{'name':'wen-kb','version':'0.2.0'}})
                 session = rpc.request('session/new',{'cwd':folder,'mcpServers':[]})['sessionId']
+                # Ask mode answers without code changes; summarizer cannot emit schema JSON.
+                rpc.request('session/set_mode',{'sessionId':session,'modeId':'ask'})
                 def event(value):
                     if value.get('method') != 'session/update': return
                     update = value.get('params',{}).get('update',{})
-                    if update.get('sessionUpdate') == 'agent_message_chunk':
+                    kind = update.get('sessionUpdate')
+                    # Read tools stay enabled in ask mode. Abort before a tool result can
+                    # feed the model rather than trusting prompt-level restrictions.
+                    if kind in {'tool_call', 'tool_call_update'}:
+                        raise InferenceError('Provider attempted tool use',provider)
+                    if kind == 'agent_message_chunk':
                         content = update.get('content',{})
                         if content.get('type') == 'text': delta(content.get('text',''))
                 result = rpc.request('session/prompt',{'sessionId':session,'prompt':[{'type':'text',
