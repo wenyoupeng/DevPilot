@@ -437,6 +437,7 @@
 | [src/wen_ai_workspace/web/content.js](../src/wen_ai_workspace/web/content.js) | 运维入口：content。 |
 | [src/wen_ai_workspace/web/employees.js](../src/wen_ai_workspace/web/employees.js) | 运维入口：employees。 |
 | [src/wen_ai_workspace/web/eval.js](../src/wen_ai_workspace/web/eval.js) | 运维入口：eval。 |
+| [src/wen_ai_workspace/web/glossary.js](../src/wen_ai_workspace/web/glossary.js) | 运维入口：glossary。 |
 | [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
 | [src/wen_ai_workspace/web/models.js](../src/wen_ai_workspace/web/models.js) | 运维入口：models。 |
 | [src/wen_ai_workspace/web/proxy.js](../src/wen_ai_workspace/web/proxy.js) | 运维入口：proxy。 |

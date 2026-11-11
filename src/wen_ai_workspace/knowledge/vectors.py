@@ -111,12 +111,21 @@ def _post(url, payload, key, timeout):
 
 
 def embed_texts(key, texts, timeout=3.0):
-    """Bailian text-embedding-v4, batches of 10, OpenAI-compatible response."""
+    """Bailian text-embedding-v4, batches of 10, OpenAI-compatible response.
+    One retry per batch for transient network failures."""
+    import httpx
     out = []
     for i in range(0, len(texts), 10):
-        data = _post(EMBED_URL, {'model': EMBED_MODEL, 'input': texts[i:i + 10],
-                                 'dimensions': DIM, 'encoding_format': 'float'},
-                     key, timeout)
+        payload = {'model': EMBED_MODEL, 'input': texts[i:i + 10],
+                   'dimensions': DIM, 'encoding_format': 'float'}
+        for attempt in (1, 2):
+            try:
+                data = _post(EMBED_URL, payload, key, timeout)
+                break
+            except (httpx.TimeoutException, httpx.NetworkError):
+                if attempt == 2:
+                    raise
+                time.sleep(1)
         rows = sorted(data['data'], key=lambda x: x['index'])
         out.extend(r['embedding'] for r in rows)
     return out
@@ -285,12 +294,12 @@ class VectorStore:
         hits = client.search(self.name, data=data, anns_field=kind,
                              search_params={'metric_type': metric}, limit=limit,
                              filter=expr or '',
-                             output_fields=['path', 'doc_sha', 'start_line', 'end_line',
-                                            'heading', 'text', 'status'])
+                             output_fields=['chunk_id', 'path', 'doc_sha', 'start_line',
+                                            'end_line', 'heading', 'text', 'status'])
         out = []
         for h in (hits[0] if hits else []):
             e = h.get('entity', h)
-            out.append({'chunk_id': h.get('id') or e.get('chunk_id'), 'path': e['path'],
+            out.append({'chunk_id': e.get('chunk_id') or h.get('id'), 'path': e['path'],
                         'doc_sha': e.get('doc_sha', ''), 'start': e['start_line'],
                         'end': e['end_line'], 'heading': e.get('heading', ''),
                         'text': e.get('text', ''), 'distance': h.get('distance', 0.0)})
@@ -320,7 +329,7 @@ def mark_dirty(company):
         _log.warning('向量索引脏标记写入失败 company=%s err=%s', company, exc)
 
 
-def make_embedder(company, timeout=10.0):
+def make_embedder(company, timeout=30.0):
     key = bailian_key(company)
     if not key:
         raise BailianUnavailable('未配置百炼 API Key')

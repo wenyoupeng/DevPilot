@@ -111,6 +111,26 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 - 负例题 `empty` 判定失效（dense、词法均恒返回 top-k），拒答只能按分数阈值；dev 中 V3-S-013、V3-S-045 为 markdown 残片查询，属基准清洗对象而非检索缺陷。
 - 期间百炼账户欠费时 DashScope 返回 `400 Arrearage`（embedding/rerank 均不可用），充值后恢复；此类失败应按超时/异常路径降级到 FTS5 兜底。
 
+## 混合检索生产链路端到端验证（2026-11-11，隔离 KB_STATE）
+
+- 环境：`/var/lib/kb-eval/verify`（源码 git archive 同步）、`/tmp/kb-vec` 隔离状态、`/var/lib/kb-eval/verify/venv`（pymilvus 2.6.18 / milvus-lite 3.2.2 / jieba 0.42.1）；`/opt/kb-mcp/venv` 已装同版本 vectors 依赖。
+- Linux 全量测试：**405 项通过**（含 10 项 chunking 新增），`KB_STATE=/tmp` pytest 3m23s。
+- 索引构建：75 篇 → 802 块，104 秒，0 篇零块（`高危名单排查` 经短文档兜底入索引）。
+- 修复的端到端缺陷：milvus-lite `search_leg` 未回填 `chunk_id` 导致 RRF 塌缩为单块（R@1 假低 0.471）——`output_fields` 显式请求后修复；embedding 加单批重试；后处理加分按 `1/(rrf_k+1)` 排名单位归一（原为词法尺度，压塌融合排序）。
+- 生产链路实测（`retrieve()` 完整路径，非 spike 近似）：
+
+| 集合 | 模式 | R@1 | R@3 | R@5 | p50/p95 |
+|---|---|---|---|---|---|
+| dev 210 命中题 | hybrid | 0.657 | 0.910 | 0.957 | 246/391ms |
+| dev 210 命中题 | hybrid_rerank | 0.657 | 0.900 | 0.943 | 265/382ms |
+| test 202 命中题 | hybrid | 0.738 | 0.881 | 0.916 | 251/385ms |
+| test 202 命中题 | hybrid_rerank | **0.772** | **0.941** | **0.960** | 266/355ms |
+| test 词法基线 | lexical | 0.366 | 0.401 | 0.406 | — |
+
+- 降级证据：注入 `BailianUnavailable` 后 `retrieve()` 返回 `retrieval_mode=fallback_lexical` 且有结果；集合 `{dense,bm25,ident}` 三路 rank 归属字段正常透出。
+- rerank 分分布（top1）：命中 p50=0.406/p10=0.178（dev），p50=0.393/p10=0.172（test）；负例 p50=0.198-0.303、p90=0.393-0.758。建议 `rerank_min_score` 起始 0.30，待线上观察收紧。
+- 负例集 8-12 题 rerank top1 分布与命中重叠明显，`dense_min_similarity=0.40` 仅作宽松过滤，拒答门限以 rerank 分为准。
+
 ## 发布记录（2026-11-11）
 
 - 推送 9 个提交至 `origin/main`（6dbef5d..4f12059），服务器源码 `/opt/agent-kb/wen-ai-workspace` 已 `git pull --ff-only` 同步。
