@@ -15,7 +15,7 @@ function card(title){const c=el('section','card');const top=el('div','card-title
 function timeText(stamp){return stamp?new Date(stamp*1000).toLocaleString('zh-CN',{hour12:false}):'—';}
 function table(headings,rows,cls){const wrap=el('div','table-wrap'),t=el('table',cls||''),head=el('thead'),tr=el('tr');headings.forEach(x=>tr.append(el('th','',x)));head.append(tr);t.append(head);const body=el('tbody');rows.forEach(row=>{const r=el('tr');row.forEach(x=>{const d=el('td');d.append(x instanceof Node?x:document.createTextNode(String(x)));r.append(d);});body.append(r);});t.append(body);wrap.append(t);if(!rows.length)wrap.append(el('div','empty','还没有记录，工具调用后会在这里显示。'));return wrap;}
 function showLogin(){disposeAI();disposeEmployees();disposeSkills();disposeContent();currentCompany='';document.body.classList.remove('nav-open'); $('#dashboard').hidden=true;$('#login').hidden=false;$('#password').value=''; }
-function allowedViews(){return session.user.role==='admin'?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','videos','glossary']:(session.user.role==='owner'?Object.keys(labels).filter(x=>!['models','proxy','retrieval','todos'].includes(x)):Object.keys(labels).filter(x=>!['models','proxy','retrieval','users','eval','todos'].includes(x)));}
+function allowedViews(){return session.user.role==='admin'?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','videos','glossary','ai']:(session.user.role==='owner'?Object.keys(labels).filter(x=>!['models','proxy','retrieval','todos'].includes(x)):Object.keys(labels).filter(x=>!['models','proxy','retrieval','users','eval','todos'].includes(x)));}
 async function enter(){
  currentCompany='';
  const roster=await api('companies'),platform=session.user.role==='admin';
@@ -25,7 +25,7 @@ async function enter(){
  if(platform){
   select=el('select');select.id='company-select';select.setAttribute('aria-label','配置目标公司');
   for(const c of roster.all_companies){const o=el('option','',c.name);o.value=c.name;select.append(o);}
-  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(currentView==='models'||currentView==='retrieval')navigate(currentView);};$('.topbar').prepend(select);
+  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(['models','retrieval','ai'].includes(currentView))navigate(currentView);};$('.topbar').prepend(select);
  }
  const allowed=allowedViews();if(!allowed.includes(currentView))currentView=platform?'overview':'ai';
  document.querySelectorAll('#navigation [data-view]').forEach(n=>n.hidden=!allowed.includes(n.dataset.view));
@@ -40,7 +40,7 @@ async function navigate(view){
  const urlParams=new URLSearchParams(location.search);urlParams.set('view',view);if(!['skills','skill-factory'].includes(view)){urlParams.delete('skill');urlParams.delete('draft');urlParams.delete('version');}history.replaceState(null,'','/admin/?'+urlParams);
  disposeAI();disposeEmployees();disposeSkills();disposeContent();const epoch=++navigationEpoch;currentView=view;$('#workspace-company').textContent=currentCompany;$('#company-icon').textContent=currentCompany.slice(0,1);$('#company-footer').textContent='文序 · '+currentCompany+'知识库';sessionStorage.setItem('wen-view',view);document.body.classList.remove('nav-open');$('#mobile-nav').setAttribute('aria-expanded','false');$('main').classList.toggle('chat-page',view==='ai');
  const displayCompany=session.user.role==='admin'?'平台管理':currentCompany;
- $('#workspace-company').textContent=displayCompany;$('#company-icon').textContent=displayCompany.slice(0,1);$('#company-select')?.toggleAttribute('hidden',!['models','retrieval'].includes(view));
+ $('#workspace-company').textContent=displayCompany;$('#company-icon').textContent=displayCompany.slice(0,1);$('#company-select')?.toggleAttribute('hidden',!['models','retrieval','ai'].includes(view));
  const [title,description]=labels[view];$('#breadcrumb').textContent=title;$('#page-title').textContent=title;$('#page-description').textContent=view==='library'?'浏览'+currentCompany+'知识库中的经验与文档。':description;$('.workspace>div').firstChild.textContent=displayCompany;$('.workspace-icon').textContent=displayCompany.slice(0,1);$('.main-footer>span').textContent='文序 · '+displayCompany;
  document.querySelectorAll('[data-view]').forEach(n=>{n.classList.toggle('active',n.dataset.view===view);if(n.dataset.view===view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
  $('#global-error').textContent='';const content=$('#content');content.replaceChildren(el('div','empty','正在加载…'));

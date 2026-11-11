@@ -4,6 +4,9 @@ import secrets
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
+ADMIN_COMPANY_ACTIONS = {'ai/jobs', 'ai/result', 'ai/conversations', 'ai/history',
+    'ai/conversations/title', 'ai/conversations/delete', 'ai/cancel', 'ai/events'}
+
 
 async def account_api(web, request, user, action, body, post):
     store = web.store
@@ -103,4 +106,6 @@ async def account_api(web, request, user, action, body, post):
             from wen_ai_workspace.ai.connection_test import check
             result = await run_in_threadpool(check, web.jobs(), company, body)
         return JSONResponse(result)
+    if action in ADMIN_COMPANY_ACTIONS:
+        return None
     return JSONResponse({'error': '平台管理员不能访问公司业务，请使用公司账号'}, 403)

@@ -132,6 +132,36 @@ async def test_ai_http_accounts_and_csrf(accounts):
 
 
 @pytest.mark.asyncio
+async def test_platform_admin_runs_company_scoped_chat(accounts):
+    s,a,b=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
+        signed=await login(c,'qa_platform')
+        h={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf'],'X-Knowledge-Path':'%E4%B8%AD%E5%9B%BD%E6%97%85%E6%B8%B8%E9%9B%86%E5%9B%A2'}
+        r=await c.post('/api/admin/ai/jobs',headers=h,json={'kind':'ask','question':'查对账排障'})
+        assert r.status_code==200,r.text
+        job_id=r.json()['job_id']
+        listed=(await c.get('/api/admin/ai/jobs',headers=h)).json()
+        assert listed['jobs'] and listed['jobs'][0]['owner']=='qa_platform'
+        assert (await c.get('/api/admin/ai/result?id='+job_id,headers=h)).status_code==200
+        assert (await c.get('/api/admin/ai/history?id='+r.json()['conversation_id'],headers=h)).status_code==200
+        assert (await c.get('/api/admin/ai/conversations',headers=h)).status_code==200
+        bare={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
+        assert (await c.post('/api/admin/ai/jobs',headers=bare,json={'kind':'ask','question':'x'})).status_code==400
+        unknown=dict(bare,**{'X-Knowledge-Path':'%E4%B8%8D%E5%AD%98%E5%9C%A8%E5%85%AC%E5%8F%B8'})
+        assert (await c.get('/api/admin/ai/jobs',headers=unknown)).status_code==400
+        assert (await c.post('/api/admin/ai/jobs',headers=h,json={'kind':'ask','question':'x','source':'eval'})).status_code==403
+        assert (await c.post('/api/admin/tool',headers=h,json={'name':'kb_list','arguments':{}})).status_code==403
+        assert (await c.get('/api/admin/keys',headers=h)).status_code==403
+        viewer=await login(c,'qa_viewer');vh={'Origin':ORIGIN,'X-CSRF-Token':viewer.json()['csrf']}
+        own=await c.post('/api/admin/ai/jobs',headers=vh,json={'kind':'ask','question':'成员自己的问题'})
+        assert own.status_code==200
+        signed=await login(c,'qa_platform');h['X-CSRF-Token']=signed.json()['csrf']
+        assert (await c.get('/api/admin/ai/result?id='+own.json()['job_id'],headers=h)).status_code==400
+        ids={row['id'] for row in (await c.get('/api/admin/ai/conversations',headers=h)).json()['conversations']}
+        assert r.json()['conversation_id'] in ids and own.json()['conversation_id'] not in ids
+
+
+@pytest.mark.asyncio
 async def test_mcp_ai_uses_authenticated_principal(accounts):
     from test_admin import basic
     from test_http import headers
