@@ -3,22 +3,22 @@ async function renderRetrieval(root){
  const epoch=navigationEpoch,live=()=>root.isConnected&&epoch===navigationEpoch&&currentView==='retrieval';
  const data=await api('retrieval/settings');if(!live())return;
  const config=data.retrieval,fields=[
-  ['mode','检索模式','select',[['lexical','关键词检索（FTS5/BM25）'],['hybrid','混合检索（稠密+稀疏融合）'],['hybrid_rerank','混合检索+精排']],'混合检索异常时自动降级为关键词检索；精排依赖百炼 rerank 权限。'],
-  ['lexical_candidates','关键词候选数','number',[50,1000,50],'进入打分的候选文档数，增大可提高召回但变慢。'],
-  ['top_k','默认返回条数','number',[1,30,1],'MCP kb_search 未指定 limit 时的返回条数。'],
-  ['coverage_floor','覆盖度拒答门槛','number',[0,1,0.05],'命中的有效词占比低于该值的结果被过滤，0 表示不过滤。'],
-  ['title_bonus','标题命中加分','number',[0,20,0.5],'问题整体出现在标题或路径中时的加分。'],
-  ['identifier_bonus','标识符路径加分','number',[0,10,0.5],'问题中的 API/表名等标识符命中路径时，每个标识符的加分（最多计 3 个）。'],
-  ['resolved_bonus','已解决文档加分','number',[0,5,0.1],'status 为已解决的文档的小幅加权。'],
-  ['dense_candidates','稠密路候选数','number',[10,200,10],'向量召回的块数。'],
-  ['bm25_candidates','稀疏路候选数','number',[10,300,10],'Jieba BM25 与标识符两路各自的召回块数。'],
-  ['rrf_k','融合常数','number',[1,200,1],'RRF 平滑常数，越大各路排名贡献越平缓。'],
-  ['dense_min_similarity','稠密独召下限','number',[0,1,0.05],'仅由向量路召回且余弦相似度低于该值的块被丢弃。'],
-  ['rerank_enabled','开放精排(rerank)','checkbox',[],'开启后 hybrid 模式也追加百炼精排；hybrid_rerank 模式恒开。按候选全文计费，建议先不开。'],
-  ['rerank_candidates','精排候选数','number',[5,100,5],'hybrid_rerank 模式下送入精排的块数。'],
-  ['rerank_min_score','精排拒答分','number',[0,1,0.05],'精排得分低于该值的候选被过滤；负例拒答依赖此阈值。'],
-  ['embedding_timeout_s','嵌入超时(秒)','number',[1,10,0.5],'百炼 embedding 单次请求超时。'],
-  ['rerank_timeout_s','精排超时(秒)','number',[1,10,0.5],'百炼 rerank 请求超时，超时按融合顺序返回。']];
+  ['mode','检索模式(mode)','select',[['lexical','关键词检索（FTS5/BM25）'],['hybrid','混合检索（稠密+稀疏融合）'],['hybrid_rerank','混合检索+精排']],'混合检索异常时自动降级为关键词检索；精排依赖百炼 rerank 权限。'],
+  ['lexical_candidates','关键词候选数(lexical_candidates)','number',[50,1000,50],'进入打分的候选文档数，增大可提高召回但变慢。'],
+  ['top_k','默认返回条数(top_k)','number',[1,30,1],'MCP kb_search 未指定 limit 时的返回条数。'],
+  ['coverage_floor','覆盖度拒答门槛(coverage_floor)','number',[0,1,0.05],'命中的有效词占比低于该值的结果被过滤，0 表示不过滤。'],
+  ['title_bonus','标题命中加分(title_bonus)','number',[0,20,0.5],'问题整体出现在标题或路径中时的加分。'],
+  ['identifier_bonus','标识符路径加分(identifier_bonus)','number',[0,10,0.5],'问题中的 API/表名等标识符命中路径时，每个标识符的加分（最多计 3 个）。'],
+  ['resolved_bonus','已解决文档加分(resolved_bonus)','number',[0,5,0.1],'status 为已解决的文档的小幅加权。'],
+  ['dense_candidates','稠密路候选数(dense_candidates)','number',[10,200,10],'向量召回的块数。'],
+  ['bm25_candidates','稀疏路候选数(bm25_candidates)','number',[10,300,10],'Jieba BM25 与标识符两路各自的召回块数。'],
+  ['rrf_k','融合常数(rrf_k)','number',[1,200,1],'RRF 平滑常数，越大各路排名贡献越平缓。'],
+  ['dense_min_similarity','稠密独召下限(dense_min_similarity)','number',[0,1,0.05],'仅由向量路召回且余弦相似度低于该值的块被丢弃。'],
+  ['rerank_enabled','开放精排(rerank_enabled)','checkbox',[],'开启后 hybrid 模式也追加百炼精排；hybrid_rerank 模式恒开。按候选全文计费，建议先不开。'],
+  ['rerank_candidates','精排候选数(rerank_candidates)','number',[5,100,5],'hybrid_rerank 模式下送入精排的块数。'],
+  ['rerank_min_score','精排拒答分(rerank_min_score)','number',[0,1,0.05],'精排得分低于该值的候选被过滤；负例拒答依赖此阈值。'],
+  ['embedding_timeout_s','嵌入超时·秒(embedding_timeout_s)','number',[1,10,0.5],'百炼 embedding 单次请求超时。'],
+  ['rerank_timeout_s','精排超时·秒(rerank_timeout_s)','number',[1,10,0.5],'百炼 rerank 请求超时，超时按融合顺序返回。']];
  const form=el('form','model-console'),head=el('div','model-console-head');
  head.append(el('div','model-console-mark','检索'),el('div','model-console-heading'));
  head.lastChild.append(el('h2','','检索配置'),el('p','muted','当前公司：'+currentCompany+'。保存后对 MCP kb_search、知识文档搜索与审核页相似推荐同时生效。'));
