@@ -6,7 +6,7 @@ import time
 
 from starlette.responses import JSONResponse
 
-from .prompts import DEFAULT_PROMPTS, RETIRED_PROMPTS
+from .prompts import CODING_PROMPTS, DEFAULT_PROMPTS, PROMPT_CATEGORIES, RETIRED_PROMPTS
 
 
 class RevisionConflict(ValueError):
@@ -58,6 +58,16 @@ class Content:
                 db.execute('UPDATE prompts SET title=?,category=?,summary=?,body=?,revision=revision+1,updated=? WHERE id=? AND revision=1',
                            (*p[1:], time.time(), p[0]))
                 db.execute("INSERT INTO content_meta VALUES('prompts-simple-v2')")
+            if not db.execute("SELECT 1 FROM content_meta WHERE name='coding-prompts-20261111-v1'").fetchone():
+                now = time.time()
+                db.executemany('INSERT OR IGNORE INTO prompts'
+                               '(id,title,category,summary,body,revision,updated,scope,owner,company) '
+                               "VALUES(?,?,?,?,?,1,?,'public','','')",
+                               [(*p, now) for p in CODING_PROMPTS])
+                # Only replace the previous built-in category; preserve custom metadata and text.
+                db.execute("UPDATE prompts SET category='Review',revision=revision+1,updated=? "
+                           "WHERE id='plan-review' AND category='方案审阅'", (now,))
+                db.execute("INSERT INTO content_meta VALUES('coding-prompts-20261111-v1')")
         self.path.chmod(0o600)
 
     @contextmanager
@@ -86,8 +96,9 @@ class Content:
     def prompt_result(self, row, user):
         return dict(row, can_edit=self.editable(row, user))
 
-    def prompts(self, user, query='', scope='all'):
+    def prompts(self, user, query='', scope='all', category=''):
         query = text(query, '搜索', 200, False).casefold()
+        category = text(category, '分类', 30, False)
         if scope not in ('all', 'public', 'company', 'private'):
             raise ValueError('无效的提示词范围')
         company = user.get('company') or ''
@@ -97,9 +108,12 @@ class Content:
                     "(scope='private' AND owner=? AND company=?) "
                     "ORDER BY CASE id WHEN 'plan-review' THEN 0 ELSE 1 END,updated DESC,id",
                     (company, user['username'], company)).fetchall()
+        rows = [r for r in rows if scope == 'all' or r['scope'] == scope]
+        categories = [*PROMPT_CATEGORIES, *sorted({r['category'] for r in rows} - set(PROMPT_CATEGORIES))]
         return {'items': [self.prompt_result(r, user) for r in rows if
-                         (scope == 'all' or r['scope'] == scope) and
-                         (not query or query in (r['title']+' '+r['summary']+' '+r['body']).casefold())]}
+                         (not category or r['category'] == category) and
+                         (not query or query in (r['title']+' '+r['summary']+' '+r['body']).casefold())],
+                'categories': categories}
 
     def save_prompt(self, user, value):
         title = text(value.get('title'), '标题', 100)
@@ -215,7 +229,8 @@ def content_api(web, request, user, action, body, post):
         return JSONResponse({'error': '待办清单仅对平台管理员本人开放'}, 403)
     try:
         if action == 'prompts' and not post:
-            return JSONResponse(web.content.prompts(user, request.query_params.get('q', ''), request.query_params.get('scope', 'all')))
+            return JSONResponse(web.content.prompts(user, request.query_params.get('q', ''),
+                                request.query_params.get('scope', 'all'), request.query_params.get('category', '')))
         if action == 'prompts/save' and post:
             result = web.content.save_prompt(user, body)
         elif action == 'prompts/delete' and post:
