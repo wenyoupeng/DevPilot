@@ -5,7 +5,7 @@
  <meta name="theme-color" content="#F5F2EA"><title>文序 · 知识工作台</title>
  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C2941'/%3E%3Ctext x='16' y='23' text-anchor='middle' fill='white' font-size='22'%3E%E6%96%87%3C/text%3E%3C/svg%3E">
  <link rel="stylesheet" href="/admin/style.css"><link rel="stylesheet" href="/admin/skills.css">
- <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/retrieval.js" defer></script><script src="/admin/glossary.js" defer></script><script src="/admin/proxy.js" defer></script><script src="/admin/accounts.js" defer></script><script src="/admin/employees.js" defer></script><script src="/admin/skills.js" defer></script><script src="/admin/content.js" defer></script><script src="/admin/videos.js" defer></script><script src="/admin/app.js" defer></script>
+ <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/retrieval.js" defer></script><script src="/admin/glossary.js" defer></script><script src="/admin/proxy.js" defer></script><script src="/admin/accounts.js" defer></script><script src="/admin/employees.js" defer></script><script src="/admin/skills.js" defer></script><script src="/admin/content.js" defer></script><script src="/admin/videos.js" defer></script><script src="/admin/app.js" defer></script><script src="/admin/nav.js" defer></script>
 <link rel="stylesheet" href="/admin/content.css"><link rel="stylesheet" href="/admin/videos.css">
 </head>
 <body>
@@ -25,39 +25,24 @@
 </section>
 <div id="dashboard" class="layout" hidden>
  <button id="nav-backdrop" class="nav-backdrop" aria-label="关闭导航" type="button"></button>
- <aside class="sidebar">
+ <aside class="sidebar" aria-label="分类导航">
   <a class="brand" href="/admin/" aria-label="文序首页"><span class="brand-icon">文</span><span>文序<small>知识工作台</small></span></a>
+  <nav class="rail" id="nav-rail" aria-label="功能分类"></nav>
+  <div class="rail-bottom" id="rail-bottom"></div>
+ </aside>
+ <aside class="nav-panel" id="nav-panel" aria-label="功能面板">
+  <div class="nav-panel-head"><h2 id="nav-panel-title">知识检索</h2><button id="nav-collapse" class="icon-button" aria-label="收起功能面板" title="收起功能面板" type="button"><span data-icon="left"></span></button></div>
+  <button class="nav-search" id="nav-search" type="button"><span data-icon="search"></span><span>搜索功能</span><kbd>Ctrl K</kbd></button>
+  <div class="nav-quick" id="nav-quick"></div>
+  <nav class="nav-list" id="nav-list" aria-label="功能列表"></nav>
   <div class="workspace"><span class="workspace-icon" id="company-icon">文</span><div><span id="workspace-company">知识空间</span><small>私有知识空间</small></div></div>
-  <nav id="navigation" aria-label="主导航">
-   <div class="nav-label">工作空间</div>
-   <button data-view="videos"><span data-icon="file"></span>AI 视频库</button>
-   <button data-view="prompts"><span data-icon="chat"></span>Prompt 广场</button>
-   <button data-view="skills"><span data-icon="book"></span>Skills</button>
-   <button data-view="skill-factory"><span data-icon="file"></span>Skill Factory</button>
-   <button data-view="employees"><span data-icon="users"></span>数字员工</button>
-   <button data-view="ai"><span data-icon="chat"></span>知识问答</button>
-   <button data-view="library"><span data-icon="book"></span>知识文档</button>
-   <button data-view="glossary"><span data-icon="file"></span>名词速查</button>
-   <button data-view="overview"><span data-icon="grid"></span>服务概览</button>
-   <button data-view="eval" id="eval-nav" hidden><span data-icon="check"></span>评测结果</button>
-   <button data-view="models" id="models-nav" hidden><span data-icon="settings"></span>模型配置</button>
-   <button data-view="retrieval" id="retrieval-nav" hidden><span data-icon="search"></span>检索配置</button>
-   <button data-view="proxy" hidden><span data-icon="link"></span>代理线路</button>
-   <div class="nav-label">服务管理</div>
-   <button data-view="tools"><span data-icon="tools"></span>工具目录</button>
-   <button data-view="events"><span data-icon="clock"></span>调用记录</button>
-   <button data-view="connection"><span data-icon="link"></span>客户端接入</button>
-   <button data-view="todos" id="todos-nav" hidden><span data-icon="check"></span>我的待办</button>
-   <button data-view="users" id="users-nav"><span data-icon="users"></span>账号与公司</button>
-   <button data-view="settings"><span data-icon="settings"></span>账号设置</button>
-  </nav>
-  <div class="sidebar-bottom"><span class="dot"></span><span>私有空间<small>账号验证与加密连接</small></span><span data-icon="shield"></span></div>
  </aside>
  <div class="main-wrap">
-  <header class="topbar"><div class="topbar-path"><button id="mobile-nav" type="button" class="icon-button mobile-nav" aria-label="打开导航" aria-expanded="false"><span data-icon="menu"></span></button><span>工作空间</span><span class="slash">/</span><strong id="breadcrumb">服务概览</strong></div><span class="board-clock" id="board-clock" aria-label="本站时间">--:--</span><div class="top-actions"><span class="avatar" aria-hidden="true">W</span><span id="identity"></span><button id="logout" class="icon-button" aria-label="退出登录" title="退出登录" type="button"><span data-icon="logout"></span></button></div></header>
+  <header class="topbar"><div class="topbar-path"><button id="mobile-nav" type="button" class="icon-button mobile-nav" aria-label="打开导航" aria-expanded="false"><span data-icon="menu"></span></button><span id="breadcrumb-cat">工作空间</span><span class="slash">/</span><strong id="breadcrumb">服务概览</strong></div><span class="board-clock" id="board-clock" aria-label="本站时间">--:--</span><div class="top-actions"><span class="avatar" aria-hidden="true">W</span><span id="identity"></span><button id="logout" class="icon-button" aria-label="退出登录" title="退出登录" type="button"><span data-icon="logout"></span></button></div></header>
   <main><div class="page-heading"><div><h1 id="page-title">服务概览</h1><p id="page-description" class="muted">知识服务的运行状态。</p></div><button id="refresh" class="secondary" type="button"><span data-icon="refresh"></span>刷新</button></div><p id="global-error" class="error" role="alert"></p><div id="content"></div><footer class="main-footer"><span id="company-footer">文序 · 知识工作台</span><span id="updated"></span></footer></main>
  </div>
 </div>
 <div id="toast" role="status" hidden></div>
+<dialog id="nav-palette" class="nav-palette" aria-label="全局功能搜索"><div class="palette-box"><div class="palette-head"><span data-icon="search"></span><input id="palette-input" placeholder="搜索功能、别名或分类" aria-label="搜索功能" autocomplete="off" spellcheck="false"></div><div class="palette-list" id="palette-list" role="listbox"></div><div class="palette-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span></div></div></dialog>
 <dialog id="account-dialog" class="account-create-dialog"><form id="account-form"><div class="account-dialog-head"><div><h2>创建账号</h2><p class="account-dialog-intro">为团队成员设置登录信息和权限。</p></div><button type="button" id="close-dialog" class="account-dialog-close" aria-label="关闭">×</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">公司普通成员</option><option value="owner">公司负责人</option><option value="admin">平台管理员</option></select></label><label id="account-company-label">绑定公司<select name="company"></select></label><p id="account-error" class="error"></p><div class="account-dialog-footer"><button type="button" id="cancel-account" class="secondary">取消</button><button class="primary" type="submit">创建账号</button></div></form></dialog>
 </body></html>

@@ -301,6 +301,7 @@
 | [eval/脚本/lib/spike_milvus_hybrid_eval.py](../eval/脚本/lib/spike_milvus_hybrid_eval.py) | 第 3 阶段 spike 之四：真实 embedding × Milvus 内建 BM25 的 hybrid_search 评测。 |
 | [eval/脚本/lib/spike_milvus_lite.py](../eval/脚本/lib/spike_milvus_lite.py) | 第 3 阶段隔离 spike：Milvus Lite + Bailian text-embedding-v4 混合检索可行性验证。 |
 | [eval/脚本/lib/spike_union_analysis.py](../eval/脚本/lib/spike_union_analysis.py) | 第 3 阶段 spike 之三：dense×BM25 理想融合上限（oracle）分析。 |
+| [eval/脚本/lib/verify_e2e.py](../eval/脚本/lib/verify_e2e.py) | 端到端验证：生产链路 retrieve() 的 hybrid / hybrid_rerank 效果与降级行为。 |
 | [eval/脚本/lib/合并改写候选v3.py](../eval/脚本/lib/合并改写候选v3.py) | 把人工 approved 的 v3 改写候选合并进 检索基准-v3.json。 |
 | [eval/脚本/lib/拆分检索基准v3.py](../eval/脚本/lib/拆分检索基准v3.py) | 把 v3 基准集按文档分层拆分为校准集(dev)与留出测试集(test)。 |
 | [eval/脚本/lib/检索离线评测.py](../eval/脚本/lib/检索离线评测.py) | 离线检索评测：在知识库副本上直接调用检索函数，输出 Recall@k、MRR、nDCG@5、 |
@@ -440,6 +441,7 @@
 | [src/wen_ai_workspace/web/glossary.js](../src/wen_ai_workspace/web/glossary.js) | 运维入口：glossary。 |
 | [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
 | [src/wen_ai_workspace/web/models.js](../src/wen_ai_workspace/web/models.js) | 运维入口：models。 |
+| [src/wen_ai_workspace/web/nav.js](../src/wen_ai_workspace/web/nav.js) | 双层分类导航、面板折叠、收藏与最近访问、Ctrl+K 全局功能搜索。 |
 | [src/wen_ai_workspace/web/proxy.js](../src/wen_ai_workspace/web/proxy.js) | 运维入口：proxy。 |
 | [src/wen_ai_workspace/web/retrieval.js](../src/wen_ai_workspace/web/retrieval.js) | 运维入口：retrieval。 |
 | [src/wen_ai_workspace/web/reviews.css](../src/wen_ai_workspace/web/reviews.css) | 运维入口：reviews。 |
@@ -477,6 +479,7 @@
 | [tests/test_login_context.cjs](../tests/test_login_context.cjs) | 验证 login / context 的行为和异常边界。 |
 | [tests/test_models.py](../tests/test_models.py) | 验证 models 的行为和异常边界。 |
 | [tests/test_native_confirmation.py](../tests/test_native_confirmation.py) | 验证 native / confirmation 的行为和异常边界。 |
+| [tests/test_navigation.py](../tests/test_navigation.py) | 验证 navigation 的行为和异常边界。 |
 | [tests/test_platform_content.py](../tests/test_platform_content.py) | 验证 platform / content 的行为和异常边界。 |
 | [tests/test_project_keys.py](../tests/test_project_keys.py) | 验证 project / keys 的行为和异常边界。 |
 | [tests/test_proxy_control.py](../tests/test_proxy_control.py) | 验证 proxy / control 的行为和异常边界。 |
