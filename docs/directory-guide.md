@@ -400,6 +400,7 @@
 | [src/wen_ai_workspace/employees/worker.py](../src/wen_ai_workspace/employees/worker.py) | Dedicated serial browser worker, entirely separate from AI conversation history. |
 | [src/wen_ai_workspace/evaluation.py](../src/wen_ai_workspace/evaluation.py) | Bounded, read-only evaluation archives and a shared export contract (stdlib only). |
 | [src/wen_ai_workspace/knowledge/__init__.py](../src/wen_ai_workspace/knowledge/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/wen_ai_workspace/knowledge/chunking.py](../src/wen_ai_workspace/knowledge/chunking.py) | Markdown chunking strategies for the hybrid index (retrieval plan section 6). |
 | [src/wen_ai_workspace/knowledge/core.py](../src/wen_ai_workspace/knowledge/core.py) | 限制知识库路径和读写范围，防止链接穿越和覆盖原文。 |
 | [src/wen_ai_workspace/knowledge/export.py](../src/wen_ai_workspace/knowledge/export.py) | 导入已确认收件箱并导出供公共服务读取的只读镜像。 |
 | [src/wen_ai_workspace/knowledge/git_identity.py](../src/wen_ai_workspace/knowledge/git_identity.py) | Conservative, offline normalization of Git remote identities. |
@@ -410,6 +411,7 @@
 | [src/wen_ai_workspace/knowledge/status.py](../src/wen_ai_workspace/knowledge/status.py) | 生成不联网拉取的Git状态快照。 |
 | [src/wen_ai_workspace/knowledge/storage.py](../src/wen_ai_workspace/knowledge/storage.py) | Root-managed company repository registry; never supplied by web clients. |
 | [src/wen_ai_workspace/knowledge/tenants.py](../src/wen_ai_workspace/knowledge/tenants.py) | 公司授权、固定写入结构、预览收据与幂等提交。 |
+| [src/wen_ai_workspace/knowledge/vectors.py](../src/wen_ai_workspace/knowledge/vectors.py) | Milvus Lite per-company hybrid index plus Bailian embed/rerank clients. |
 | [src/wen_ai_workspace/platform_content.py](../src/wen_ai_workspace/platform_content.py) | Shared prompt catalog and account-private platform administrator todos. |
 | [src/wen_ai_workspace/prompts.py](../src/wen_ai_workspace/prompts.py) | A single, editable review starter for the prompt square. |
 | [src/wen_ai_workspace/proxy/__init__.py](../src/wen_ai_workspace/proxy/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
@@ -451,6 +453,7 @@
 | [tests/test_account_identity.py](../tests/test_account_identity.py) | 验证 account / identity 的行为和异常边界。 |
 | [tests/test_admin.py](../tests/test_admin.py) | 验证 admin 的行为和异常边界。 |
 | [tests/test_ai.py](../tests/test_ai.py) | 验证 ai 的行为和异常边界。 |
+| [tests/test_chunking.py](../tests/test_chunking.py) | 验证 chunking 的行为和异常边界。 |
 | [tests/test_client_hooks.py](../tests/test_client_hooks.py) | 验证 client / hooks 的行为和异常边界。 |
 | [tests/test_company_key_pipeline.py](../tests/test_company_key_pipeline.py) | 验证 company / key / pipeline 的行为和异常边界。 |
 | [tests/test_company_only_access.py](../tests/test_company_only_access.py) | 验证 company / only / access 的行为和异常边界。 |
