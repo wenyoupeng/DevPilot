@@ -199,10 +199,15 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         only_dense = set(marks) == {'dense'}
         if only_dense and h['distance'] < dense_only_floor:
             continue
-        score = (rrf + cfg['coverage_weight'] * coverage
-                 + cfg['identifier_bonus'] * min(ident_hits, 3)
-                 + (cfg['title_bonus'] if qcf in h['path'].casefold() or qcf in h.get('heading', '').casefold() else 0)
-                 + (cfg['resolved_bonus'] if h.get('status') in {'已解决', 'resolved', 'verified'} else 0))
+        # Bonuses are normalized into "rank units" (one rank-1 RRF contribution).
+        # Dividing each weight by its lexical-era default keeps the knobs
+        # comparable: a weight of 3.0 means ~3 fused-rank nudges.
+        rank_unit = 1.0 / (cfg['rrf_k'] + 1)
+        score = (rrf + rank_unit * (
+                 coverage * cfg['coverage_weight'] / 3.0
+                 + min(ident_hits, 3) * cfg['identifier_bonus'] / 2.0
+                 + (cfg['title_bonus'] / 5.0 if qcf in h['path'].casefold() or qcf in h.get('heading', '').casefold() else 0)
+                 + (cfg['resolved_bonus'] / 0.2 if h.get('status') in {'已解决', 'resolved', 'verified'} else 0)))
         scored.append({'hit': h, 'score': score, 'coverage': round(coverage, 3),
                        'legs': marks, 'sim': round(h['distance'], 4) if 'dense' in marks else None})
     scored.sort(key=lambda r: (-r['score'], r['hit']['path']))
