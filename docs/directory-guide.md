@@ -271,6 +271,7 @@
 | [docs/skills.md](../docs/skills.md) | Skills 与 Skill Factory。 |
 | [docs/unified-workflow.md](../docs/unified-workflow.md) | 统一知识库工作流与客户端接入。 |
 | [docs/verification.md](../docs/verification.md) | 验证记录。 |
+| [docs/检索名词速查.md](../docs/检索名词速查.md) | 检索系统名词速查。 |
 | [eval/README.md](../eval/README.md) | eval/ —— LLM Wiki 本地评测。 |
 | [eval/package-lock.json](../eval/package-lock.json) | 运维入口：package-lock。 |
 | [eval/package.json](../eval/package.json) | 运维入口：package。 |
