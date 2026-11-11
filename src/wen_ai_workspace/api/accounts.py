@@ -1,4 +1,6 @@
 """Control-plane routes and company-scoped account administration."""
+import re
+import secrets
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
@@ -64,7 +66,7 @@ async def account_api(web, request, user, action, body, post):
             return JSONResponse({'error': '请求方法不支持'},405)
         from wen_ai_workspace.api.proxy import proxy_api
         return await run_in_threadpool(proxy_api, action, body)
-    if action in ('ai/settings', 'ai/models', 'ai/connection'):
+    if action in ('ai/settings', 'ai/models', 'ai/connection', 'ai/chat-test'):
         from urllib.parse import unquote
         company = (unquote(request.headers.get('x-knowledge-path', '')) or body.get('knowledge_path')
                    or request.query_params.get('knowledge_path', ''))
@@ -76,6 +78,25 @@ async def account_api(web, request, user, action, body, post):
                 store.audit(user['username'], 'ai_settings_updated', True)
         elif action == 'ai/models':
             result = web.jobs().request_models(company) if post else web.jobs().models(company)
+        elif action == 'ai/chat-test':
+            from wen_ai_workspace.ai.inbox import Inbox
+            box = Inbox()
+            if not post:
+                ref = request.query_params.get('ref', '')
+                if not re.fullmatch(r'chat:[a-f0-9]{16}', ref or ''):
+                    raise ValueError('无效测试编号')
+                result = box.results('admin_probe', ref).get(ref) or {'status': 'unknown'}
+            else:
+                message = body.get('message', '')
+                if not isinstance(message, str) or not 1 <= len(message.strip()) <= 500:
+                    raise ValueError('测试消息限 1-500 字')
+                ref = 'chat:' + secrets.token_hex(8)
+                box.submit('admin_probe', ref, company,
+                           '请用中文一两句话回答以下测试消息：\n' + message.strip(),
+                           {'type': 'object', 'properties': {'answer': {'type': 'string'}},
+                            'required': ['answer']})
+                store.audit(user['username'], 'ai_chat_test_submitted', True)
+                result = {'ref': ref, 'status': 'queued'}
         else:
             if not post:
                 return JSONResponse({'error': '请求方法不支持'}, 405)

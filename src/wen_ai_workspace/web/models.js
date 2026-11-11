@@ -51,23 +51,45 @@ async function renderModels(root){
  bailianKey.type='password';bailianKey.autocomplete='new-password';bailianKey.maxLength=512;bailianKey.placeholder='DashScope Key，仅用于 embedding/rerank';bailianLabel.append(bailianKey);
  const bailianStatus=el('p','model-console-help'),bailianClear=el('input');bailianClear.type='checkbox';const bailianClearLabel=el('label','model-console-check');
  bailianClearLabel.append(bailianClear,document.createTextNode('保存时清除已保存的百炼 Key'));bailianBlock.append(bailianLabel,bailianStatus,bailianClearLabel);shell.append(bailianBlock);
- function bailianState(){bailianStatus.textContent=bailianClear.checked?'保存后将清除百炼 Key，混合检索会降级为关键词检索。':(config.bailian_key_configured?'已保存 Key；留空继续使用。':'尚未保存 Key，混合检索不可用。');}
+ function bailianState(){bailianStatus.textContent=bailianClear.checked?'保存后将清除百炼 Key，混合检索会降级为关键词检索。':(config.bailian_key_configured?'已保存 Key '+(config.bailian_key_hint||'')+'；留空继续使用。':'尚未保存 Key，混合检索不可用。');}
  bailianKey.oninput=()=>{draftKeys.bailian=bailianKey.value;if(bailianKey.value){cleared.bailian=false;bailianClear.checked=false;}bailianState();invalidate();};
  bailianClear.onchange=()=>{cleared.bailian=bailianClear.checked;if(bailianClear.checked){draftKeys.bailian='';bailianKey.value='';}bailianState();invalidate();};
  bailianState();
+ const chatBlock=el('div','model-console-credential'),chatLabel=el('label','model-console-field','对话测试'),chatInput=el('textarea');
+ chatInput.rows=2;chatInput.maxLength=500;chatInput.placeholder='给当前保存的引擎发一句话，验证链路是否可用';
+ chatLabel.append(chatInput,el('span','model-console-help','走已保存的引擎配置（含备用接管），测的是生产同一条推理链路。'));
+ const chatStatus=el('p','model-console-help');
+ const chatSend=button('发送测试',async()=>{
+  const version=generation,msg=chatInput.value.trim();
+  if(!msg){chatStatus.className='model-console-help is-error';chatStatus.textContent='请输入测试消息';return;}
+  chatSend.disabled=true;chatStatus.className='model-console-help';chatStatus.textContent='已提交，等待引擎响应（最长约两分钟）…';
+  try{
+   const sub=await api('ai/chat-test',{message:msg});if(!live()||version!==generation)return;
+   for(let i=0;i<40&&live()&&version===generation;i++){
+    await new Promise(r=>setTimeout(r,3000));
+    const row=await api('ai/chat-test?ref='+encodeURIComponent(sub.ref));
+    if(!live()||version!==generation)return;
+    if(row.status==='done'){chatStatus.className='model-console-help is-success';chatStatus.textContent='引擎回复：'+(row.result&&row.result.answer||JSON.stringify(row.result));return;}
+    if(row.status==='failed'){chatStatus.className='model-console-help is-error';chatStatus.textContent='测试失败：'+(row.error||'未知错误');return;}
+   }
+   if(live()&&version===generation){chatStatus.className='model-console-help is-error';chatStatus.textContent='超时未返回，引擎可能不可用或正在排队';}
+  }catch(e){if(live()&&version===generation){chatStatus.className='model-console-help is-error';chatStatus.textContent=e.message;}}
+  finally{chatSend.disabled=false;}
+ },'secondary');
+ chatBlock.append(chatLabel,chatSend,chatStatus);shell.append(chatBlock);
  const advanced=el('details','model-advanced'),summary=el('summary','','高级设置'),advancedBody=el('div','model-advanced-body');
  const retries=el('select');[0,1,2].forEach(n=>{const o=el('option','',n+' 次');o.value=String(n);retries.append(o);});retries.value=String(config.retries);const retryLabel=el('label','model-console-field','临时错误重试');retryLabel.append(retries);
  const fallback=el('input');fallback.type='checkbox';fallback.checked=config.fallback_enabled;const fallbackLabel=el('label','model-console-check');fallbackLabel.append(fallback,document.createTextNode('Codex 失败后允许 Devin 接管'));
  const fallbackField=el('label','model-console-field','备用 Devin 模型'),fallbackSelect=el('select');fallbackField.append(fallbackSelect);advancedBody.append(retryLabel,fallbackLabel,fallbackField);advanced.append(summary,advancedBody);
  function fillFallback(){fallbackSelect.replaceChildren();const current=values.devin,rows=catalog.devin?.models||[];if(current&&!rows.some(x=>x.id===current)){const o=el('option','',current);o.value=current;fallbackSelect.append(o);}for(const x of rows){const o=el('option','',x.id);o.value=x.id;fallbackSelect.append(o);}fallbackSelect.value=current;}
  const save=el('button','primary','保存配置');save.type='submit';const footer=el('div','model-console-footer'),saveStatus=el('p','model-console-save-status');saveStatus.setAttribute('role','status');footer.append(save,saveStatus);form.append(head,shell,advanced,footer);root.append(form);
- function visibility(){const id=provider.value,isApi=Object.hasOwn(draftKeys,id);credential.hidden=!isApi;addressWrap.hidden=id!=='custom';address.required=id==='custom';address.disabled=id!=='custom';test.hidden=!isApi;discover.textContent=id==='zhipu'?'刷新候选模型':'读取模型';fallbackLabel.hidden=id!=='codex';fallbackField.hidden=id!=='codex'||!fallback.checked;if(isApi){key.value=draftKeys[id];clear.checked=cleared[id];keyStatus.textContent=clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key；留空继续使用。':'尚未保存 Key。')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');}fillModels(id);fillFallback();}
+ function visibility(){const id=provider.value,isApi=Object.hasOwn(draftKeys,id);credential.hidden=!isApi;addressWrap.hidden=id!=='custom';address.required=id==='custom';address.disabled=id!=='custom';test.hidden=!isApi;discover.textContent=id==='zhipu'?'刷新候选模型':'读取模型';fallbackLabel.hidden=id!=='codex';fallbackField.hidden=id!=='codex'||!fallback.checked;if(isApi){key.value=draftKeys[id];clear.checked=cleared[id];keyStatus.textContent=clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key '+(config[id+'_key_hint']||'')+'；留空继续使用。':'尚未保存 Key。')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');}fillModels(id);fillFallback();}
  provider.onchange=()=>{invalidate();visibility();};
  model.onchange=()=>{invalidate();if(model.value==='__custom__'){custom.value=values[provider.value];customWrap.hidden=false;custom.disabled=false;custom.focus();}else{values[provider.value]=model.value;customWrap.hidden=true;custom.disabled=true;}};
  custom.oninput=()=>{values[provider.value]=custom.value.trim();invalidate();};
  address.oninput=()=>{delete catalog.custom;invalidate();};
  key.oninput=()=>{const id=provider.value;draftKeys[id]=key.value;if(key.value){cleared[id]=false;clear.checked=false;}invalidate();};
- clear.onchange=()=>{const id=provider.value;cleared[id]=clear.checked;if(clear.checked){draftKeys[id]='';key.value='';}keyStatus.textContent=clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key；留空继续使用。':'尚未保存 Key。')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');invalidate();};
+ clear.onchange=()=>{const id=provider.value;cleared[id]=clear.checked;if(clear.checked){draftKeys[id]='';key.value='';}keyStatus.textContent=clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key '+(config[id+'_key_hint']||'')+'；留空继续使用。':'尚未保存 Key。')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');invalidate();};
  fallback.onchange=visibility;fallbackSelect.onchange=()=>{values.devin=fallbackSelect.value;};visibility();
  form.onsubmit=async event=>{event.preventDefault();const id=provider.value,chosen=selectedModel(),pattern=id==='custom'?/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/:/^[a-z0-9][a-z0-9._-]{0,79}$/;if(!pattern.test(chosen)){saveStatus.className='error';saveStatus.textContent='请选择或输入有效模型标识。';return;}values[id]=chosen;save.disabled=true;saveStatus.className='model-console-save-status';saveStatus.textContent='正在保存…';try{const body={provider:id,retries:Number(retries.value),fallback_enabled:id==='codex'&&fallback.checked,expected_config_revision:config.config_revision,custom_base_url:address.value.trim()};Object.entries(values).forEach(([name,value])=>body[name+'_model']=value);Object.keys(draftKeys).forEach(name=>{if(draftKeys[name])body[name+'_api_key']=draftKeys[name];if(cleared[name])body['clear_'+name+'_key']=true;});const updated=await api('ai/settings',body);if(!live())return;Object.assign(config,updated);Object.keys(draftKeys).forEach(name=>{draftKeys[name]='';cleared[name]=false;});visibility();invalidate();saveStatus.textContent='已保存，新任务将使用 '+names[id]+' / '+chosen+'。';toast('模型配置已保存');}catch(e){if(live()){saveStatus.className='error';saveStatus.textContent=e.message;}}finally{save.disabled=false;}};
 }

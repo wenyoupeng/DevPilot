@@ -83,4 +83,13 @@ Environment=KB_INFERENCE_COMPANIES=个人项目
 ReadWritePaths=/var/lib/kb-inference
 CONF
 chmod 644 /etc/systemd/system/kb-ai.service.d/60-inference.conf
+# The admin console submits engine connectivity probes through the same inbox;
+# kb-mcp needs group membership and a writable-path exception to reach it.
+install -d -o root -g root -m 755 /etc/systemd/system/kb-mcp.service.d
+cat > /etc/systemd/system/kb-mcp.service.d/60-inference.conf <<'CONF'
+[Service]
+SupplementaryGroups=kb-inference
+ReadWritePaths=/var/lib/kb-inference
+CONF
+chmod 644 /etc/systemd/system/kb-mcp.service.d/60-inference.conf
 echo 'Employee runtime prepared; install the reviewed service after the application upgrade.'
