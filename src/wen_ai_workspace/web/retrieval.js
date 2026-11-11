@@ -14,6 +14,7 @@ async function renderRetrieval(root){
   ['bm25_candidates','稀疏路候选数','number',[10,300,10],'Jieba BM25 与标识符两路各自的召回块数。'],
   ['rrf_k','融合常数','number',[1,200,1],'RRF 平滑常数，越大各路排名贡献越平缓。'],
   ['dense_min_similarity','稠密独召下限','number',[0,1,0.05],'仅由向量路召回且余弦相似度低于该值的块被丢弃。'],
+  ['rerank_enabled','开放精排(rerank)','checkbox',[],'开启后 hybrid 模式也追加百炼精排；hybrid_rerank 模式恒开。按候选全文计费，建议先不开。'],
   ['rerank_candidates','精排候选数','number',[5,100,5],'hybrid_rerank 模式下送入精排的块数。'],
   ['rerank_min_score','精排拒答分','number',[0,1,0.05],'精排得分低于该值的候选被过滤；负例拒答依赖此阈值。'],
   ['embedding_timeout_s','嵌入超时(秒)','number',[1,10,0.5],'百炼 embedding 单次请求超时。'],
@@ -25,6 +26,7 @@ async function renderRetrieval(root){
  for(const [key,label,kind,extra,help] of fields){
   const wrap=el('label','model-console-field',label);let input;
   if(kind==='select'){input=el('select');for(const [v,text] of extra){const o=el('option','',text);o.value=v;input.append(o);}input.value=config[key];}
+  else if(kind==='checkbox'){input=el('input');input.type='checkbox';input.checked=!!config[key];}
   else{input=el('input');input.type='number';input.min=extra[0];input.max=extra[1];input.step=extra[2];input.required=true;input.value=config[key];}
   inputs[key]=input;wrap.append(input,el('span','model-console-help',help));grid.append(wrap);
  }
@@ -32,7 +34,7 @@ async function renderRetrieval(root){
  const note=el('p','muted','每次检索的模式与候选数记录在「调用记录 → 检索明细」的 retrieval 字段中，可用于核对配置是否生效。');
  const save=el('button','primary','保存配置');save.type='submit';
  const reset=el('button','ghost','恢复默认');reset.type='button';
- reset.onclick=()=>{for(const [key,,kind] of fields){if(key in (data.defaults||{}))inputs[key].value=data.defaults[key];}
+ reset.onclick=()=>{for(const [key,,kind] of fields){if(key in (data.defaults||{})){if(kind==='checkbox')inputs[key].checked=!!data.defaults[key];else inputs[key].value=data.defaults[key];}}
   status.className='model-console-save-status';status.textContent='已填入默认值，点击保存生效。';};
  const footer=el('div','model-console-footer'),status=el('p','model-console-save-status');status.setAttribute('role','status');
  footer.append(save,reset,status);form.append(head,shell,note,footer);root.append(form);
@@ -40,7 +42,7 @@ async function renderRetrieval(root){
  form.onsubmit=async event=>{event.preventDefault();save.disabled=true;status.className='model-console-save-status';status.textContent='正在保存…';
   try{
    const body={retrieval:{},expected_revision:data.revision};
-   for(const [key,,kind] of fields){const raw=inputs[key].value;body.retrieval[key]=kind==='number'?Number(raw):raw;
+   for(const [key,,kind] of fields){const raw=inputs[key].value;body.retrieval[key]=kind==='number'?Number(raw):kind==='checkbox'?inputs[key].checked:raw;
     if(kind==='number'&&!Number.isFinite(body.retrieval[key]))throw Error('请填写有效的数字参数');}
    const updated=await api('retrieval/settings',body);if(!live())return;
    Object.assign(config,updated.retrieval);data.revision=updated.revision;
