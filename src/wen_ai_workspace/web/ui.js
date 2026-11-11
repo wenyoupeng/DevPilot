@@ -16,7 +16,8 @@ function icon(name,size=20){
   down:['M12 5v14m-6-6 6 6 6-6'],close:['m6 6 12 12M6 18 18 6'],menu:['M4 6h16M4 12h16M4 18h16'],
   refresh:['M20 7V3l-3 3a8 8 0 1 0 3 7M20 3h-5'],logout:['M9 3H4v18h5M10 12h11m-4-4 4 4-4 4'],
   copy:['M9 9h12v12H9zM15 5V3H3v12h2'],check:['m5 12 4 4L19 6'],stop:['M6 6h12v12H6z'],
-  shield:['m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3zM8 12l3 3 5-6'],file:['M14 2H5v20h14V7l-5-5zM14 2v6h5M8 13h8M8 17h6']
+  shield:['m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3zM8 12l3 3 5-6'],file:['M14 2H5v20h14V7l-5-5zM14 2v6h5M8 13h8M8 17h6'],
+ star:['M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'],left:['M14.5 6l-6 6 6 6'],right:['M9.5 6l6 6-6 6'],panel:['M4 5h16v14H4z','M10 5v14']
  };
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:size,height:size,fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))svg.setAttribute(key,value);

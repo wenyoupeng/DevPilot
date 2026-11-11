@@ -167,6 +167,8 @@ def test_index_scripts_allowed_by_asset_whitelist():
     import re
     from pathlib import Path
     pkg = Path(__file__).resolve().parents[1] / 'src' / 'wen_ai_workspace'
-    scripts = set(re.findall(r'src="/admin/([\w.-]+)"', (pkg / 'web' / 'index.html').read_text(encoding='utf-8')))
+    refs = set(re.findall(r'(?:src|href)="/admin/([\w.-]+)"', (pkg / 'web' / 'index.html').read_text(encoding='utf-8')))
     allowed = set(re.findall(r"'([\w.-]+\.(?:js|css|png|svg))'", (pkg / 'api' / 'admin.py').read_text(encoding='utf-8')))
-    assert scripts <= allowed, 'index.html references assets missing from the admin whitelist: %s' % (scripts - allowed)
+    assert refs <= allowed, 'index.html references assets missing from the admin whitelist: %s' % (refs - allowed)
+    missing = [name for name in refs if not (pkg / 'web' / name).exists()]
+    assert not missing, 'index.html references assets that do not exist: %s' % missing

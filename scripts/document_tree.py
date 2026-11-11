@@ -13,6 +13,7 @@ PURPOSE={
  'src/wen_ai_workspace/knowledge/search.py':'按公司隔离的SQLite全文索引、中文切词与有来源的排序结果。',
  'src/wen_ai_workspace/web/connection.js':'接入指南、版本规则下载及公司项目权限管理界面。',
  'src/wen_ai_workspace/web/ui.js':'提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。',
+ 'src/wen_ai_workspace/web/nav.js':'双层分类导航、面板折叠、收藏与最近访问、Ctrl+K 全局功能搜索。',
  'docs/frontend-design.md':'记录固定版本设计skill、工作台视觉规范与交互验收要求。',
  'ops/linux/grant-agentops-sudo.sh':'按所有者明确选择安装完整免密sudo，校验策略并在失败时回滚。',
  'scripts/verify_chat_public.py':'在生产验证账号登录、SSE正文增量、持续追问与请求幂等。',

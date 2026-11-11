@@ -2,7 +2,37 @@
 const $ = (selector, root=document) => root.querySelector(selector);
 const el = (tag, cls, text) => { const node=document.createElement(tag); if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node; };
 let currentCompany='';
-let session=null, overview=null, currentView=['ai','eval','skills','skill-factory','prompts','todos','proxy','videos','retrieval','glossary'].includes(new URLSearchParams(location.search).get('view'))?new URLSearchParams(location.search).get('view'):(['ai','eval','skills','skill-factory','prompts','todos','proxy','videos','retrieval','glossary'].includes(sessionStorage.getItem('wen-view'))?sessionStorage.getItem('wen-view'):'overview'), busy=false, navigationEpoch=0;
+const NAV_CATEGORIES=[
+ {id:'knowledge',label:'知识检索',short:'检索',icon:'search'},
+ {id:'create',label:'内容与技能',short:'创作',icon:'edit'},
+ {id:'service',label:'AI 基础服务',short:'服务',icon:'grid'},
+ {id:'ops',label:'运营与组织',short:'组织',icon:'users'},
+];
+const NAV_ITEMS=[
+ {id:'ai',view:'ai',cat:'knowledge',label:'知识问答',icon:'chat',kw:['问答','ask','chat','提问'],fav:true},
+ {id:'library',view:'library',cat:'knowledge',label:'知识文档',icon:'book',kw:['文档','知识库','library','docs','目录'],fav:true},
+ {id:'glossary',view:'glossary',cat:'knowledge',label:'名词速查',icon:'file',kw:['名词','术语','glossary','对照'],fav:true},
+ {id:'reviews',kind:'link',cat:'knowledge',label:'知识审核',icon:'check',kw:['审核','review','建议','修改建议'],roles:['owner'],fav:true,href:c=>'/admin/reviews?knowledge_path='+encodeURIComponent(c)},
+ {id:'retrieval',view:'retrieval',cat:'knowledge',label:'检索配置',icon:'search',kw:['检索','索引','retrieval','打分'],fav:true},
+ {id:'videos',view:'videos',cat:'create',label:'AI 视频库',icon:'file',kw:['视频','video','视频库'],fav:true},
+ {id:'prompts',view:'prompts',cat:'create',label:'Prompt 广场',icon:'chat',kw:['提示词','prompt','广场'],fav:true},
+ {id:'skills',view:'skills',cat:'create',label:'Skills',icon:'book',kw:['技能','skill','技能库','公司技能'],fav:true},
+ {id:'skill-factory',view:'skill-factory',cat:'create',label:'Skill Factory',icon:'tools',kw:['技能工厂','factory','工厂','制作技能'],fav:true},
+ {id:'employees',view:'employees',cat:'create',label:'数字员工',icon:'users',kw:['员工','数字员工','employee','boss'],fav:true},
+ {id:'overview',view:'overview',cat:'service',label:'服务概览',icon:'grid',kw:['概览','状态','overview','运行'],fav:true},
+ {id:'eval',view:'eval',cat:'service',label:'评测结果',icon:'check',kw:['评测','eval','指标','通过率'],fav:true},
+ {id:'models',view:'models',cat:'service',label:'模型配置',icon:'settings',kw:['模型','model','配置','引擎'],fav:true},
+ {id:'proxy',view:'proxy',cat:'service',label:'代理线路',icon:'link',kw:['代理','proxy','线路','订阅'],fav:true},
+ {id:'tools',view:'tools',cat:'service',label:'工具目录',icon:'tools',kw:['工具','tool','mcp','测试'],fav:true},
+ {id:'connection',view:'connection',cat:'service',label:'客户端接入',icon:'link',kw:['接入','客户端','client','codex','cursor','安装'],fav:true},
+ {id:'events',view:'events',cat:'ops',label:'调用记录',icon:'clock',kw:['记录','调用','events','日志','检索明细'],fav:true},
+ {id:'todos',view:'todos',cat:'ops',label:'我的待办',icon:'check',kw:['待办','todo','任务','想法'],fav:true},
+ {id:'users',view:'users',cat:'ops',label:'账号与公司',icon:'users',kw:['账号','公司','成员','users','key'],fav:true},
+ {id:'settings',view:'settings',cat:'account',label:'账号设置',icon:'settings',kw:['设置','密码','settings','mcp','key'],fav:true},
+];
+const NAV_VIEWS=new Set(NAV_ITEMS.map(i=>i.view).filter(Boolean));
+let session=null, overview=null, currentView=NAV_VIEWS.has(new URLSearchParams(location.search).get('view'))?new URLSearchParams(location.search).get('view'):(NAV_VIEWS.has(sessionStorage.getItem('wen-view'))?sessionStorage.getItem('wen-view'):'overview'), busy=false, navigationEpoch=0;
+let navLastUrl=location.href||'';
 const labels={videos:['AI 视频库','按账号或平台整理视频原文件。'],prompts:['Prompt 广场','公共、公司与私有提示词，直接修改、一键复制。'],todos:['我的待办','先记下想法，再逐步推进。'],skills:['Skills','把可复用的方法，发布为有版本的公司技能。'],'skill-factory':['Skill Factory','与 AI 制作技能，检查文件变化，再交付给本地执行。'],employees:['数字员工','将重复的资料整理，交给有明确边界的员工。'],models:['模型配置','统一选择知识问答与评测使用的引擎和模型。'],retrieval:['检索配置','调整各公司知识检索的模式与打分参数。'],proxy:['代理线路','查看服务器线路状态、延迟和订阅。'],eval:['评测结果','从指标变化，找到值得核对的每一道题。'],ai:['知识问答','让经验成为依据，让记录成为方法。'],overview:['服务概览','你的知识服务运行状态，一目了然。'],tools:['工具目录与测试','查看 MCP 能力，直接验证每个工具的返回结果。'],library:['知识库','浏览当前公司知识库中的经验与文档。'],glossary:['名词速查','检索与知识库术语的大白话对照，以及它们在项目里的落点。'],events:['调用记录','查看调用结果和本人的检索明细。'],users:['账号与公司','管理账号、公司访问和 MCP 专用 Key。'],connection:['客户端接入','将知识服务接入你的 Codex、Cursor 等客户端。'],settings:['账号设置','管理当前账号的登录密码。']};
 const toolTitles={kb_list:'浏览知识库',kb_resolve_project:'定位项目',kb_search:'检索知识',kb_read:'读取文档',kb_preview_save:'预览知识记录',kb_confirm_save:'确认提交知识',kb_save:'提交新知识',kb_propose_update:'提交修改建议',kb_sync_status:'查看同步状态',kb_ai_ask:'知识问答',kb_ai_report:'生成报告',kb_ai_result:'查看问答结果'};
 const toolTitle=name=>toolTitles[name]||name;
@@ -14,7 +44,7 @@ function badge(text,style=''){return el('span','badge '+style,text);}
 function card(title){const c=el('section','card');const top=el('div','card-title');top.append(el('h2','',title));c.append(top);return c;}
 function timeText(stamp){return stamp?new Date(stamp*1000).toLocaleString('zh-CN',{hour12:false}):'—';}
 function table(headings,rows,cls){const wrap=el('div','table-wrap'),t=el('table',cls||''),head=el('thead'),tr=el('tr');headings.forEach(x=>tr.append(el('th','',x)));head.append(tr);t.append(head);const body=el('tbody');rows.forEach(row=>{const r=el('tr');row.forEach(x=>{const d=el('td');d.append(x instanceof Node?x:document.createTextNode(String(x)));r.append(d);});body.append(r);});t.append(body);wrap.append(t);if(!rows.length)wrap.append(el('div','empty','还没有记录，工具调用后会在这里显示。'));return wrap;}
-function showLogin(){disposeAI();disposeEmployees();disposeSkills();disposeContent();currentCompany='';document.body.classList.remove('nav-open'); $('#dashboard').hidden=true;$('#login').hidden=false;$('#password').value=''; }
+function showLogin(){disposeAI();disposeEmployees();disposeSkills();disposeContent();currentCompany='';document.body.classList.remove('nav-open','nav-pop','nav-collapsed');if(typeof navReset==='function')navReset();$('#dashboard').hidden=true;$('#login').hidden=false;$('#password').value='';}
 function allowedViews(){return session.user.role==='admin'?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','videos','glossary','ai']:(session.user.role==='owner'?Object.keys(labels).filter(x=>!['models','proxy','retrieval','todos'].includes(x)):Object.keys(labels).filter(x=>!['models','proxy','retrieval','users','eval','todos'].includes(x)));}
 async function enter(){
  currentCompany='';
@@ -25,23 +55,26 @@ async function enter(){
  if(platform){
   select=el('select');select.id='company-select';select.setAttribute('aria-label','配置目标公司');
   for(const c of roster.all_companies){const o=el('option','',c.name);o.value=c.name;select.append(o);}
-  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(['models','retrieval','ai'].includes(currentView))navigate(currentView);};$('.topbar').prepend(select);
+  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(typeof navOnCompanyChange==='function')navOnCompanyChange();if(['models','retrieval','ai'].includes(currentView))navigate(currentView,{mode:'replace'});};$('.topbar').prepend(select);
  }
  const allowed=allowedViews();if(!allowed.includes(currentView))currentView=platform?'overview':'ai';
- document.querySelectorAll('#navigation [data-view]').forEach(n=>n.hidden=!allowed.includes(n.dataset.view));
  $('.avatar').textContent=session.user.username.slice(0,1).toUpperCase();$('#login').hidden=true;$('#dashboard').hidden=false;$('#identity').textContent=session.user.username;
- let review=$('#knowledge-review-nav');if(!review){review=el('a','text-button','知识审核');review.id='knowledge-review-nav';$('#navigation').append(review);}review.hidden=session.user.role!=='owner';review.href='/admin/reviews?knowledge_path='+encodeURIComponent(currentCompany);
- await navigate(currentView);
+ if(typeof navBuild==='function')navBuild();
+ await navigate(currentView,{mode:'replace'});
 }
 async function loadOverview(){overview=await api('overview');$('#updated').textContent='更新于 '+new Date().toLocaleTimeString('zh-CN',{hour12:false});}
-async function navigate(view){
- if(!allowedViews().includes(view))return;
- if(!skillMayLeave())return;
- const urlParams=new URLSearchParams(location.search);urlParams.set('view',view);if(!['skills','skill-factory'].includes(view)){urlParams.delete('skill');urlParams.delete('draft');urlParams.delete('version');}history.replaceState(null,'','/admin/?'+urlParams);
+async function navigate(view,opts={}){
+ if(!allowedViews().includes(view))return false;
+ if(!skillMayLeave())return false;
+ const urlParams=new URLSearchParams(location.search);urlParams.set('view',view);if(!['skills','skill-factory'].includes(view)){urlParams.delete('skill');urlParams.delete('draft');urlParams.delete('version');}
+ if(opts.mode==='pop'){}else if(opts.mode==='replace')history.replaceState(null,'','/admin/?'+urlParams);else history.pushState(null,'','/admin/?'+urlParams);
+ navLastUrl=location.href;
  disposeAI();disposeEmployees();disposeSkills();disposeContent();const epoch=++navigationEpoch;currentView=view;$('#workspace-company').textContent=currentCompany;$('#company-icon').textContent=currentCompany.slice(0,1);$('#company-footer').textContent='文序 · '+currentCompany+'知识库';sessionStorage.setItem('wen-view',view);document.body.classList.remove('nav-open');$('#mobile-nav').setAttribute('aria-expanded','false');$('main').classList.toggle('chat-page',view==='ai');
  const displayCompany=session.user.role==='admin'?'平台管理':currentCompany;
  $('#workspace-company').textContent=displayCompany;$('#company-icon').textContent=displayCompany.slice(0,1);$('#company-select')?.toggleAttribute('hidden',!['models','retrieval','ai'].includes(view));
  const [title,description]=labels[view];$('#breadcrumb').textContent=title;$('#page-title').textContent=title;$('#page-description').textContent=view==='library'?'浏览'+currentCompany+'知识库中的经验与文档。':description;$('.workspace>div').firstChild.textContent=displayCompany;$('.workspace-icon').textContent=displayCompany.slice(0,1);$('.main-footer>span').textContent='文序 · '+displayCompany;
+ const navCat=NAV_ITEMS.find(i=>i.view===view)?.cat||'';$('#breadcrumb-cat').textContent=NAV_CATEGORIES.find(c=>c.id===navCat)?.label||(navCat?'账号':'工作空间');
+ if(typeof navOnNavigate==='function')navOnNavigate(view);
  document.querySelectorAll('[data-view]').forEach(n=>{n.classList.toggle('active',n.dataset.view===view);if(n.dataset.view===view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
  $('#global-error').textContent='';const content=$('#content');content.replaceChildren(el('div','empty','正在加载…'));
  try{await loadOverview();if(epoch!==navigationEpoch||!session)return;content.replaceChildren();await ({videos:renderVideos,prompts:renderPrompts,todos:renderTodos,skills:renderSkills,'skill-factory':renderSkillFactory,employees:renderEmployees,models:renderModels,retrieval:renderRetrieval,glossary:renderGlossary,proxy:renderProxy,eval:renderEval,overview:renderOverview,ai:renderAI,tools:renderTools,library:renderLibrary,events:renderEvents,users:renderUsers,connection:renderConnection,settings:renderSettings}[view])(content);}
@@ -60,8 +93,7 @@ function showReset(user){const d=el('dialog','account-reset-dialog'),f=el('form'
 function renderSettings(root){const c=card('修改登录密码');c.classList.add('settings-card');c.append(el('p','muted','当前账号：'+session.user.username));const f=el('form');[['current','当前密码','current-password'],['password','新密码','new-password'],['repeat','确认新密码','new-password']].forEach(([name,title,autocomplete])=>{const l=el('label','',title),i=el('input');i.name=name;i.type='password';i.autocomplete=autocomplete;i.required=true;i.maxLength=128;if(name!=='current')i.minLength=12;l.append(i);f.append(l);});const err=el('p','error'),b=el('button','primary','更新密码');b.type='submit';f.append(err,b);f.onsubmit=async e=>{e.preventDefault();if(f.password.value!==f.repeat.value){err.textContent='两次新密码不一致';return;}b.disabled=true;try{await api('password',{current:f.current.value,password:f.password.value});f.reset();session=null;showLogin();toast('密码已更新，请重新登录');}catch(e){err.textContent=e.message;}finally{b.disabled=false;}};c.append(f,el('p','guide','更新后，后台登录会话失效。MCP Key 独立管理；疑似泄漏时请在 Key 管理中撤销。'));if(session.user.role!=='admin')c.append(button('管理我的 MCP Key',()=>showKeys(session.user),'secondary'));root.append(c);}
 $('#login-form').onsubmit=async e=>{e.preventDefault();const b=$('button',e.target);b.disabled=true;$('#login-error').textContent='';try{const password=$('#password').value;$('#password').value='';session=await api('login',{username:$('#username').value,password});await enter();}catch(error){$('#login-error').textContent=error.message;}finally{b.disabled=false;}};
 $('#logout').onclick=async()=>{disposeAI();disposeEmployees();disposeSkills();disposeContent();try{await api('logout',{});}finally{session=null;showLogin();}};
-$('#navigation').onclick=e=>{const b=e.target.closest('[data-view]');if(b)navigate(b.dataset.view);};
-$('#refresh').onclick=()=>navigate(currentView);
+$('#refresh').onclick=()=>navigate(currentView,{mode:'replace'});
 $('#close-dialog').onclick=()=>$('#account-dialog').close();
 $('#cancel-account').onclick=()=>$('#account-dialog').close();
 $('#account-form').onsubmit=async e=>{e.preventDefault();const f=e.target,b=$('button[type=submit]',f);b.disabled=true;try{await api('users',{username:f.username.value,password:f.password.value,role:f.elements.namedItem('role').value,company:f.elements.namedItem('role').value==='admin'?null:f.elements.namedItem('company').value});f.reset();$('#account-dialog').close();toast('账号已创建');await navigate('users');}catch(error){$('#account-error').textContent=error.message;}finally{b.disabled=false;}};
