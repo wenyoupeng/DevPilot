@@ -6,7 +6,7 @@
  --board:#1E3A2F;--board-2:#2A4A3C;--board-line:#3E5C4E;
  --red:#C93A31;--ok:#2E8B6E;--warn:#B5791F;--bad:#C93A31;
  --blue:#3B6FE0;--teal:#3E8E8E;--violet:#8A6FA8;--amber:#B5791F;--slate:#5B6B7A;--green:#2E8B6E;
- --l-ask:#3B6FE0;--l-doc:#2E8B6E;--l-emp:#B5791F;--l-vid:#3E8E8E;--l-prompt:#8A6FA8;--l-skill:#4E7A4E;--l-factory:#A85C32;--l-overview:#C93A31;--l-eval:#6E5AA8;--l-admin:#5B6B7A;
+ --l-ask:#3B6FE0;--l-doc:#2E8B6E;--l-emp:#B5791F;--l-prompt:#8A6FA8;--l-skill:#4E7A4E;--l-factory:#A85C32;--l-overview:#C93A31;--l-eval:#6E5AA8;--l-admin:#5B6B7A;
  --bg:var(--paper);--white:#fff;--navy:var(--board);--sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
  --radius:8px;--radius-lg:12px;
 }
@@ -106,7 +106,7 @@ select{appearance:auto}
 .nav-item .badge{margin-left:auto;flex-shrink:0}
 /* 线路配色：每个功能是一条线 */
 .nav-item[data-view="ai"]{--lc:var(--l-ask)}.nav-item[data-view="library"]{--lc:var(--l-doc)}.nav-item[data-view="employees"]{--lc:var(--l-emp)}
-.nav-item[data-view="videos"]{--lc:var(--l-vid)}.nav-item[data-view="prompts"]{--lc:var(--l-prompt)}.nav-item[data-view="skills"]{--lc:var(--l-skill)}.nav-item[data-view="skill-factory"]{--lc:var(--l-factory)}
+.nav-item[data-view="prompts"]{--lc:var(--l-prompt)}.nav-item[data-view="skills"]{--lc:var(--l-skill)}.nav-item[data-view="skill-factory"]{--lc:var(--l-factory)}
 .nav-item[data-view="overview"]{--lc:var(--l-overview)}.nav-item[data-view="eval"]{--lc:var(--l-eval)}
 .nav-item[data-view="models"],.nav-item[data-view="proxy"],.nav-item[data-view="users"],.nav-item[data-view="settings"],.nav-item[data-view="events"],.nav-item[data-view="connection"],.nav-item[data-view="tools"],.nav-item[data-view="todos"]{--lc:var(--l-admin)}
 .fav-btn{margin-right:4px;width:26px;height:26px;min-height:26px;padding:5px;border-radius:5px;color:var(--muted);opacity:0;flex-shrink:0;transition:opacity .15s ease,background .15s ease,color .15s ease}

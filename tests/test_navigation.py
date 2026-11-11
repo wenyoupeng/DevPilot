@@ -12,7 +12,7 @@ ADMIN_PY = ROOT / 'src' / 'wen_ai_workspace' / 'api' / 'admin.py'
 
 EXPECTED_VIEWS = {
     'ai', 'library', 'glossary', 'retrieval',
-    'videos', 'prompts', 'skills', 'skill-factory', 'employees',
+    'prompts', 'skills', 'skill-factory', 'employees',
     'overview', 'eval', 'models', 'proxy', 'tools', 'connection',
     'events', 'todos', 'users', 'settings',
 }
@@ -48,7 +48,7 @@ def test_nav_registry_ids_unique_and_categorized():
     block = _nav_items_block()
     ids = re.findall(r"id:'([a-z-]+)'", block)
     assert len(ids) == len(set(ids)), 'duplicate NAV_ITEMS ids'
-    assert len(ids) == 20, 'expected 20 navigation entries, got %d' % len(ids)
+    assert len(ids) == 19, 'expected 19 navigation entries, got %d' % len(ids)
     cats = set(re.findall(r"id:'([a-z]+)',label", _app_source().split('const NAV_ITEMS')[0]))
     item_cats = set(re.findall(r"cat:'([a-z]+)'", block))
     assert item_cats <= cats | {'account'}, 'items reference unknown categories: %s' % (item_cats - cats - {'account'})

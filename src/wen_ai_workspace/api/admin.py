@@ -35,9 +35,6 @@ class AdminWeb:
         self.skills.recover_outbox()
         from wen_ai_workspace.platform_content import Content
         self.content = Content(self.store.path.parent)
-        from wen_ai_workspace.video_library import VideoLibrary
-        self.videos = VideoLibrary(self.store.path.parent)
-        self.video_upload_slots = asyncio.Semaphore(2)
         self.static = Path(__file__).resolve().parents[1] / 'web'
         self.web = Starlette(routes=[Route('/', self.home), Route('/admin', self.home),
             Route('/admin/', self.page), Route('/admin/{asset}', self.asset),
@@ -50,8 +47,6 @@ class AdminWeb:
     async def __call__(self, scope, receive, send):
         if scope['type'] == 'http' and scope['path'].startswith(('/api/admin/personas/', '/api/personas/', '/personas/')):
             return await JSONResponse({'error': 'Not found'}, 404)(scope, receive, send)
-        if scope['type'] == 'http' and scope['path'].startswith('/api/admin/videos/'):
-            return await self.video_request(scope, receive, send)
         large = scope['type'] == 'http' and scope['path'] in {'/api/admin/skills/import', '/api/admin/skills/save', '/api/admin/skills/create'}
         if not large:
             return await self._serve(scope, receive, send)
@@ -72,34 +67,6 @@ class AdminWeb:
             return await JSONResponse({'error':'另一个技能上传正在处理，请稍后重试'},429)(scope,receive,send)
         async with self.skill_upload_slots:
             return await self._serve(scope, receive, send)
-
-    async def video_request(self, scope, receive, send):
-        request = Request(scope, receive=receive)
-        if request.headers.get('host') != urlsplit(self.origin).netloc:
-            response = JSONResponse({'error':'Invalid host'}, 421)
-        else:
-            session = await run_in_threadpool(self.store.session, request.cookies.get(self.cookie))
-            if not session:
-                response = JSONResponse({'error':'请先登录'}, 401)
-            elif request.method not in ('GET', 'POST'):
-                response = JSONResponse({'error':'请求方法无效'}, 405)
-            elif request.method == 'POST' and (request.headers.get('origin') != self.origin or not __import__('hmac').compare_digest(request.headers.get('x-csrf-token', ''), session['csrf'])):
-                response = JSONResponse({'error':'会话验证失败'}, 403)
-            else:
-                action = scope['path'].removeprefix('/api/admin/videos/')
-                length = request.headers.get('content-length', '')
-                if request.method == 'POST' and action != 'upload' and (not length.isdigit() or int(length) > 65536):
-                    response = JSONResponse({'error':'请求过大'}, 413)
-                else:
-                    user = await run_in_threadpool(self.store.identity, session['user_id'])
-                    if action == 'upload':
-                        async with self.video_upload_slots:
-                            response = await self.videos.handle(request, user, action)
-                    else:
-                        response = await self.videos.handle(request, user, action)
-        response.headers['Cache-Control'] = 'no-store'
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        await response(scope, receive, send)
 
     async def _serve(self, scope, receive, send):
         if scope['type'] != 'http' or not (scope['path'] in {'/', '/admin'} or
@@ -139,7 +106,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css', 'videos.js', 'videos.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name, media_type='text/javascript' if name.endswith('.js') else 'text/css')
 

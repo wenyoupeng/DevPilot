@@ -144,13 +144,13 @@ after='''    @skills_upload path /api/admin/skills/import /api/admin/skills/crea
 if '@skills_upload' not in body:
     if body.count(before)!=1:raise ValueError('HTTPS body limit differs; review before changing')
     body=body.replace(before,after)
-if '@video_upload' not in body:
-    marker='    @regular_request {'
-    if body.count(marker)!=1:raise ValueError('HTTPS body limit differs; review before changing')
-    body=body.replace(marker, '    @video_upload path /api/admin/videos/upload\n    request_body @video_upload {\n        max_size 2GB\n    }\n'+marker)
-    old_paths='not path /api/admin/skills/import /api/admin/skills/create /api/admin/skills/save'
-    if body.count(old_paths)!=1:raise ValueError('HTTPS body limit differs; review before changing')
-    body=body.replace(old_paths,old_paths+' /api/admin/videos/upload')
+if '@video_upload' in body:
+    block='    @video_upload path /api/admin/videos/upload\n    request_body @video_upload {\n        max_size 2GB\n    }\n'
+    if body.count(block)!=1:raise ValueError('HTTPS body limit differs; review before changing')
+    body=body.replace(block,'')
+    old_suffix=' /api/admin/videos/upload'
+    if body.count(old_suffix)!=1:raise ValueError('HTTPS body limit differs; review before changing')
+    body=body.replace(old_suffix,'')
 if body!=original:
     fd,name=tempfile.mkstemp(prefix='.wen-routes-',dir=p.parent)
     try:

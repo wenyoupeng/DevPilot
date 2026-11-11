@@ -429,7 +429,6 @@
 | [src/wen_ai_workspace/sync/__init__.py](../src/wen_ai_workspace/sync/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/sync/engine.py](../src/wen_ai_workspace/sync/engine.py) | 检查敏感资料、处理Git同步和冲突，保留原始知识文档。 |
 | [src/wen_ai_workspace/sync/personal.py](../src/wen_ai_workspace/sync/personal.py) | Personal repository sync, serialized with its inbox importer and isolated from work. |
-| [src/wen_ai_workspace/video_library.py](../src/wen_ai_workspace/video_library.py) | Private video library: original bytes on disk, metadata in SQLite. |
 | [src/wen_ai_workspace/web/accounts.js](../src/wen_ai_workspace/web/accounts.js) | 运维入口：accounts。 |
 | [src/wen_ai_workspace/web/ai.js](../src/wen_ai_workspace/web/ai.js) | 持续问答、真实 SSE、证据来源和模型设置界面。 |
 | [src/wen_ai_workspace/web/app.js](../src/wen_ai_workspace/web/app.js) | 管理台导航、账号、知识库与工具交互。 |
@@ -451,8 +450,6 @@
 | [src/wen_ai_workspace/web/skills.js](../src/wen_ai_workspace/web/skills.js) | 运维入口：skills。 |
 | [src/wen_ai_workspace/web/style.css](../src/wen_ai_workspace/web/style.css) | 管理台与会话页面的响应式样式。 |
 | [src/wen_ai_workspace/web/ui.js](../src/wen_ai_workspace/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |
-| [src/wen_ai_workspace/web/videos.css](../src/wen_ai_workspace/web/videos.css) | 运维入口：videos。 |
-| [src/wen_ai_workspace/web/videos.js](../src/wen_ai_workspace/web/videos.js) | 运维入口：videos。 |
 | [tests/conftest.py](../tests/conftest.py) | 验证 conftest 的行为和异常边界。 |
 | [tests/test_account_identity.py](../tests/test_account_identity.py) | 验证 account / identity 的行为和异常边界。 |
 | [tests/test_admin.py](../tests/test_admin.py) | 验证 admin 的行为和异常边界。 |
@@ -489,7 +486,6 @@
 | [tests/test_skills_http.py](../tests/test_skills_http.py) | 验证 skills / http 的行为和异常边界。 |
 | [tests/test_sync_integration.py](../tests/test_sync_integration.py) | 验证 sync / integration 的行为和异常边界。 |
 | [tests/test_upgrade.py](../tests/test_upgrade.py) | 验证 upgrade 的行为和异常边界。 |
-| [tests/test_video_library.py](../tests/test_video_library.py) | 验证 video / library 的行为和异常边界。 |
 | [tests/test_workflow.py](../tests/test_workflow.py) | 验证 workflow 的行为和异常边界。 |
 | [tests/test_zhipu.py](../tests/test_zhipu.py) | 验证 zhipu 的行为和异常边界。 |
 | [tools/boss_session_export.py](../tools/boss_session_export.py) | 在自己电脑上登录 BOSS 并导出登录态，供员工进程导入。 |
