@@ -32,13 +32,29 @@ async function renderRetrieval(root){
  }
  const result=el('p','model-console-result');result.setAttribute('role','status');shell.append(grid,result);
  const note=el('p','muted','每次检索的模式与候选数记录在「调用记录 → 检索明细」的 retrieval 字段中，可用于核对配置是否生效。');
+ const formula=el('p','model-console-formula muted');
+ const n=k=>k in inputs?inputs[k].value:config[k];
+ function updateFormula(){
+  const m=inputs['mode'].value,rr=m==='hybrid_rerank'||inputs['rerank_enabled'].checked;
+  const name={lexical:'关键词检索',hybrid:'混合检索','hybrid_rerank':'混合检索+精排'}[m];
+  let text;
+  if(m==='lexical'){
+   text=`当前：${name} — 得分(score) = −BM25[标题列×${n('bm25_title_weight')}/正文列×${n('bm25_body_weight')}] + 标题命中加分(title_bonus=${n('title_bonus')}) + 已解决加分(resolved_bonus=${n('resolved_bonus')}) + 覆盖度×覆盖度权重(coverage_weight=${n('coverage_weight')}) + 标识符加分(identifier_bonus=${n('identifier_bonus')})×min(命中数,3)；覆盖度低于门槛(coverage_floor=${n('coverage_floor')})拒答，返回前 top_k=${n('top_k')} 条。`;
+  }else{
+   text=`当前：${name} — 得分(score) = RRF(rrf_k=${n('rrf_k')}) + 名次单位×加分[覆盖度(coverage_weight=${n('coverage_weight')})+标识符(identifier_bonus=${n('identifier_bonus')})+标题(title_bonus=${n('title_bonus')})+已解决(resolved_bonus=${n('resolved_bonus')})]；仅稠密召回且相似度低于门槛(dense_min_similarity=${n('dense_min_similarity')})丢弃`+
+    (rr?`，前 rerank_candidates=${n('rerank_candidates')} 块送精排，精排分低于门槛(rerank_min_score=${n('rerank_min_score')})拒答`:'')+
+    `；返回前 top_k=${n('top_k')} 条。`;
+  }
+  formula.textContent=text;
+ }
  const save=el('button','primary','保存配置');save.type='submit';
  const reset=el('button','ghost','恢复默认');reset.type='button';
  reset.onclick=()=>{for(const [key,,kind] of fields){if(key in (data.defaults||{})){if(kind==='checkbox')inputs[key].checked=!!data.defaults[key];else inputs[key].value=data.defaults[key];}}
   status.className='model-console-save-status';status.textContent='已填入默认值，点击保存生效。';};
  const footer=el('div','model-console-footer'),status=el('p','model-console-save-status');status.setAttribute('role','status');
- footer.append(save,reset,status);form.append(head,shell,note,footer);root.append(form);
- Object.values(inputs).forEach(input=>input.oninput=()=>{result.textContent='';status.textContent='';});
+ footer.append(save,reset,status);form.append(head,shell,note,formula,footer);root.append(form);
+ Object.values(inputs).forEach(input=>input.oninput=()=>{result.textContent='';status.textContent='';updateFormula();});
+ updateFormula();
  form.onsubmit=async event=>{event.preventDefault();save.disabled=true;status.className='model-console-save-status';status.textContent='正在保存…';
   try{
    const body={retrieval:{},expected_revision:data.revision};
