@@ -393,6 +393,13 @@ class Jobs:
         for provider in ('deepseek','zhipu','custom','bailian'):
             flags[provider+'_key_configured']=provider in revisions
             flags[provider+'_credential_revision']=revisions.get(provider,'')
+            if provider in revisions:
+                row=db.execute('SELECT ciphertext FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
+                try:
+                    from wen_ai_workspace.ai.credentials import decrypt
+                    flags[provider+'_key_hint']='…'+decrypt(row['ciphertext'])[-4:]
+                except Exception:
+                    pass
         return dict(config,**flags,configured=company=='中国旅游集团' or bool(db.execute('SELECT 1 FROM company_settings WHERE company=?',(company,)).fetchone()),credential_revision=revision,config_revision=config_revision)
 
     def settings(self, value=None, company='中国旅游集团'):

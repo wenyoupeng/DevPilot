@@ -106,7 +106,7 @@ class Inbox:
             row = db.execute("SELECT * FROM requests WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
             if not row:
                 return None
-            if row['company'] not in companies:
+            if row['company'] not in companies and row['source'] != 'admin_probe':
                 db.execute("UPDATE requests SET status='failed', error=?, updated=? WHERE id=?",
                            ('该公司未开放员工推理', now, row['id']))
                 return None
