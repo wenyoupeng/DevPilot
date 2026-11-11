@@ -12,6 +12,7 @@ function contentField(form,label,name,value='',multiline=false) {
 }
 function contentSelect(label,options,value) {
  const wrap=el('label','content-field',label),input=el('select');
+ input.setAttribute('aria-label',label);
  for(const [key,title] of options){const option=el('option','',title);option.value=key;input.append(option);}
  input.value=value;wrap.append(input);return {wrap,input};
 }
@@ -30,41 +31,50 @@ function contentEditor(title,build,onSave) {
 
 const promptScopes={public:'公共',company:'公司',private:'私有'};
 async function renderPrompts(root) {
- const valid=contentGuard(root),role=session.user.role;let round=0;
+ const valid=contentGuard(root),role=session.user.role;let round=0,categories=[];
  const toolbar=el('form','content-toolbar'),query=el('input');query.placeholder='搜索提示词';query.setAttribute('aria-label','搜索提示词');query.maxLength=200;
- const scope=contentSelect('范围',[['all','全部'],...Object.entries(promptScopes)],'all'),search=el('button','secondary','搜索');search.type='submit';toolbar.append(scope.wrap,query,search);
+ const scope=contentSelect('范围',[['all','全部'],...Object.entries(promptScopes)],'all'),category=contentSelect('分类',[['','全部分类']],'');
+ const search=el('button','secondary','搜索');search.type='submit';toolbar.append(scope.wrap,category.wrap,query,search);
  const layout=el('div','prompt-layout'),catalog=el('section','prompt-catalog'),detail=el('section','prompt-detail');catalog.setAttribute('aria-label','提示词列表');detail.setAttribute('aria-label','提示词详情');layout.append(catalog,detail);root.append(toolbar,layout);
  const edit=p=>contentEditor(p?.id?'编辑提示词':'自定义提示词',form=>{
   const title=contentField(form,'标题','title',p?.title);title.required=true;title.maxLength=100;
   const choices=role==='admin'?['private','public']:role==='owner'?['private','company']:['private'];
   const visibility=contentSelect('范围',choices.map(k=>[k,promptScopes[k]]),p?.scope||((choices.includes(scope.input.value)&&scope.input.value!=='all')?scope.input.value:'private'));
   if(p?.id)visibility.input.disabled=true;form.append(visibility.wrap,el('p','guide','公共：所有账号可见；公司：本公司可见；私有：仅本人可见。'));
+  const classification=contentField(form,'分类','category',p?.category||category.input.value||categories[0]||'自定义');classification.required=true;classification.maxLength=30;
+  const options=el('datalist');options.id='prompt-categories-'+crypto.randomUUID();classification.setAttribute('list',options.id);
+  for(const name of categories){const option=el('option');option.value=name;options.append(option);}form.append(options);
+  const summary=contentField(form,'用途说明','summary',p?.summary);summary.maxLength=300;
   const body=contentField(form,'提示词正文','body',p?.body,true);body.required=true;body.maxLength=16000;body.rows=14;
-  return ()=>({...p,title:title.value,scope:visibility.input.value,category:p?.category||'自定义',summary:p?.summary||'',body:body.value});
- },async value=>{await api('prompts/save',value);if(valid()){scope.input.value=value.scope;await load();toast('提示词已保存');}});
+  return ()=>({...p,title:title.value,scope:visibility.input.value,category:classification.value,summary:summary.value,body:body.value});
+ },async value=>{const saved=await api('prompts/save',value);if(valid()){scope.input.value=saved.scope;category.input.append(new Option(saved.category,saved.category));category.input.value=saved.category;await load();toast('提示词已保存');}});
  toolbar.append(button('自定义提示词',()=>edit(null),'primary'));
  function show(p) {
   if(!valid())return;detail.replaceChildren();
   for(const item of catalog.querySelectorAll('[data-prompt]')){const selected=item.dataset.prompt===p.id;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected));}
-  const heading=el('div','prompt-heading');heading.append(badge(promptScopes[p.scope]),el('h2','',p.title));detail.append(heading);
+  const heading=el('div','prompt-heading');heading.append(badge(promptScopes[p.scope]),badge(p.category,'gray'),el('h2','',p.title));
+  if(p.summary)heading.append(el('p','',p.summary));detail.append(heading);
   const editor=el('textarea','prompt-preview prompt-input');editor.value=p.body;editor.rows=14;editor.maxLength=16000;editor.setAttribute('aria-label','提示词正文，可直接修改');
   detail.append(el('p','muted','直接修改正文，一键复制。需要保留修改时请保存。'));
   const actions=el('div','content-actions');actions.append(button('一键复制',async()=>{await navigator.clipboard.writeText(editor.value);toast('提示词已复制');},'primary'));
-  if(p.can_edit)actions.append(button('保存修改',async()=>{p=await api('prompts/save',{...p,body:editor.value});toast('修改已保存');}),button('编辑标题',()=>edit({...p,body:editor.value}),'text-button'),button('删除',async()=>{if(!confirm('删除“'+p.title+'”？'))return;await api('prompts/delete',{id:p.id,revision:p.revision});if(valid()){await load();toast('提示词已删除');}},'text-button'));
-  if(p.scope!=='private')actions.append(button('另存为私有',()=>edit({title:p.title+'（我的副本）',scope:'private',body:editor.value}),'secondary'));
+  if(p.can_edit)actions.append(button('保存修改',async()=>{p=await api('prompts/save',{...p,body:editor.value});toast('修改已保存');}),button('编辑信息',()=>edit({...p,body:editor.value}),'text-button'),button('删除',async()=>{if(!confirm('删除“'+p.title+'”？'))return;await api('prompts/delete',{id:p.id,revision:p.revision});if(valid()){await load();toast('提示词已删除');}},'text-button'));
+  if(p.scope!=='private')actions.append(button('另存为私有',()=>edit({title:p.title+'（我的副本）',scope:'private',category:p.category,summary:p.summary,body:editor.value}),'secondary'));
   actions.append(button('恢复已保存内容',()=>{editor.value=p.body;},'text-button'));
   detail.append(editor,actions);
  }
  async function load() {
   const request=++round;search.disabled=true;
-  try{const data=await api('prompts?'+new URLSearchParams({q:query.value,scope:scope.input.value}));if(!valid()||request!==round)return;
+  try{const data=await api('prompts?'+new URLSearchParams({q:query.value,scope:scope.input.value,category:category.input.value}));if(!valid()||request!==round)return;
+   categories=data.categories;const selected=category.input.value;
+   category.input.replaceChildren(new Option('全部分类',''),...categories.map(name=>new Option(name,name)));
+   if(selected&&!categories.includes(selected)){category.input.value='';return await load();}category.input.value=selected;
    layout.classList.toggle('single-prompt',data.items.length<=1);catalog.replaceChildren(el('p','prompt-count',data.items.length+' 个提示词'));
-   for(const p of data.items){const b=button('',()=>show(p),'prompt-choice');b.dataset.prompt=p.id;b.append(el('strong','',p.title),el('small','',promptScopes[p.scope]));catalog.append(b);}
-   if(data.items.length)show(data.items[0]);else detail.replaceChildren(el('p','empty','这里还没有提示词，可以添加自定义内容。'));
+   for(const p of data.items){const b=button('',()=>show(p),'prompt-choice');b.dataset.prompt=p.id;b.append(el('strong','',p.title),el('small','',promptScopes[p.scope]+' · '+p.category));if(p.summary)b.append(el('span','',p.summary));catalog.append(b);}
+   if(data.items.length)show(data.items[0]);else detail.replaceChildren(el('p','empty',query.value||category.input.value?'没有匹配的提示词，请调整分类或搜索条件。':'这里还没有提示词，可以添加自定义内容。'));
   }finally{if(valid()&&request===round)search.disabled=false;}
  }
  toolbar.onsubmit=async e=>{e.preventDefault();try{await load();}catch(e){if(valid())toast(e.message);}};
- scope.input.onchange=async()=>{try{await load();}catch(e){if(valid())toast(e.message);}};await load();
+ scope.input.onchange=category.input.onchange=async()=>{try{await load();}catch(e){if(valid())toast(e.message);}};await load();
 }
 
 const todoStates={pending:'待办',doing:'进行中',done:'已完成'},todoPriorities={high:'P0',normal:'P1',low:'P2'};

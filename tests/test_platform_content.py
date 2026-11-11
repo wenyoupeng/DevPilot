@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse
 from wen_ai_workspace.auth.store import AuthStore
 from wen_ai_workspace.api.admin import AdminWeb
 from wen_ai_workspace.platform_content import Content, RevisionConflict
+from wen_ai_workspace.prompts import CODING_PROMPTS, PROMPT_CATEGORIES
 
 ORIGIN = 'https://39.105.127.172'
 PASS = 'Synthetic-content-password-2026'
@@ -17,7 +18,11 @@ ADMIN = {'username':'admin_one','role':'admin','company':None}
 
 def test_prompt_seed_edit_delete_and_restart(tmp_path):
     store = Content(tmp_path)
-    assert [p['id'] for p in store.prompts(ADMIN)['items']] == ['plan-review']
+    seeded = store.prompts(ADMIN)['items']
+    assert len(seeded) == 35 and seeded[0]['id'] == 'plan-review'
+    assert seeded[0]['category'] == 'Review'
+    assert len({p['id'] for p in seeded}) == 35
+    assert all(p['scope'] == 'public' for p in seeded)
     assert store.prompts(ADMIN,'审阅')['items']
     p = store.prompts(ADMIN,scope='public')['items'][0]
     updated = store.save_prompt(ADMIN,dict(p, body='<script>alert(1)</script> {{上下文}}'))
@@ -27,7 +32,8 @@ def test_prompt_seed_edit_delete_and_restart(tmp_path):
     with pytest.raises(RevisionConflict):
         store.delete_prompt(ADMIN,p)
     store.delete_prompt(ADMIN,updated)
-    assert not Content(tmp_path).prompts(ADMIN,scope='public')['items']
+    restarted = Content(tmp_path).prompts(ADMIN,scope='public')['items']
+    assert len(restarted) == 34 and all(p['id'] != 'plan-review' for p in restarted)
     with pytest.raises(ValueError):
         store.save_prompt(ADMIN,{'title':'','category':'研发','body':'content'})
 
@@ -194,6 +200,96 @@ def test_legacy_prompt_cleanup_keeps_custom_edits_and_todos(tmp_path):
         db.execute("INSERT INTO prompts(id,title,category,summary,body,revision,updated) VALUES('tmc-troubleshooting','旧模板','旧分类','','旧正文',1,0)")
     store = Content(tmp_path)
     prompts = store.prompts(ADMIN)['items']
-    assert {p['id'] for p in prompts} == {'plan-review',custom['id']}
+    assert {p['id'] for p in prompts} == {'plan-review',custom['id'],*(p[0] for p in CODING_PROMPTS)}
     assert next(p for p in prompts if p['id']=='plan-review')['body'] == '我自己修改的审阅说明'
     assert store.todos('admin_one')['items'][0]['id'] == todo['id']
+
+
+def test_coding_prompts_catalog_and_restart(tmp_path):
+    store = Content(tmp_path)
+    items = {p['id']: p for p in store.prompts(ADMIN)['items']}
+    assert len(CODING_PROMPTS) == 34
+    assert set(p[2] for p in CODING_PROMPTS) == set(PROMPT_CATEGORIES)
+    for ident, title, category, summary, body in CODING_PROMPTS:
+        p = items[ident]
+        assert (p['title'], p['category'], p['summary'], p['body']) == (title, category, summary, body)
+        assert summary and len(summary) <= 300 and len(body) <= 16000
+        assert not any(marker in summary + body for marker in ('来源：', 'https://x.com/', 'Asia/Shanghai'))
+    assert items['coding-claude-review-agent']['body'].startswith('---\nname: code-reviewer\n')
+    assert '[Feature X]' in items['coding-specification-draft']['body']
+    assert 'npx playwright test' in items['coding-playwright-tests']['body']
+    edited = store.save_prompt(ADMIN, dict(items['coding-expert-coder'], body='管理员修改'))
+    deleted = items['coding-test-engineer']
+    store.delete_prompt(ADMIN, deleted)
+    after = {p['id']: p for p in Content(tmp_path).prompts(ADMIN)['items']}
+    assert len(after) == 34 and deleted['id'] not in after
+    assert after[edited['id']] == edited
+
+
+@pytest.mark.parametrize('category', ['方案审阅', '我的审阅分类'])
+def test_coding_prompt_migration_preserves_existing_content(tmp_path, category):
+    store = Content(tmp_path)
+    review = store.prompts(ADMIN)['items'][0]
+    review = store.save_prompt(ADMIN, dict(review, title='管理员标题', body='管理员正文', category=category))
+    custom = store.save_prompt(ADMIN, {'title': '自定义', 'body': '自定义正文', 'scope': 'public'})
+    todo = store.save_todo(ADMIN['username'], {'title': '私人待办'})
+    with store.db() as db:
+        db.execute("DELETE FROM prompts WHERE id LIKE 'coding-%'")
+        db.execute("DELETE FROM content_meta WHERE name='coding-prompts-20261111-v1'")
+    upgraded = Content(tmp_path)
+    items = {p['id']: p for p in upgraded.prompts(ADMIN)['items']}
+    assert len(items) == 36
+    assert items[custom['id']] == custom
+    current = items['plan-review']
+    assert current['title'] == review['title'] and current['body'] == review['body']
+    assert current['category'] == ('Review' if category == '方案审阅' else category)
+    assert current['revision'] == review['revision'] + (category == '方案审阅')
+    assert upgraded.todos(ADMIN['username'])['items'][0] == todo
+    assert Content(tmp_path).prompts(ADMIN) == upgraded.prompts(ADMIN)
+
+
+def test_coding_migration_does_not_restore_deleted_plan(tmp_path):
+    store = Content(tmp_path)
+    store.delete_prompt(ADMIN, store.prompts(ADMIN)['items'][0])
+    with store.db() as db:
+        db.execute("DELETE FROM prompts WHERE id LIKE 'coding-%'")
+        db.execute("DELETE FROM content_meta WHERE name='coding-prompts-20261111-v1'")
+    assert len(Content(tmp_path).prompts(ADMIN)['items']) == 34
+
+
+def test_prompt_categories_filter_visible_scope_before_search(tmp_path):
+    store = Content(tmp_path)
+    member = {'username': 'member', 'role': 'viewer', 'company': '第一公司'}
+    owner = dict(member, username='owner', role='owner')
+    other = dict(owner, username='other', company='第二公司')
+    company = store.save_prompt(owner, {'title': '公司方法', 'body': '内容', 'scope': 'company', 'category': '公司分类'})
+    private = store.save_prompt(member, {'title': '个人方法', 'body': '内容', 'category': '个人分类'})
+    store.save_prompt(other, {'title': '其他公司', 'body': '内容', 'scope': 'company', 'category': '隐藏公司分类'})
+    store.save_prompt(owner, {'title': '他人私有', 'body': '内容', 'category': '隐藏个人分类'})
+    data = store.prompts(member, query='不存在')
+    assert not data['items']
+    assert data['categories'] == [*PROMPT_CATEGORIES, '个人分类', '公司分类']
+    assert store.prompts(member, category='个人分类')['items'] == [private]
+    assert store.prompts(member, query='方法', scope='company', category='公司分类')['items'] == [dict(company, can_edit=False)]
+    assert store.prompts(member, scope='public')['categories'] == list(PROMPT_CATEGORIES)
+    assert not store.prompts(member, scope='private', category='公司分类')['items']
+    assert store.prompts(member, scope='private')['categories'] == [*PROMPT_CATEGORIES, '个人分类']
+    for invalid in (None, 'x' * 31, '\x00'):
+        with pytest.raises(ValueError):
+            store.prompts(member, category=invalid)
+
+
+@pytest.mark.asyncio
+async def test_prompt_category_api_and_copy_metadata(content_app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN) as c:
+        headers = await login(c, 'member_one')
+        data = (await c.get('/api/admin/prompts', params={'scope': 'public', 'category': 'Review', 'q': '审阅 Plan'})).json()
+        assert [p['id'] for p in data['items']] == ['plan-review']
+        assert data['categories'] == list(PROMPT_CATEGORIES)
+        source = data['items'][0]
+        copy = {key: source[key] for key in ('title', 'category', 'summary', 'body')}
+        saved = await c.post('/api/admin/prompts/save', headers=headers, json=dict(copy, scope='private'))
+        assert saved.status_code == 200
+        assert all(saved.json()[key] == value for key, value in copy.items())
+        assert saved.json()['scope'] == 'private'
+        assert (await c.get('/api/admin/prompts', params={'category': 'x' * 31})).status_code == 400
