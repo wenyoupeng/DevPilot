@@ -326,7 +326,7 @@ class Router:
         self.jobs.event(self.job['id'], kind, payload)
 
     def __call__(self, prompt, schema, *_):
-        stage = 'select' if 'files' in schema.get('properties',{}) else 'answer'
+        stage = 'select' if {'files','query'} & schema.get('properties',{}).keys() else 'answer'
         while True:
             provider=self.provider; model=self.config[provider+'_model']
             allowed=self.config['retries'] if provider==self.config['provider'] else 1

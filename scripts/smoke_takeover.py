@@ -6,6 +6,8 @@ from wen_ai_workspace.ai.jobs import Jobs
 from wen_ai_workspace.ai.providers import Router, InferenceError, invoke
 from wen_ai_workspace.ai.worker import process_job, POLICY
 from wen_ai_workspace.knowledge.core import Knowledge
+from wen_ai_workspace.knowledge.context import retrieve_context, source_versions
+from wen_ai_workspace.knowledge.retrieval import RETRIEVAL_DEFAULTS
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='wen-takeover-smoke-') as folder:
@@ -25,7 +27,9 @@ if __name__=='__main__':
                     work_notes='完成连接池监控检查，发现两处连接未释放并修复。',conversation_id=first['conversation_id'])
             else:submitted=first
             job=jobs.claim();router=Router(jobs,job,root,'unused',POLICY,call=primary_quota)
-            result=process_job(job,kb,root,'unused',infer=router)
+            result=process_job(job,root,'unused',infer=router,
+                retrieve=lambda _,query:retrieve_context(kb,query,dict(RETRIEVAL_DEFAULTS,coverage_floor=0)),
+                validate=lambda _,sources:source_versions(kb,sources))
             result.update(provider=router.provider,model=router.config[router.provider+'_model'],attempts=router.attempts)
             jobs.finish(job['id'],result=result)
             assert result['provider']=='devin' and result['citations'], 'Missing grounded fallback result'

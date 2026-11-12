@@ -8,7 +8,6 @@ from test_http import service,headers,call
 from test_workflow import case
 from wen_ai_workspace.auth.store import AuthStore
 from wen_ai_workspace.ai.jobs import Jobs
-from wen_ai_workspace.ai.worker import catalog as ai_catalog
 from wen_ai_workspace.clients.catalog import catalog,VERSION
 
 
@@ -27,7 +26,7 @@ def test_company_member_sees_all_projects_and_shared(accounts):
     assert not kb.search('unregistered secret')['matches']
     assert kb.search('needle')['matches']
     assert kb.raw('项目/Docking/故障案例/b.md') and kb.raw('共享知识/common.md')
-    assert any('/finance/' in r['path'] for r in ai_catalog(kb)[0])
+    assert any('/finance/' in path for path in kb._notes())
     restarted=AuthStore(s.store.path.parent,s.store.legacy_file)
     assert restarted.company('qa_viewer',company)['projects']==info['projects']
 

@@ -46,11 +46,28 @@ class Tenants:
         if self.legacy_check() and company==DEFAULT and os.environ.get('KB_LEGACY_BEARER')=='1':
             info=next(c for c in self.store.companies() if c['name']==DEFAULT)
         else:info=self.store.company(owner,company)
+        kb=self._registered_library(company,info)
+        return company,info,kb
+
+    def _registered_library(self,company,info):
         root=self.root if company==DEFAULT else self.root.parent/company
         kb=Knowledge(root,self.state,enforce_quota=False,
             allowed_projects=set(info['projects'].values()),shared_read=True)
         kb.company=company
-        return company,info,kb
+        return kb
+
+    def retrieval_scope(self,owner,company):
+        """Internal QA/index scope; platform chat rights never become MCP business rights."""
+        company=segment(company)
+        with self.store.db() as db:
+            account=db.execute('SELECT role FROM users WHERE username=? AND enabled=1 AND identity_version=1',(owner,)).fetchone()
+        if not account or account['role']!='admin':
+            return self.scope(owner,company)
+        if self.company_check():
+            raise ValueError('平台管理员不能通过公司 Key 访问业务知识')
+        info=next((c for c in self.store.companies() if c['name']==company),None)
+        if not info:raise ValueError('请选择已登记的目标公司')
+        return company,info,self._registered_library(company,info)
 
     def authorize_write(self,owner,company,path):
         company,info,_=self.scope(owner,company)

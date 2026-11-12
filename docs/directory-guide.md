@@ -377,7 +377,7 @@
 | [src/wen_ai_workspace/ai/inbox.py](../src/wen_ai_workspace/ai/inbox.py) | 推理请求收件箱：员工（生产者）和 AI 服务（消费者）之间唯一共享的东西。 |
 | [src/wen_ai_workspace/ai/jobs.py](../src/wen_ai_workspace/ai/jobs.py) | 管理固定SQLite队列、私有会话、事件、配置和任务生命周期。 |
 | [src/wen_ai_workspace/ai/providers.py](../src/wen_ai_workspace/ai/providers.py) | 适配两个CLI协议，隔离凭据、脱敏错误并控制重试接管。 |
-| [src/wen_ai_workspace/ai/worker.py](../src/wen_ai_workspace/ai/worker.py) | 选择资料、读取原文、调用模型并验证回答引用。 |
+| [src/wen_ai_workspace/ai/worker.py](../src/wen_ai_workspace/ai/worker.py) | 通过统一检索获取章节证据、调用模型并验证原始行号引用。 |
 | [src/wen_ai_workspace/ai/zhipu.py](../src/wen_ai_workspace/ai/zhipu.py) | Official documented text model candidates; this is not an account entitlement list. |
 | [src/wen_ai_workspace/api/__init__.py](../src/wen_ai_workspace/api/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/api/accounts.py](../src/wen_ai_workspace/api/accounts.py) | Control-plane routes and company-scoped account administration. |
@@ -402,7 +402,9 @@
 | [src/wen_ai_workspace/employees/worker.py](../src/wen_ai_workspace/employees/worker.py) | Dedicated serial browser worker, entirely separate from AI conversation history. |
 | [src/wen_ai_workspace/evaluation.py](../src/wen_ai_workspace/evaluation.py) | Bounded, read-only evaluation archives and a shared export contract (stdlib only). |
 | [src/wen_ai_workspace/knowledge/__init__.py](../src/wen_ai_workspace/knowledge/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/wen_ai_workspace/knowledge/bridge.py](../src/wen_ai_workspace/knowledge/bridge.py) | 在MCP进程提供按任务租约授权的本机Unix socket检索入口。 |
 | [src/wen_ai_workspace/knowledge/chunking.py](../src/wen_ai_workspace/knowledge/chunking.py) | Markdown chunking strategies for the hybrid index (retrieval plan section 6). |
+| [src/wen_ai_workspace/knowledge/context.py](../src/wen_ai_workspace/knowledge/context.py) | 将统一检索命中扩展为有界原文章节，保留行号和版本。 |
 | [src/wen_ai_workspace/knowledge/core.py](../src/wen_ai_workspace/knowledge/core.py) | 限制知识库路径和读写范围，防止链接穿越和覆盖原文。 |
 | [src/wen_ai_workspace/knowledge/export.py](../src/wen_ai_workspace/knowledge/export.py) | 导入已确认收件箱并导出供公共服务读取的只读镜像。 |
 | [src/wen_ai_workspace/knowledge/git_identity.py](../src/wen_ai_workspace/knowledge/git_identity.py) | Conservative, offline normalization of Git remote identities. |
@@ -415,7 +417,8 @@
 | [src/wen_ai_workspace/knowledge/tenants.py](../src/wen_ai_workspace/knowledge/tenants.py) | 公司授权、固定写入结构、预览收据与幂等提交。 |
 | [src/wen_ai_workspace/knowledge/vectors.py](../src/wen_ai_workspace/knowledge/vectors.py) | Milvus Lite per-company hybrid index plus Bailian embed/rerank clients. |
 | [src/wen_ai_workspace/platform_content.py](../src/wen_ai_workspace/platform_content.py) | Shared prompt catalog and account-private platform administrator todos. |
-| [src/wen_ai_workspace/prompts.py](../src/wen_ai_workspace/prompts.py) | A single, editable review starter for the prompt square. |
+| [src/wen_ai_workspace/premium_prompts.py](../src/wen_ai_workspace/premium_prompts.py) | Curated public prompt content, imported as data rather than instructions. |
+| [src/wen_ai_workspace/prompts.py](../src/wen_ai_workspace/prompts.py) | Built-in, editable public prompts for the prompt square. |
 | [src/wen_ai_workspace/proxy/__init__.py](../src/wen_ai_workspace/proxy/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/proxy/control.py](../src/wen_ai_workspace/proxy/control.py) | Privileged-by-identity local Mihomo bridge; the web service never reads proxy credentials. |
 | [src/wen_ai_workspace/skills/__init__.py](../src/wen_ai_workspace/skills/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
@@ -481,6 +484,7 @@
 | [tests/test_project_keys.py](../tests/test_project_keys.py) | 验证 project / keys 的行为和异常边界。 |
 | [tests/test_proxy_control.py](../tests/test_proxy_control.py) | 验证 proxy / control 的行为和异常边界。 |
 | [tests/test_retired_personas.py](../tests/test_retired_personas.py) | 验证 retired / personas 的行为和异常边界。 |
+| [tests/test_retrieval_bridge.py](../tests/test_retrieval_bridge.py) | 验证 retrieval / bridge 的行为和异常边界。 |
 | [tests/test_search_audit.py](../tests/test_search_audit.py) | 验证 search / audit 的行为和异常边界。 |
 | [tests/test_skills.py](../tests/test_skills.py) | 验证 skills 的行为和异常边界。 |
 | [tests/test_skills_http.py](../tests/test_skills_http.py) | 验证 skills / http 的行为和异常边界。 |
