@@ -1,6 +1,6 @@
 'use strict';
 
-function disposeContent(){document.querySelectorAll('.content-editor,.prompt-reader').forEach(d=>d.remove());}
+function disposeContent(){document.querySelectorAll('.content-editor').forEach(d=>d.remove());}
 
 function contentGuard(root) {
  const epoch=navigationEpoch, actor=session.user.username;
@@ -31,18 +31,18 @@ function contentEditor(title,build,onSave) {
 
 const promptScopes={public:'公共',company:'公司',private:'私有'};
 async function renderPrompts(root) {
- const valid=contentGuard(root),role=session.user.role;let round=0,categories=[],selectedCategory='';
+ const valid=contentGuard(root),role=session.user.role;let round=0,categories=[],selectedCategory='',selectedId=null,busy=false;
+ let canLeave=()=>!busy;
  const categoryBar=el('div','prompt-categories');categoryBar.setAttribute('role','group');categoryBar.setAttribute('aria-label','提示词分类');
  const toolbar=el('form','content-toolbar'),query=el('input');query.placeholder='搜索提示词';query.setAttribute('aria-label','搜索提示词');query.maxLength=200;
- const scope=contentSelect('范围',[['all','全部'],...Object.entries(promptScopes)],'all');
- const search=el('button','secondary','搜索');search.type='submit';toolbar.append(scope.wrap,query,search);
- const layout=el('div','prompt-library'),catalog=el('section','prompt-directory'),detail=el('section','prompt-detail');catalog.setAttribute('aria-label','提示词列表');detail.setAttribute('aria-label','提示词详情');layout.append(catalog);root.append(categoryBar,toolbar,layout);
+ const search=el('button','secondary','搜索');search.type='submit';toolbar.append(query,search);
+ const layout=el('div','prompt-layout prompt-workspace'),catalog=el('section','prompt-catalog'),detail=el('section','prompt-detail');catalog.setAttribute('aria-label','提示词列表');detail.setAttribute('aria-label','提示词详情');layout.append(catalog,detail);root.append(categoryBar,toolbar,layout);
  function showCategories() {
   const focused=categoryBar.contains(document.activeElement)?document.activeElement.dataset.category:undefined;
   categoryBar.replaceChildren(el('span','prompt-category-label','分类'));
   for(const [value,label] of [['','全部'],...categories.map(name=>[name,name])]){
    const choice=el('button','prompt-category',label);choice.type='button';
-   choice.onclick=async()=>{selectedCategory=value;try{await load();}catch(e){if(valid())toast(e.message);}};
+   choice.onclick=async()=>{if(!canLeave())return;selectedCategory=value;try{await load();}catch(e){if(valid())toast(e.message);}};
    choice.dataset.category=value;choice.setAttribute('aria-pressed',String(value===selectedCategory));categoryBar.append(choice);
    if(value===focused)choice.focus({preventScroll:true});
   }
@@ -50,7 +50,7 @@ async function renderPrompts(root) {
  const edit=(p,onSaved)=>contentEditor(p?.id?'编辑提示词':'自定义提示词',form=>{
   const title=contentField(form,'标题','title',p?.title);title.required=true;title.maxLength=100;
   const choices=role==='admin'?['private','public']:role==='owner'?['private','company']:['private'];
-  const visibility=contentSelect('范围',choices.map(k=>[k,promptScopes[k]]),p?.scope||((choices.includes(scope.input.value)&&scope.input.value!=='all')?scope.input.value:'private'));
+  const visibility=contentSelect('范围',choices.map(k=>[k,promptScopes[k]]),p?.scope||'private');
   if(p?.id)visibility.input.disabled=true;form.append(visibility.wrap,el('p','guide','公共：所有账号可见；公司：本公司可见；私有：仅本人可见。'));
   const classification=contentField(form,'分类','category',p?.category||selectedCategory||categories[0]||'自定义');classification.required=true;classification.maxLength=30;
   const options=el('datalist');options.id='prompt-categories-'+crypto.randomUUID();classification.setAttribute('list',options.id);
@@ -58,46 +58,41 @@ async function renderPrompts(root) {
   const summary=contentField(form,'用途说明','summary',p?.summary);summary.maxLength=300;
   const body=contentField(form,'提示词正文','body',p?.body,true);body.required=true;body.maxLength=16000;body.rows=14;
   return ()=>({...p,title:title.value,scope:visibility.input.value,category:classification.value,summary:summary.value,body:body.value});
- },async value=>{const saved=await api('prompts/save',value);if(valid()){if(onSaved)onSaved(saved);scope.input.value=saved.scope;selectedCategory=saved.category;await load();toast('提示词已保存');}});
- toolbar.append(button('自定义提示词',()=>edit(null),'primary'));
+ },async value=>{const saved=await api('prompts/save',value);if(valid()){if(onSaved)onSaved(saved);selectedId=saved.id;selectedCategory=saved.category;await load();toast('提示词已保存');}});
+ toolbar.append(button('自定义提示词',()=>{if(canLeave())edit(null);},'primary'));
  function show(p) {
-  if(!valid())return;detail.replaceChildren();
-  document.querySelectorAll('.prompt-reader').forEach(d=>d.remove());
-  const reader=el('dialog','prompt-reader'),readerHead=el('div','prompt-reader-head');
-  reader.setAttribute('aria-label',p.title);
-  let busy=false;
-  const canClose=()=>!busy&&(editor.value===p.body||confirm('有未保存的修改，确定关闭？'));
-  readerHead.append(el('span','','提示词详情'),button('关闭',()=>{if(canClose())reader.close();},'text-button'));
-  reader.oncancel=e=>{if(!canClose())e.preventDefault();};
-  reader.append(readerHead,detail);reader.onclose=()=>reader.remove();document.body.append(reader);reader.showModal();
+  if(!valid())return;selectedId=p?.id||null;detail.replaceChildren();canLeave=()=>!busy;
+  for(const item of catalog.querySelectorAll('[data-prompt]')){const chosen=item.dataset.prompt===selectedId;item.classList.toggle('selected',chosen);item.setAttribute('aria-pressed',String(chosen));}
+  if(!p){detail.append(el('p','empty','没有匹配的提示词，请调整分类或搜索条件。'));return;}
   const heading=el('div','prompt-heading');heading.append(badge(promptScopes[p.scope]),badge(p.category,'gray'),el('h2','',p.title));
   if(p.summary)heading.append(el('p','',p.summary));detail.append(heading);
   const editor=el('textarea','prompt-preview prompt-input');editor.value=p.body;editor.rows=14;editor.maxLength=16000;editor.setAttribute('aria-label','提示词正文，可直接修改');
+  canLeave=()=>!busy&&(editor.value===p.body||confirm('有未保存的修改，确定切换？'));
   detail.append(el('p','muted','直接修改正文，一键复制。需要保留修改时请保存。'));
   const actions=el('div','content-actions');actions.append(button('一键复制',async()=>{await navigator.clipboard.writeText(editor.value);toast('提示词已复制');},'primary'));
   async function mutate(action){if(busy)return;busy=true;editor.readOnly=true;try{await action();}finally{busy=false;editor.readOnly=false;}}
-  if(p.can_edit)actions.append(button('保存修改',()=>mutate(async()=>{p=await api('prompts/save',{...p,body:editor.value});editor.value=p.body;if(valid())await load();toast('修改已保存');})),button('编辑信息',()=>{if(!busy)edit({...p,body:editor.value},()=>reader.close());},'text-button'),button('删除',()=>mutate(async()=>{if(!confirm('删除“'+p.title+'”？'))return;await api('prompts/delete',{id:p.id,revision:p.revision});reader.close();if(valid()){await load();toast('提示词已删除');}}),'text-button'));
-  if(p.scope!=='private')actions.append(button('另存为私有',()=>edit({title:p.title+'（我的副本）',scope:'private',category:p.category,summary:p.summary,body:editor.value}),'secondary'));
+  if(p.can_edit)actions.append(button('保存修改',()=>mutate(async()=>{p=await api('prompts/save',{...p,body:editor.value});editor.value=p.body;if(valid())await load();toast('修改已保存');})),button('编辑信息',()=>{if(!busy)edit({...p,body:editor.value});},'text-button'),button('删除',()=>mutate(async()=>{if(!confirm('删除“'+p.title+'”？'))return;await api('prompts/delete',{id:p.id,revision:p.revision});if(valid()){await load();toast('提示词已删除');}}),'text-button'));
+  if(p.scope!=='private')actions.append(button('另存为私有',()=>{if(!busy)edit({title:p.title+'（我的副本）',scope:'private',category:p.category,summary:p.summary,body:editor.value});},'secondary'));
   actions.append(button('恢复已保存内容',()=>{editor.value=p.body;},'text-button'));
-  detail.append(editor,actions);
+  detail.append(actions,editor);
  }
  async function load() {
-  const request=++round;search.disabled=true;categoryBar.setAttribute('aria-busy','true');
-  try{const data=await api('prompts?'+new URLSearchParams({q:query.value,scope:scope.input.value,category:selectedCategory}));if(!valid()||request!==round)return;
+  const request=++round;search.disabled=true;detail.inert=true;categoryBar.setAttribute('aria-busy','true');
+  try{const data=await api('prompts?'+new URLSearchParams({q:query.value,scope:'all',category:selectedCategory}));if(!valid()||request!==round)return;
    categories=data.categories;
    if(selectedCategory&&!categories.includes(selectedCategory)){selectedCategory='';return await load();}showCategories();
    catalog.replaceChildren(el('p','prompt-count',(selectedCategory||'全部提示词')+' · '+data.items.length+' 条'));
    for(const p of data.items){
-    const row=el('article','prompt-entry'),b=button('',()=>show(p),'prompt-entry-main');b.dataset.prompt=p.id;
-    b.append(el('small','prompt-entry-category',p.category),el('strong','',p.title));if(p.summary)b.append(el('span','',p.summary));
-    const actions=el('div','prompt-entry-actions');actions.append(el('span','muted',promptScopes[p.scope]),button('复制',async()=>{await navigator.clipboard.writeText(p.body);toast('提示词已复制');},'secondary'),button('查看',()=>show(p),'text-button'));
-    row.append(b,actions);catalog.append(row);
+    const choice=button('',()=>{if(selectedId!==p.id&&canLeave())show(p);},'prompt-choice');choice.dataset.prompt=p.id;
+    choice.append(el('small','',p.category+' · '+promptScopes[p.scope]),el('strong','',p.title));
+    if(p.summary)choice.append(el('span','',p.summary));catalog.append(choice);
    }
-   if(!data.items.length)catalog.append(el('p','empty',query.value||selectedCategory?'没有匹配的提示词，请调整分类或搜索条件。':'这里还没有提示词，可以添加自定义内容。'));
-  }finally{if(valid()&&request===round){search.disabled=false;categoryBar.setAttribute('aria-busy','false');}}
+   if(!data.items.length)catalog.append(el('p','empty','没有匹配的提示词。'));
+   show(data.items.find(p=>p.id===selectedId)||data.items[0]);
+  }finally{if(valid()&&request===round){search.disabled=false;detail.inert=false;categoryBar.setAttribute('aria-busy','false');}}
  }
- toolbar.onsubmit=async e=>{e.preventDefault();try{await load();}catch(e){if(valid())toast(e.message);}};
- scope.input.onchange=async()=>{try{await load();}catch(e){if(valid())toast(e.message);}};await load();
+ toolbar.onsubmit=async e=>{e.preventDefault();if(!canLeave())return;try{await load();}catch(e){if(valid())toast(e.message);}};
+ await load();
 }
 
 const todoStates={pending:'待办',doing:'进行中',done:'已完成'},todoPriorities={high:'P0',normal:'P1',low:'P2'};
