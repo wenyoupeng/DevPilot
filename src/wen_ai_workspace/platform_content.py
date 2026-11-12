@@ -7,6 +7,7 @@ import time
 from starlette.responses import JSONResponse
 
 from .prompts import CODING_PROMPTS, DEFAULT_PROMPTS, PROMPT_CATEGORIES, RETIRED_PROMPTS
+from .premium_prompts import PREMIUM_PROMPTS
 
 
 class RevisionConflict(ValueError):
@@ -68,6 +69,15 @@ class Content:
                 db.execute("UPDATE prompts SET category='Review',revision=revision+1,updated=? "
                            "WHERE id='plan-review' AND category='方案审阅'", (now,))
                 db.execute("INSERT INTO content_meta VALUES('coding-prompts-20261111-v1')")
+            if not db.execute("SELECT 1 FROM content_meta WHERE name='premium-prompts-20261111-v1'").fetchone():
+                # Explicitly authorized catalog replacement across all scopes, once only.
+                # The release installer backs up this entire database before startup.
+                db.execute('DELETE FROM prompts')
+                db.executemany('INSERT INTO prompts'
+                               '(id,title,category,summary,body,revision,updated,scope,owner,company) '
+                               "VALUES(?,?,?,?,?,1,?,'public','','')",
+                               [(*p, time.time()) for p in PREMIUM_PROMPTS])
+                db.execute("INSERT INTO content_meta VALUES('premium-prompts-20261111-v1')")
         self.path.chmod(0o600)
 
     @contextmanager
