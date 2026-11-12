@@ -2,6 +2,7 @@
 Description=Private primary/fallback AI knowledge and report worker
 After=network-online.target kb-mcp.service
 Wants=network-online.target
+Requires=kb-mcp.service
 
 [Service]
 User=agentops
@@ -12,7 +13,7 @@ Environment=CODEX_HOME=/home/agentops/.codex
 Environment=KB_AI_QUEUE=/var/lib/kb-ai-queue
 Environment=KB_AI_REQUIRE_PINNED=1
 Environment=KB_AI_RUN=/var/lib/kb-ai-run
-Environment=KB_ROOT=/var/lib/kb-mcp-library/中国旅游集团
+Environment=KB_RETRIEVAL_SOCKET=/run/kb-retrieval/retrieval.sock
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=KB_CODEX_BINARY=/home/agentops/.local/share/codex/0.163.0/package/vendor/x86_64-unknown-linux-musl/bin/codex
 ExecStart=/opt/kb-mcp/venv/bin/python /opt/kb-mcp/ai_worker.py
@@ -26,7 +27,7 @@ BindReadOnlyPaths=/home/agentops/.local/share/codex /home/agentops/.local/share/
 BindPaths=/home/agentops/.codex
 ProtectSystem=strict
 ReadWritePaths=/var/lib/kb-ai-queue /var/lib/kb-ai-run /home/agentops/.codex
-InaccessiblePaths=/opt/agent-kb /var/lib/kb-mcp /var/lib/kb-mcp-inbox /etc/kb-mcp /var/lib/kb-mcp-export /var/lib/kb-https /etc/kb-https
+InaccessiblePaths=/opt/agent-kb /var/lib/kb-mcp /var/lib/kb-mcp-library /var/lib/kb-mcp-inbox /etc/kb-mcp /var/lib/kb-mcp-export /var/lib/kb-https /etc/kb-https
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

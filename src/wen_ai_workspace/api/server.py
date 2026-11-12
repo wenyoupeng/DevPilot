@@ -344,6 +344,8 @@ from wen_ai_workspace.knowledge.tenants import Tenants
 tenants = Tenants(store,ROOT,INBOX,STATE,lambda:legacy_principal.get(),lambda:key_company.get())
 # Backend can publish only an inert roster; bridge validates names and provisions fixed roots.
 tenants.publish()
+from wen_ai_workspace.knowledge.bridge import install as install_retrieval, job_context
+install_retrieval(inner, lambda request: job_context(ai_jobs(), store, tenants, request))
 
 
 class BearerGate:

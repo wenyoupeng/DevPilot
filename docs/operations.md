@@ -28,6 +28,8 @@
 4. 安装器停止两个服务，备份代码与 SQLite，更新包和 worker 的 Devin 最小必要挂载，迁移表，再验证服务和心跳；失败自动恢复备份。
 5. 验证公网登录、原MCP工具、流式问答、Devin接管与知识库状态。
 
+统一问答检索使用 `kb-mcp-ai.conf` 的 `RuntimeDirectory=kb-retrieval` 创建 `/run/kb-retrieval`；MCP 与 worker 的 `KB_RETRIEVAL_SOCKET` 必须一致。MCP 在 ASGI 启动时创建 socket，并用已安装的 `/usr/bin/setfacl` 授予 agentops 访问权。通信层无需新增 Python 依赖或独立服务；Milvus 混合检索仍要求服务环境具备固定版本的 vectors 依赖和公司索引。启动失败时先核对运行目录所有者、socket ACL 和两个服务的环境变量；不要给 worker 开放 `/var/lib/kb-mcp` 或知识镜像。通信失败会明确报错，Milvus 或 embedding 不可用则由统一检索入口返回 `fallback_lexical`。
+
 该升级入口针对已部署的托管服务器，要求 `/opt/kb-mcp/.kb-mcp-managed`；不把历史引导脚本当作新机器完整安装器。`ops/linux/legacy` 仅供追溯，不能直接运行于当前包布局。
 
 服务器应用源码仓库位于 `/opt/agent-kb/wen-ai-workspace`，与知识库正文仓库独立。后续先确认工作区干净，再 `git pull --ff-only`、核对目标提交并构建发布；使用与本地已审查版本一致的启动器校验值运行安装器，不能只拉取源码而跳过服务发布。
