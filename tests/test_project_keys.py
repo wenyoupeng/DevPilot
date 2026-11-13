@@ -80,7 +80,7 @@ async def test_key_eval_adapter_cannot_manage_settings_or_create_sessions(accoun
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
         r=await c.get('/client/eval/settings',headers=h);assert r.status_code==200 and not r.headers.get('set-cookie')
         config=r.json()
-        assert (await c.post('/client/eval/settings',headers=h,json={'provider':'devin'})).status_code==403
+        assert (await c.post('/client/eval/settings',headers=h,json={'provider':'magpie'})).status_code==403
         r=await c.post('/client/eval/jobs',headers=h,json={'kind':'ask','question':'isolated eval','expected_config_revision':config['config_revision']})
         assert r.status_code==200,r.text
         assert s.ai_jobs().result('qa_admin',r.json()['job_id'])['source']=='eval'

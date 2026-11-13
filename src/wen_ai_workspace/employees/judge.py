@@ -4,14 +4,14 @@
   1. SCHEMA        —— 规定模型必须输出什么格式
   2. build_prompt  —— 拼出发给模型的提示词
   3. check         —— 校验模型输出，丢掉编造的证据
-真正调用模型由平台已有的 ai/providers.invoke 完成。
+真正调用模型由平台已有的推理适配层（ai/providers.Router + HTTP 引擎）完成。
 """
 import json
 
 LEVELS = ['高', '中', '低']
 
 # JSON Schema：相当于 C# 里给反序列化目标定义一个严格的 record。
-# 模型输出不符合这个结构，平台的 invoke() 会直接判定失败。
+# 模型输出不符合这个结构，平台的推理适配层会直接判定失败。
 SCHEMA = {
     'type': 'object',
     'additionalProperties': False,  # 不允许多余字段

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import time
 import httpx
@@ -203,7 +204,7 @@ def test_github_credentials_rejected(prefix):
     assert sensitive_text(prefix+'SyntheticCredential1234567890')
 
 
-def test_devin_inherited_cursor_http_gets_explicit_user_bridge(tmp_path,monkeypatch):
+def test_devin_inherited_cursor_http_gets_explicit_user_bridge(tmp_path,monkeypatch,win_registry):
     from wen_ai_workspace.clients import install
     import subprocess
     home=tmp_path/'home';home.mkdir();app=tmp_path/'app';app.mkdir()
@@ -236,6 +237,7 @@ def test_registered_client_path_locates_profile_independently_of_appdata(tmp_pat
     from wen_ai_workspace.clients import install
     root=tmp_path/'registered'/'WenKnowledge';root.mkdir(parents=True)
     (root/'client.json').write_text(json.dumps({'knowledge_path':'中国旅游集团'}),encoding='utf-8')
+    monkeypatch.setattr(install,'user_env',lambda name:os.environ.get(name,''))
     monkeypatch.setenv('WEN_KB_CLIENT',str(root/'wen-kb-client.py'))
     monkeypatch.setenv('APPDATA',str(tmp_path/'other'))
     assert install.home_dir()==root
@@ -256,5 +258,6 @@ def test_colocated_invalid_profile_never_falls_back_to_other_company(tmp_path,mo
 @pytest.mark.parametrize('registered',['relative/WenKnowledge/wen-kb-client.py','/tmp/unrelated/helper.py'])
 def test_invalid_registered_client_path_is_rejected(registered,monkeypatch):
     from wen_ai_workspace.clients import install
+    monkeypatch.setattr(install,'user_env',lambda name:os.environ.get(name,''))
     monkeypatch.setenv('WEN_KB_CLIENT',registered)
     with pytest.raises(ValueError,match='WEN_KB_CLIENT'):install.home_dir()

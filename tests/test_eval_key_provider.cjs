@@ -26,7 +26,7 @@ test('问答 Provider 使用 Key 评测接口，配置失败后可恢复', async
     if (url.endsWith('/settings')) {
       settings++;
       if (settings===1) throw Error('temporary offline');
-      return {ok:true,status:200,json:async()=>({provider:'codex',codex_model:'model',config_revision:'a'.repeat(64)})};
+      return {ok:true,status:200,json:async()=>({provider:'magpie',magpie_model:'devin/swe-2',config_revision:'a'.repeat(64)})};
     }
     if (url.endsWith('/jobs')) {
       assert.equal(JSON.parse(options.body).source,'eval');

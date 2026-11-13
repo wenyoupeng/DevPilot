@@ -34,40 +34,58 @@ def test_secret_encrypted_not_in_snapshot_and_rotation_revokes(queue):
     with pytest.raises(ValueError,match='更换'):queue.api_key(snapshot['credential_revision'])
     with pytest.raises(ValueError,match='变化'):
         queue.submit('alice','ask','test',source='eval',expected_config_revision=config['config_revision'])
-    cleared=queue.settings({'provider':'codex','clear_deepseek_key':True})
+    cleared=queue.settings({'provider':'magpie','magpie_api_key':'m','clear_deepseek_key':True})
     assert not cleared['deepseek_key_configured']
 
 
-@pytest.mark.parametrize('provider', ['codex','devin','deepseek'])
+@pytest.mark.parametrize('provider', ['magpie','deepseek','zhipu'])
 def test_explicit_provider_model_used_at_all_stages(queue,provider):
     values={'provider':provider,'fallback_enabled':False,'retries':0,
-            'codex_model':'my-codex','devin_model':'my-devin','deepseek_model':'my-deepseek'}
-    if provider=='deepseek':values['deepseek_api_key']='synthetic-deepseek-test-key'
-    queue.settings(values);queue.open_circuit(900)
+            'magpie_model':'my-magpie','zhipu_model':'my-zhipu','deepseek_model':'my-deepseek',
+            provider+'_api_key':'synthetic-key-for-'+provider}
+    queue.settings(values)
     queue.submit('alice','ask','test');job=queue.claim();calls=[]
     def call(engine,model,*args,**kwargs):calls.append((engine,model));return {'files':[]}
-    router=Router(queue,job,queue.directory,'unused','policy',call=call)
+    router=Router(queue,job,queue.directory,'policy',call=call)
     router('select',{'properties':{'files':{}}});router('answer',{})
     assert calls==[(provider,'my-'+provider)]*2
 
 
 def test_strict_choice_does_not_fall_back(queue):
-    queue.settings({'provider':'codex','fallback_enabled':False,'retries':0})
+    queue.settings({'provider':'magpie','magpie_api_key':'m','fallback_enabled':False,'retries':0})
     queue.submit('alice','ask','test');job=queue.claim();calls=[]
     def fail(provider,*args,**kwargs):calls.append(provider);raise InferenceError('quota exhausted',provider)
-    with pytest.raises(InferenceError):Router(queue,job,queue.directory,'unused','policy',call=fail)('answer',{})
-    assert calls==['codex']
+    with pytest.raises(InferenceError):Router(queue,job,queue.directory,'policy',call=fail)('answer',{})
+    assert calls==['magpie']
 
 
 def test_configuration_snapshot_and_compare_and_swap(queue):
     old=queue.settings();queue.submit('alice','ask','test')
-    queue.settings({'provider':'devin','devin_model':'another-model','expected_config_revision':old['config_revision']})
+    queue.settings({'provider':'deepseek','deepseek_api_key':'synthetic-deepseek-key','deepseek_model':'another-model','expected_config_revision':old['config_revision']})
     with pytest.raises(ValueError,match='刷新'):
-        queue.settings({'provider':'codex','expected_config_revision':old['config_revision']})
-    job=queue.claim();assert json.loads(job['config'])['provider']=='codex'
-    with pytest.raises(ValueError):queue.settings({'provider':'shell'})
-    with pytest.raises(ValueError):queue.settings({'deepseek_model':'bad;curl'})
-    with pytest.raises(ValueError):queue.settings({'provider':'deepseek'})
+        queue.settings({'provider':'magpie','expected_config_revision':old['config_revision']})
+    job=queue.claim();assert json.loads(job['config'])['provider']=='magpie'
+    for bad in [{'provider':'shell'},{'provider':'codex'},{'provider':'devin'},{'codex_model':'x'},{'devin_model':'x'},
+                {'deepseek_model':'bad;curl'},{'provider':'zhipu'},{'magpie_base_url':'https://example.com'}]:
+        with pytest.raises(ValueError):queue.settings(bad)
+
+
+def test_legacy_codex_devin_settings_read_as_magpie(queue):
+    with queue.db() as db:
+        db.execute("UPDATE company_settings SET value=? WHERE company='中国旅游集团'",
+                   (json.dumps({'provider':'codex','codex_model':'gpt-6-luna','devin_model':'swe-2-high','retries':1}),))
+    config=queue.settings()
+    assert config['provider']=='magpie' and 'codex_model' not in config and 'devin_model' not in config
+    assert config['retries']==1
+    # A historical job snapshot with a CLI provider also routes to magpie.
+    submitted=queue.submit('alice','ask','test')
+    with queue.db() as db:
+        db.execute("UPDATE jobs SET config=? WHERE id=?",
+                   (json.dumps({'provider':'devin','devin_model':'swe-2-high'}),submitted['job_id']))
+    assert queue.result('alice',submitted['job_id'])['provider']=='magpie'
+    job=queue.claim()
+    router=Router(queue,job,queue.directory,'policy',call=lambda *a,**k:{'files':[]})
+    assert router.provider=='magpie' and router.config['magpie_model']=='devin/swe-2'
 
 
 def response_stream(content,finish='stop',done=True):
@@ -86,7 +104,7 @@ def test_deepseek_stream_json_and_no_tool_or_key_in_content(tmp_path):
         assert request.url==httpx.URL('https://api.deepseek.com/chat/completions')
         assert 'synthetic-test-key' not in request.content.decode() and 'tools' not in body
         return httpx.Response(200,content=response_stream(json.dumps({'markdown':'你好，世界'})))
-    result=invoke_deepseek('deepseek','deepseek-flash','test',{'type':'object','required':['markdown']},tmp_path,'unused',lambda:False,lambda kind,payload:events.append(payload),api_key='synthetic-test-key',transport=httpx.MockTransport(transport))
+    result=invoke_deepseek('deepseek','deepseek-flash','test',{'type':'object','required':['markdown']},lambda:False,lambda kind,payload:events.append(payload),api_key='synthetic-test-key',transport=httpx.MockTransport(transport))
     assert result['markdown']=='你好，世界' and ''.join(e['text'] for e in events)=='你好，世界'
     assert seen[0]['thinking']=={'type':'disabled'} and seen[0]['response_format']=={'type':'json_object'}
 
@@ -96,7 +114,7 @@ def test_deepseek_errors_do_not_leak_key(tmp_path,status,finish,done):
     key='synthetic-private-key'
     transport=httpx.MockTransport(lambda _:httpx.Response(status,content=response_stream('{}',finish,done) if status==200 else key.encode()))
     with pytest.raises(InferenceError) as error:
-        invoke_deepseek('deepseek','model','test',{},tmp_path,'unused',lambda:False,lambda *_:None,api_key=key,transport=transport)
+        invoke_deepseek('deepseek','model','test',{},lambda:False,lambda *_:None,api_key=key,transport=transport)
     assert key not in str(error.value)
     if status==401:assert error.value.code=='auth_failed'
     if status==429:assert error.value.code=='rate_limited'
@@ -143,36 +161,12 @@ def test_connection_errors_do_not_expose_key(monkeypatch):
 
 
 def test_idempotent_submit_preserves_model_snapshot(queue):
-    queue.settings({'provider':'devin','devin_model':'chosen-model'})
+    queue.settings({'provider':'deepseek','deepseek_model':'chosen-model','deepseek_api_key':'synthetic-key'})
     first=queue.submit('alice','ask','test',request_id='retry-same-request')
-    queue.settings({'provider':'codex'})
+    queue.settings({'provider':'magpie','magpie_api_key':'m'})
     again=queue.submit('alice','ask','test',request_id='retry-same-request')
     assert again['job_id']==first['job_id']
-    assert (again['provider'],again['model'],again['config_revision'])==('devin','chosen-model',first['config_revision'])
-
-
-def test_catalog_devin_environment_isolated(tmp_path,monkeypatch):
-    from wen_ai_workspace.ai import catalog
-    for name in ('WEN_KB_MCP_AUTH','OPENAI_API_KEY','DEVIN_API_KEY','KB_AI_KEY_FILE'):
-        monkeypatch.setenv(name,'secret-must-not-propagate')
-    def capture(command,env,folder):
-        assert not any('secret-must-not-propagate'==value for value in env.values())
-        assert env['HOME']==folder and env['XDG_DATA_HOME'].startswith(folder)
-        return b'{"families":[]}'
-    monkeypatch.setattr(catalog,'bounded_cli',capture)
-    assert catalog.devin_models(tmp_path)==[]
-
-
-@pytest.mark.parametrize('code,timeout,limit',[
-    ('import time; time.sleep(10)',0.1,1024),
-    ('import sys; sys.stderr.write("x"*10000)',2,100),
-])
-def test_catalog_cli_deadline_and_output_limit(tmp_path,code,timeout,limit):
-    import sys,time
-    from wen_ai_workspace.ai.catalog import bounded_cli
-    start=time.monotonic()
-    with pytest.raises(ValueError):bounded_cli([sys.executable,'-c',code],{},tmp_path,timeout,limit)
-    assert time.monotonic()-start<4
+    assert (again['provider'],again['model'],again['config_revision'])==('deepseek','chosen-model',first['config_revision'])
 
 
 @pytest.mark.asyncio
@@ -183,7 +177,7 @@ async def test_model_settings_admin_only_key_never_returned(accounts,tmp_path,mo
         signed=await login(client,'qa_viewer');headers={'Origin':ORIGIN,'X-CSRF-Token':signed.json()['csrf']}
         assert (await client.get('/api/admin/ai/models')).status_code==403
         assert (await client.post('/api/admin/ai/connection',headers=headers,json={'provider':'deepseek'})).status_code==403
-        assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'devin'})).status_code==403
+        assert (await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'magpie'})).status_code==403
         signed=await login(client,'qa_platform');headers['X-CSRF-Token']=signed.json()['csrf'];headers['X-Knowledge-Path']='%E4%B8%AD%E5%9B%BD%E6%97%85%E6%B8%B8%E9%9B%86%E5%9B%A2'
         secret='synthetic-web-deepseek-key'
         r=await client.post('/api/admin/ai/settings',headers=headers,json={'provider':'deepseek','deepseek_api_key':secret})

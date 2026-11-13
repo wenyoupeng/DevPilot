@@ -8,7 +8,7 @@ from cryptography.fernet import Fernet, InvalidToken
 def cipher():
     path = Path(os.environ.get('KB_AI_KEY_FILE', '/var/lib/kb-ai-secrets/master.key'))
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_size != 44 or info.st_mode & 0o027:
+    if not stat.S_ISREG(info.st_mode) or info.st_size != 44 or (os.name == 'posix' and info.st_mode & 0o027):
         raise ValueError('AI 凭据主密钥权限或格式无效')
     if os.environ.get('KB_AI_REQUIRE_PINNED') == '1' and info.st_uid != 0:
         raise ValueError('AI 凭据主密钥必须由管理员管理')
@@ -20,9 +20,9 @@ def cipher():
         return Fernet(stream.read(44))
 
 
-def encrypt(value):
-    if not isinstance(value, str) or not 8 <= len(value) <= 512 or any(c.isspace() or ord(c)<33 or ord(c)>126 for c in value):
-        raise ValueError('API Key 必须为8–512位可见英文字符，不含空白')
+def encrypt(value, minimum=8):
+    if not isinstance(value, str) or not minimum <= len(value) <= 512 or any(c.isspace() or ord(c)<33 or ord(c)>126 for c in value):
+        raise ValueError(f'API Key 必须为{minimum}–512位可见英文字符，不含空白')
     return cipher().encrypt(value.encode()).decode()
 
 

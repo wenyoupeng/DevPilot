@@ -45,7 +45,7 @@ def skills_app(tmp_path, monkeypatch):
     alice = auth.create_user('alice', PASSWORD, 'viewer', '中国旅游集团', actor)
     auth.create_user('bob', PASSWORD, 'viewer', '中国旅游集团', actor)
     jobs = Jobs(tmp_path / 'queue')
-    jobs.settings({'provider': 'codex'})
+    jobs.settings({'provider': 'magpie', 'magpie_api_key': 'test'})
     web = AdminWeb(Wrapped(), auth, {}, contextvars.ContextVar('role', default='none'), ORIGIN,
                    lambda: {}, lambda: jobs, contextvars.ContextVar('principal', default=''), None)
     return SkillTraffic(web), auth, jobs

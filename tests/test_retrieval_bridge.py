@@ -35,11 +35,11 @@ def test_section_reading_preserves_original_line_numbers_and_citations(tmp_path)
     assert source['text'].startswith('7: ## 连接池') and '无关背景' not in source['text']
     job={'kind':'ask','question':'连接池','start_date':'','end_date':'','work_notes':''}
     def infer(*args):return {'markdown':'检查连接池 [0:8-8]','citations':[], 'missing_information':[]}
-    answer=process_job(job,tmp_path,'unused',infer=infer,retrieve=lambda *_:result,validate=lambda *_:[False])
+    answer=process_job(job,infer=infer,retrieve=lambda *_:result,validate=lambda *_:[False])
     assert answer['citations'][0]['excerpt']=='8: 检查连接池耗尽。'
     def forged(*args):return {'markdown':'未提供的前文 [0:2-2]','citations':[], 'missing_information':[]}
     with pytest.raises(ValueError,match='未提供'):
-        process_job(job,tmp_path,'unused',infer=forged,retrieve=lambda *_:result,validate=lambda *_:[False])
+        process_job(job,infer=forged,retrieve=lambda *_:result,validate=lambda *_:[False])
 
 
 def test_small_parent_document_keeps_context_outside_matched_section(tmp_path):
@@ -87,7 +87,7 @@ def test_metadata_only_hit_never_creates_an_empty_source(tmp_path):
 def claimed_job(server,owner='qa_viewer',company='中国旅游集团'):
     jobs=server.ai_jobs()
     # Fixtures use an explicitly configured synthetic model; no inference is invoked.
-    jobs.settings({'provider':'codex'},company=company)
+    jobs.settings({'provider':'magpie','magpie_api_key':'test'},company=company)
     jobs.submit(owner,'ask',question='连接池',company=company,access_scope=server.store.access_scope(owner,company))
     return jobs,jobs.claim()
 
@@ -139,12 +139,12 @@ def test_query_rewrite_does_not_stream_as_answer(tmp_path):
     from wen_ai_workspace.ai.jobs import Jobs
     from wen_ai_workspace.ai.providers import Router
     from wen_ai_workspace.ai.worker import QUERY_SCHEMA
-    jobs=Jobs(tmp_path/'queue');jobs.settings({'provider':'codex'})
+    jobs=Jobs(tmp_path/'queue');jobs.settings({'provider':'magpie','magpie_api_key':'test'})
     jobs.submit('alice','ask',question='那怎么办？');job=jobs.claim()
-    def call(provider,model,prompt,schema,root,binary,cancel,event,**kwargs):
+    def call(provider,model,prompt,schema,cancel,event,**kwargs):
         event('delta',{'text':'This rewrite must stay out of the answer'})
         return {'query':'连接池'}
-    router=Router(jobs,job,tmp_path,'unused','policy',call=call)
+    router=Router(jobs,job,tmp_path,'policy',call=call)
     assert router('rewrite',QUERY_SCHEMA)=={'query':'连接池'}
     with jobs.db() as db:
         assert not db.execute("SELECT 1 FROM events WHERE kind='delta'").fetchone()
@@ -294,7 +294,7 @@ def test_platform_chat_retrieval_does_not_grant_mcp_business_access(accounts):
     company='中国旅游集团'
     write_note(server.kb.root,'项目/finance/故障案例/连接池.md','# 连接池\n检查连接池。')
     _,info,_=server.tenants.retrieval_scope('qa_platform',company)
-    jobs=server.ai_jobs();jobs.settings({'provider':'codex'},company=company)
+    jobs=server.ai_jobs();jobs.settings({'provider':'magpie','magpie_api_key':'test'},company=company)
     jobs.submit('qa_platform','ask',question='连接池',company=company,
         access_scope={'projects':sorted(set(info['projects'].values())),'shared_read':True,'unrestricted':True})
     job=jobs.claim()

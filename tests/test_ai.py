@@ -65,7 +65,7 @@ def test_unified_retrieval_and_grounded_sources(knowledge,tmp_path):
         seen.append(prompt)
         return {'markdown':'检查连接池 [0:2-2]','citations':[{'source_id':0,'start_line':2,'end_line':2}],
                 'missing_information':['缺少现场指标']}
-    answer=process_job(base_job(),tmp_path,'unused',infer=fake)
+    answer=process_job(base_job(),infer=fake)
     assert answer['model']==MODEL
     assert answer['catalog_notes']==2
     assert answer['citations'][0]['start_line']==2
@@ -82,7 +82,7 @@ def test_invalid_citation_is_rejected(knowledge,tmp_path):
         if 'document_index' in prompt:return {'files':[0],'reason':'x'}
         return {'markdown':'x','citations':[{'source_id':0,'start_line':1,'end_line':999}], 'missing_information':[]}
     with pytest.raises(ValueError,match='未提供'):
-        process_job(base_job(),tmp_path,'unused',infer=fake)
+        process_job(base_job(),infer=fake)
 
 
 def test_markdown_citation_cannot_bypass_structured_validation(knowledge,tmp_path):
@@ -90,7 +90,7 @@ def test_markdown_citation_cannot_bypass_structured_validation(knowledge,tmp_pat
         if 'document_index' in prompt:return {'files':[0],'reason':'x'}
         return {'markdown':'伪造来源 [99:1-2]','citations':[], 'missing_information':[]}
     with pytest.raises(ValueError,match='未提供'):
-        process_job(base_job(),tmp_path,'unused',infer=fake)
+        process_job(base_job(),infer=fake)
 
 
 def test_report_marks_missing_evidence_without_saving(knowledge,tmp_path):
@@ -98,7 +98,7 @@ def test_report_marks_missing_evidence_without_saving(knowledge,tmp_path):
         if 'document_index' in prompt:return {'files':[],'reason':'无本期资料'}
         assert 'Git提交时间、文件修改时间、历史排障文档不能证明本期完成' in prompt
         return {'markdown':'# 日报\n缺少本期工作记录。','citations':[], 'missing_information':['请补充本期实际工作记录']}
-    result=process_job(base_job('daily'),tmp_path,'unused',infer=fake)
+    result=process_job(base_job('daily'),infer=fake)
     assert result['draft'] and not result['saved'] and not result['sources']
     assert result['evidence_status']=='missing'
 
@@ -108,7 +108,7 @@ def test_uncited_answers_are_not_returned_as_supported_facts(knowledge,tmp_path)
         if 'document_index' in prompt:return {'files':[0],'reason':'x'}
         return {'markdown':'今天已经完成了虚构的三项工作。','citations':[], 'missing_information':[]}
     for kind in ['ask','daily']:
-        result=process_job(base_job(kind),tmp_path,'unused',infer=fake)
+        result=process_job(base_job(kind),infer=fake)
         assert result['evidence_status']=='missing'
         assert '虚构的三项工作' not in result['markdown']
 
@@ -117,7 +117,7 @@ def test_invalid_query_rewrite_is_rejected(knowledge,tmp_path):
     job=dict(base_job(),context=json.dumps([{'question':'之前的问题'}]))
     for query in ['',None,True,'x'*501]:
         with pytest.raises(ValueError,match='检索问题'):
-            process_job(job,tmp_path,'unused',infer=lambda *args:{'query':query})
+            process_job(job,infer=lambda *args:{'query':query})
 
 
 def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge,tmp_path):
@@ -127,7 +127,7 @@ def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge,tmp_
         if '只输出query' in prompt:return {'query':'连接池'}
         return {'markdown':'核对连接池 [0:2-2]','citations':[], 'missing_information':[]}
     job=dict(base_job(),question='那该怎么查？',context=json.dumps([{'question':'连接池问题','answer':'旧回答不能当证据'}]))
-    result=process_job(job,tmp_path,'unused',infer=fake)
+    result=process_job(job,infer=fake)
     assert len(seen)==2 and result['retrieval']['rewritten']
     assert result['retrieval']['original_question']=='那该怎么查？'
     assert result['retrieval']['query']=='连接池' and result['citations'][0]['path']=='数据库连接.md'

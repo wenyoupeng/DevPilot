@@ -235,7 +235,7 @@ import sys
 sys.path.insert(0,'/opt/kb-mcp')
 from wen_ai_workspace.ai.jobs import Jobs
 queue=Jobs('/var/lib/kb-ai-queue')
-assert queue.settings()['devin_model']=='swe-2-high' or queue.settings()['devin_model']
+s=queue.settings();assert s['provider'] in {'magpie','deepseek','zhipu','custom'} and s['magpie_model']
 PY
 for user in kb-mcp agentops; do
     runuser -u "$user" -- env KB_AI_REQUIRE_PINNED=1 PYTHONDONTWRITEBYTECODE=1 "$dest/venv/bin/python" - <<'PY'

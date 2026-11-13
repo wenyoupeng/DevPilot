@@ -47,12 +47,12 @@ def test_company_models_secrets_and_revision_independent(tmp_path,monkeypatch):
     original=q.settings({'provider':'deepseek','deepseek_api_key':'synthetic-company-one-key'})
     assert not q.settings(company=company)['configured'] and not q.settings(company=company)['deepseek_key_configured']
     with pytest.raises(ValueError,match='配置当前公司'):q.submit('alice','ask','test',company=company)
-    other=q.settings({'provider':'devin','devin_model':'personal-model'},company)
+    other=q.settings({'provider':'magpie','magpie_model':'personal-model','magpie_api_key':'k'},company)
     assert other['config_revision']!=original['config_revision']
     with pytest.raises(ValueError):q.api_key(original['credential_revision'],company)
     assert q.api_key(original['credential_revision'])=='synthetic-company-one-key'
     q.settings({'provider':'deepseek','deepseek_api_key':'synthetic-company-two-key'},company)
-    q.settings({'provider':'codex','clear_deepseek_key':True},company)
+    q.settings({'provider':'magpie','magpie_api_key':'k','clear_deepseek_key':True},company)
     restarted=Jobs(tmp_path/'queue')
     assert not restarted.settings(company=company)['deepseek_key_configured']
     assert restarted.settings()['deepseek_key_configured']
@@ -61,7 +61,7 @@ def test_company_models_secrets_and_revision_independent(tmp_path,monkeypatch):
     q.request_models(company);assert q.take_model_request()==company and not q.take_model_request()
 
 
-def test_two_client_profiles_coexist(tmp_path,monkeypatch):
+def test_two_client_profiles_coexist(tmp_path,monkeypatch,win_registry):
     import tomllib
     from wen_ai_workspace.clients import install
     home=tmp_path/'home';home.mkdir();app=tmp_path/'app';app.mkdir()
@@ -70,7 +70,7 @@ def test_two_client_profiles_coexist(tmp_path,monkeypatch):
     monkeypatch.setattr(install.shutil,'which',lambda _:None)
     for company in ('中国旅游集团','个人项目'):
         install.configure(argparse.Namespace(repo=None,company=company,replace_legacy=False),catalog(ORIGIN,company,{}))
-    data=json.loads((app/'WenKnowledge/client.json').read_text())
+    data=json.loads((app/'WenKnowledge/client.json').read_text(encoding='utf-8'))
     assert set(data['profiles'])=={'中国旅游集团','个人项目'}
     assert len({r['credential_env'] for r in data['profiles'].values()})==2
     cfg=tomllib.loads((home/'.codex/config.toml').read_text());assert len(cfg['mcp_servers'])==2

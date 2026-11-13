@@ -193,16 +193,16 @@ def ai_jobs():
 
 
 def kb_ai_ask(question: str, conversation_id: str = '', request_id: str = '') -> dict:
-    """Ask server-side AI (Codex with configurable Devin fallback) to select/read relevant notes and answer with citations.
+    """Ask server-side AI (configured HTTP engine, e.g. the local magpie gateway) to select/read relevant notes and answer with citations.
 
-    Creates a bounded background inference task using the server's logged-in Codex quota.
+    Creates a bounded background inference task using the company's configured engine and saved credential.
     Poll kb_ai_result; no note is saved or modified. Original file tools remain available.
     """
     return ai_jobs().submit(principal.get(), 'ask', question=question, conversation_id=conversation_id, request_id=request_id)
 
 
 def kb_ai_report(report_type: str, start_date: str, end_date: str, work_notes: str = '', conversation_id: str = '', request_id: str = '') -> dict:
-    """Draft a daily/weekly report using primary/fallback AI and actual dated evidence.
+    """Draft a daily/weekly report using the configured AI engine and actual dated evidence.
 
     report_type is daily or weekly. Dates are YYYY-MM-DD (Asia/Shanghai); daily uses one
     day and weekly at most seven days. Supply actual work notes. Historical knowledge

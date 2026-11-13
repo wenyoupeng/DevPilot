@@ -216,8 +216,7 @@ def negative_candidates(docs, samples, count, seed):
 def platform_endpoint(company, explicit_provider=''):
     """从平台 jobs.sqlite3 读取已配置 API 引擎的 endpoint/模型并解密 Key。
 
-    仅支持 deepseek/zhipu/custom 这类 OpenAI 兼容引擎；codex/devin 为 stdio 客户端，
-    请改用 --emit-prompts 手工流程。"""
+    支持 magpie/deepseek/zhipu/custom 这类 OpenAI 兼容 HTTP 引擎。"""
     from wen_ai_workspace.ai.jobs import Jobs
     from wen_ai_workspace.ai.credentials import decrypt
     import sqlite3
@@ -231,20 +230,22 @@ def platform_endpoint(company, explicit_provider=''):
         secrets = {r['provider']: r['ciphertext'] for r in db.execute(
             'SELECT provider, ciphertext FROM company_secrets WHERE company=?', (company,))}
     provider = explicit_provider or cfg['provider']
-    if provider not in urls and provider != 'custom':
-        # 当前引擎是 stdio（codex/devin）：回退到任一已存密钥的 API 引擎
-        for alt in ('zhipu', 'deepseek', 'custom'):
+    if provider not in urls and provider not in ('custom', 'magpie'):
+        for alt in ('magpie', 'zhipu', 'deepseek', 'custom'):
             if alt in secrets:
-                print(f'平台引擎 {provider} 为 stdio 客户端，改用 {alt}')
+                print(f'平台引擎 {provider} 不可用，改用 {alt}')
                 provider = alt
                 break
-    if provider not in urls and provider != 'custom':
-        raise SystemExit(f'平台引擎 {provider} 为 stdio 客户端且无 API Key 引擎可用；请用 --emit-prompts')
+    if provider not in urls and provider not in ('custom', 'magpie'):
+        raise SystemExit(f'平台引擎 {provider} 无 API Key 引擎可用；请用 --emit-prompts')
     if provider not in secrets:
         raise SystemExit(f'平台未配置 {provider} 的 API Key')
     if provider == 'custom':
         base_url = cfg['custom_base_url'].rstrip('/')
         model = cfg['custom_model']
+    elif provider == 'magpie':
+        base_url = cfg['magpie_base_url'].rstrip('/') + '/v1'
+        model = cfg['magpie_model']
     else:
         base_url = urls[provider]
         model = cfg[provider + '_model']

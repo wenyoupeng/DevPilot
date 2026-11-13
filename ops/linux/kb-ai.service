@@ -1,5 +1,5 @@
 [Unit]
-Description=Private primary/fallback AI knowledge and report worker
+Description=Private AI knowledge and report worker (magpie HTTP gateway)
 After=network-online.target kb-mcp.service
 Wants=network-online.target
 Requires=kb-mcp.service
@@ -9,13 +9,11 @@ User=agentops
 Group=agentops
 WorkingDirectory=/var/lib/kb-ai-run
 Environment=HOME=/home/agentops
-Environment=CODEX_HOME=/home/agentops/.codex
 Environment=KB_AI_QUEUE=/var/lib/kb-ai-queue
 Environment=KB_AI_REQUIRE_PINNED=1
 Environment=KB_AI_RUN=/var/lib/kb-ai-run
 Environment=KB_RETRIEVAL_SOCKET=/run/kb-retrieval/retrieval.sock
 Environment=PYTHONDONTWRITEBYTECODE=1
-Environment=KB_CODEX_BINARY=/home/agentops/.local/share/codex/0.163.0/package/vendor/x86_64-unknown-linux-musl/bin/codex
 ExecStart=/opt/kb-mcp/venv/bin/python /opt/kb-mcp/ai_worker.py
 UMask=0007
 Restart=on-failure
@@ -23,10 +21,8 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=tmpfs
-BindReadOnlyPaths=/home/agentops/.local/share/codex /home/agentops/.local/share/devin/cli /home/agentops/.local/share/devin/credentials.toml
-BindPaths=/home/agentops/.codex
 ProtectSystem=strict
-ReadWritePaths=/var/lib/kb-ai-queue /var/lib/kb-ai-run /home/agentops/.codex
+ReadWritePaths=/var/lib/kb-ai-queue /var/lib/kb-ai-run
 InaccessiblePaths=/opt/agent-kb /var/lib/kb-mcp /var/lib/kb-mcp-library /var/lib/kb-mcp-inbox /etc/kb-mcp /var/lib/kb-mcp-export /var/lib/kb-https /etc/kb-https
 ProtectKernelTunables=true
 ProtectKernelModules=true

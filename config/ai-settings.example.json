@@ -1,9 +1,12 @@
 {
-  "provider": "codex",
-  "codex_model": "gpt-6-luna",
-  "devin_model": "swe-2-high",
+  "provider": "magpie",
+  "magpie_model": "devin/swe-2",
+  "magpie_base_url": "http://127.0.0.1:3425",
+  "magpie_api_style": "openai",
   "deepseek_model": "deepseek-flash",
   "zhipu_model": "glm-4.7-flash",
+  "custom_model": "",
+  "custom_base_url": "",
   "retries": 2,
   "fallback_enabled": false
 }
