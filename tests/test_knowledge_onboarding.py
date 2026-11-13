@@ -282,7 +282,7 @@ def test_history_integrity_failure_retains_applied_status_and_deleted_draft(acco
     run(source,s.kb.root,s.inbox.root/COMPANY,bridge,statusfile,info)
     final=reviews.detail(s.tenants,'qa_admin',COMPANY,p['preview_id'])
     assert final['review']['status']=='applied' and '已移除' in final['content']
-    assert reviews.listing(s.tenants,'qa_admin',COMPANY)['entries'][0]['status']=='applied'
+    assert reviews.listing(s.tenants,'qa_admin',COMPANY)['entries']==[]
 
 
 def test_new_candidate_reject_and_conflict_never_publish(accounts,tmp_path):

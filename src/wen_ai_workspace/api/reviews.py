@@ -73,6 +73,8 @@ class ReviewWeb:
             elif request.method!='GET':response=JSONResponse({'error':'Method not allowed'},405)
             else:
                 company=request.query_params.get('knowledge_path','')
+                # 已决定的建议不再进入列表；先恢复未入队的持久化决定，避免卡住后失联。
+                if company:await run_in_threadpool(reviews.recover_outbox,self.tenants)
                 if path.endswith('/detail'):
                     if not company:raise ValueError('请先选择审核公司')
                     result=await run_in_threadpool(reviews.detail,self.tenants,session['username'],company,request.query_params.get('id'))
