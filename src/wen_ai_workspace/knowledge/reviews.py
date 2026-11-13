@@ -119,6 +119,7 @@ def recover_outbox(tenants):
 def listing(tenants,owner,company):
     company,_,kb=company_library(tenants,owner,company)
     entries=[];idents=set();truncated=False
+    # HISTORY/FAILURES 扫描虽已不入列表，仍需保留：decision_state 借此合并终态并清理 packet。
     for folder in (PENDING,HISTORY,FAILURES):
         try:page=kb.listing(folder.rstrip('/'),limit=200)
         except FileNotFoundError:continue
@@ -132,7 +133,9 @@ def listing(tenants,owner,company):
         if raw is None and record is None:continue
         data=parse_draft(raw) if raw is not None else {'original_path':record.get('requested_path','原建议已移除')}
         pending=decision_state(tenants,company,ident)
-        entries.append({'id':ident,'original_path':data['original_path'],'mode':data.get('mode','update'),'submitter':data.get('submitter',''),'status':record['status'] if record else pending['status'] if pending else 'pending_review'})
+        status=record['status'] if record else pending['status'] if pending else 'pending_review'
+        if status!='pending_review':continue
+        entries.append({'id':ident,'original_path':data['original_path'],'mode':data.get('mode','update'),'submitter':data.get('submitter',''),'status':status})
     return {'knowledge_path':company,'entries':entries,'truncated':truncated}
 
 
