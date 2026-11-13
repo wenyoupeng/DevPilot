@@ -125,7 +125,8 @@ def test_catalog_is_truthfully_documented_not_an_account_permission_list(queue,t
     result=queue.models('个人项目')['zhipu']
     assert result['source']=='official_docs' and result['error'] is None
     assert any(m['id']=='glm-4.7-flash' for m in result['models'])
-    assert not queue.models()  # No cross-company catalog leak.
+    assert queue.models()['magpie']['models']  # magpie 目录是部署级全局配置，跨公司共享
+    assert not {k: v for k, v in queue.models().items() if k != 'magpie'}  # No cross-company catalog leak.
 
 
 def test_deepseek_catalog_uses_deepseek_secret_while_zhipu_is_selected(queue,tmp_path,monkeypatch):

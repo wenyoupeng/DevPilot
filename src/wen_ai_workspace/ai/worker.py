@@ -165,6 +165,7 @@ def process_inbox(inbox, jobs, companies, call=None):
         with jobs.db() as db:
             config = Jobs._settings(db, request['company'])
             public = Jobs._public_settings(db, request['company'])
+        config.pop('magpie_models', None)
         if config['provider'] in ('deepseek', 'zhipu', 'custom', 'magpie'):
             config['credential_revision'] = public['credential_revision']
         job = {'id': 'inbox-' + request['id'], 'company': request['company'], 'config': json.dumps(config)}
@@ -223,13 +224,13 @@ def main():
                     from wen_ai_workspace.skills.factory import process as process_factory, POLICY as factory_policy
                     router=Router(jobs,job,run_root,factory_policy)
                     result=process_factory(job,router)
-                    result.update(provider=router.provider,model=router.config[router.provider+'_model'],attempts=router.attempts,
+                    result.update(provider=router.provider,model=router.model_used or router.config[router.provider+'_model'],attempts=router.attempts,
                                   conversation_id=job.get('conversation_id'))
                     jobs.finish(job['id'],result=result,claim_token=job['claim_token'])
                     continue
                 router=Router(jobs,job,run_root,POLICY)
                 result=process_job(job,infer=router)
-                result.update(provider=router.provider,model=router.config[router.provider+'_model'],attempts=router.attempts,
+                result.update(provider=router.provider,model=router.model_used or router.config[router.provider+'_model'],attempts=router.attempts,
                               context_notice='最多保留最近12轮且不超过32000字符；历史回答需重新核实', conversation_id=job.get('conversation_id'))
                 jobs.finish(job['id'],result=result,claim_token=job['claim_token'])
             except (ValueError,OSError,KeyError,TypeError,sqlite3.Error) as error:

@@ -1,7 +1,7 @@
 """Bounded account-owned AI jobs; separate from the authentication database."""
 from contextlib import contextmanager
 from datetime import date
-from wen_ai_workspace.ai.providers import DEFAULTS, settings, normalize_legacy
+from wen_ai_workspace.ai.providers import DEFAULTS, COMPANY_KEYS, GLOBAL_KEYS, MODEL_ID_PATTERN, global_settings, settings, normalize_legacy
 import json
 import os
 from pathlib import Path
@@ -61,6 +61,47 @@ class Jobs:
                 db.execute("INSERT OR IGNORE INTO company_secrets SELECT '中国旅游集团',provider,ciphertext,revision FROM ai_secrets")
                 db.execute("INSERT OR IGNORE INTO company_catalog SELECT '中国旅游集团',provider,value,updated FROM model_catalog")
                 db.execute('INSERT INTO ai_migrations VALUES(1)')
+            if not db.execute('SELECT 1 FROM ai_migrations WHERE id=2').fetchone():
+                # 网关连接方式迁移为部署级全局配置（沿用遗留 settings/ai_secrets 表）；
+                # 各公司原 magpie_model 变成本公司白名单唯一项与默认模型。
+                rows = db.execute('SELECT company,value FROM company_settings').fetchall()
+                conn = {}
+                for row in sorted(rows, key=lambda r: 0 if r['company'] == '中国旅游集团' else 1):
+                    try:
+                        data = json.loads(row['value'])
+                    except ValueError:
+                        continue
+                    for key in GLOBAL_KEYS:
+                        if key not in conn and isinstance(data.get(key), str) and data[key]:
+                            conn[key] = data[key]
+                try:
+                    conn = global_settings(conn)
+                except ValueError:
+                    conn = {}
+                db.execute("INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+                           (json.dumps(conn, ensure_ascii=False),))
+                secret = db.execute("SELECT ciphertext,revision FROM company_secrets WHERE provider='magpie' ORDER BY company!='中国旅游集团' LIMIT 1").fetchone()
+                if secret:
+                    db.execute("INSERT OR IGNORE INTO ai_secrets VALUES('magpie',?,?)", (secret['ciphertext'], secret['revision']))
+                for row in rows:
+                    try:
+                        value = json.loads(row['value'])
+                    except ValueError:
+                        continue
+                    changed = False
+                    for key in GLOBAL_KEYS:
+                        if key in value:
+                            value.pop(key); changed = True
+                    model = value.get('magpie_model')
+                    valid = isinstance(model, str) and re.fullmatch(MODEL_ID_PATTERN, model)
+                    if 'magpie_models' not in value:
+                        value['magpie_models'] = [model if valid else DEFAULTS['magpie_model']]
+                        changed = True
+                    if model is not None and not valid:
+                        value['magpie_model'] = value['magpie_models'][0]; changed = True
+                    if changed:
+                        db.execute('UPDATE company_settings SET value=? WHERE company=?', (json.dumps(value, ensure_ascii=False), row['company']))
+                db.execute('INSERT INTO ai_migrations VALUES(2)')
             if 'deleted_at' not in {row[1] for row in db.execute('PRAGMA table_info(conversations)')}:
                 db.execute('ALTER TABLE conversations ADD COLUMN deleted_at REAL')
             for table in ['jobs','conversations']:
@@ -115,7 +156,7 @@ class Jobs:
         expected={(1,7 if directory else 6,undefined),(2,perm,uid),(4,perm,undefined),(16,perm,undefined),(32,0,undefined)}
         if entries!=expected:raise ValueError('Unexpected queue ACL principals or permissions')
 
-    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat', expected_config_revision='', access_scope=None):
+    def submit(self, owner, kind, question='', start_date='', end_date='', work_notes='', conversation_id='', request_id='', company='中国旅游集团', source='chat', expected_config_revision='', access_scope=None, model=''):
         if source not in ('chat', 'eval', 'skill_factory'):
             raise ValueError('无效任务来源')
         if not isinstance(expected_config_revision,str) or (expected_config_revision and not re.fullmatch('[a-f0-9]{64}',expected_config_revision)):
@@ -144,6 +185,8 @@ class Jobs:
             start_date = end_date = ''
         if not isinstance(conversation_id,str) or (conversation_id and not re.fullmatch('[a-f0-9]{32}',conversation_id)): raise ValueError('无效会话编号')
         if not isinstance(request_id,str) or (request_id and not re.fullmatch('[a-zA-Z0-9_-]{8,80}',request_id)): raise ValueError('无效请求编号')
+        if not isinstance(model,str) or len(model)>200 or (model and not re.fullmatch(MODEL_ID_PATTERN,model)):
+            raise ValueError('无效模型选择')
         from wen_ai_workspace.knowledge.tenants import segment
         segment(company)
         access=json.dumps(access_scope,sort_keys=True,ensure_ascii=False) if access_scope is not None else ''
@@ -186,6 +229,11 @@ class Jobs:
             if selected_config['provider'] in ('deepseek','zhipu','custom','magpie'):
                 if not public[selected_config['provider']+'_key_configured']: raise ValueError('请先在模型配置保存所选引擎的 API Key')
                 selected_config['credential_revision']=public['credential_revision']
+            if model:
+                if selected_config['provider']!='magpie':raise ValueError('当前引擎未启用模型白名单，不能指定模型')
+                if model not in selected_config['magpie_models']:raise ValueError('所选模型不在启用白名单中，请联系管理员添加')
+                selected_config['magpie_model']=model
+            selected_config.pop('magpie_models',None)
             pages = db.execute('PRAGMA page_count').fetchone()[0] - db.execute('PRAGMA freelist_count').fetchone()[0]
             if pages * db.execute('PRAGMA page_size').fetchone()[0] > 320 * 1024 * 1024:
                 raise ValueError('AI 历史存储接近上限，请等待历史过期或联系管理员')
@@ -378,14 +426,40 @@ class Jobs:
         return {'matched_jobs': len(matched), 'hidden_conversations': hidden}
 
     @staticmethod
-    def _settings(db,company='中国旅游集团'):
+    def _gateway(db):
+        merged={key:DEFAULTS[key] for key in GLOBAL_KEYS}
+        try:
+            row=db.execute('SELECT value FROM settings WHERE id=1').fetchone()
+        except sqlite3.Error:
+            row=None
+        if row:
+            data=json.loads(row[0])
+            merged.update(global_settings({k:v for k,v in data.items() if k in GLOBAL_KEYS}))
+        return merged
+
+    def gateway(self):
+        """Deployment-level magpie gateway connection shared by every company."""
+        with self.db() as db:
+            return self._gateway(db)
+
+    @classmethod
+    def _settings(cls, db,company='中国旅游集团'):
+        merged=dict(DEFAULTS,**cls._gateway(db))
         row=db.execute('SELECT value FROM company_settings WHERE company=?',(company,)).fetchone()
-        return settings(normalize_legacy(json.loads(row[0]))) if row else dict(DEFAULTS)
+        if row:
+            merged.update({k:v for k,v in normalize_legacy(json.loads(row[0])).items() if k in COMPANY_KEYS})
+        merged['magpie_default_model']=merged['magpie_model']
+        return settings(merged)
 
     @classmethod
     def _public_settings(cls, db,company='中国旅游集团'):
         config=cls._settings(db,company)
         revisions={r['provider']:r['revision'] for r in db.execute("SELECT provider,revision FROM company_secrets WHERE company=? AND provider IN ('deepseek','zhipu','custom','bailian','magpie')",(company,))}
+        try:
+            grow=db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'").fetchone()
+        except sqlite3.Error:
+            grow=None
+        if grow:revisions['magpie']=grow['revision']
         revision=revisions.get(config['provider'],'')
         config_revision=hashlib.sha256(json.dumps([company,config,revisions],sort_keys=True).encode()).hexdigest()
         flags={}
@@ -393,7 +467,7 @@ class Jobs:
             flags[provider+'_key_configured']=provider in revisions
             flags[provider+'_credential_revision']=revisions.get(provider,'')
             if provider in revisions:
-                row=db.execute('SELECT ciphertext FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
+                row=grow if provider=='magpie' else db.execute('SELECT ciphertext FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
                 try:
                     from wen_ai_workspace.ai.credentials import decrypt
                     flags[provider+'_key_hint']='…'+decrypt(row['ciphertext'])[-4:]
@@ -409,29 +483,66 @@ class Jobs:
                 value=dict(value)
                 credentials={p:(value.pop(p+'_api_key',None),value.pop('clear_'+p+'_key',False)) for p in ('deepseek','zhipu','custom','bailian','magpie')}
                 expected=value.pop('expected_config_revision',None)
+                conn={k:value.pop(k) for k in GLOBAL_KEYS if k in value}
                 current=self._public_settings(db,company)
                 if expected is not None and expected != current['config_revision']:raise ValueError('设置已被修改，请刷新页面后重试')
                 selected=settings(dict(self._settings(db,company),**value))
+                if selected['magpie_model'] not in selected['magpie_models']:
+                    if 'magpie_models' in value:raise ValueError('默认模型必须在启用白名单中')
+                    if len(selected['magpie_models'])>=50:raise ValueError('启用模型白名单已满')
+                    selected['magpie_models']=selected['magpie_models']+[selected['magpie_model']]
+                if conn:
+                    merged_conn=dict(self._gateway(db),**global_settings(conn))
+                    db.execute("INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",(json.dumps(merged_conn,ensure_ascii=False),))
                 for provider,(supplied,clear) in credentials.items():
                     if type(clear) is not bool or (clear and supplied):raise ValueError('不能同时保存与清除 API Key')
                     if supplied is not None and not isinstance(supplied,str):raise ValueError('API Key 格式无效')
                     if supplied:
                         from wen_ai_workspace.ai.credentials import encrypt
                         encrypted=encrypt(supplied,minimum=1 if provider=='magpie' else 8)
-                        db.execute('INSERT INTO company_secrets VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision',(company,provider,encrypted,secrets.token_hex(16)))
-                    elif clear:db.execute('DELETE FROM company_secrets WHERE company=? AND provider=?',(company,provider))
-                if selected['provider'] in credentials and not db.execute('SELECT 1 FROM company_secrets WHERE company=? AND provider=?',(company,selected['provider'])).fetchone():
-                    raise ValueError('选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎')
-                db.execute('INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value',(company,json.dumps(selected)))
+                        if provider=='magpie':
+                            db.execute('INSERT INTO ai_secrets VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision',(provider,encrypted,secrets.token_hex(16)))
+                        else:
+                            db.execute('INSERT INTO company_secrets VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision',(company,provider,encrypted,secrets.token_hex(16)))
+                    elif clear:
+                        if provider=='magpie':db.execute("DELETE FROM ai_secrets WHERE provider='magpie'")
+                        else:db.execute('DELETE FROM company_secrets WHERE company=? AND provider=?',(company,provider))
+                if selected['provider'] in credentials:
+                    if selected['provider']=='magpie':
+                        exists=db.execute("SELECT 1 FROM ai_secrets WHERE provider='magpie'").fetchone()
+                    else:
+                        exists=db.execute('SELECT 1 FROM company_secrets WHERE company=? AND provider=?',(company,selected['provider'])).fetchone()
+                    if not exists:raise ValueError('选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎')
+                db.execute('INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value',(company,json.dumps({k:selected[k] for k in COMPANY_KEYS},ensure_ascii=False)))
             return self._public_settings(db,company)
 
     def api_key(self, revision,company='中国旅游集团',provider='deepseek'):
         if provider not in ('deepseek','zhipu','custom','bailian','magpie'):raise ValueError('无效 API 引擎')
         with self.db() as db:
-            row=db.execute('SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
+            if provider=='magpie':
+                row=db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'").fetchone()
+            else:
+                row=db.execute('SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
         if not row or not revision or row['revision']!=revision:raise ValueError('API Key 已清除或更换，请重新提交任务')
         from wen_ai_workspace.ai.credentials import decrypt
         return decrypt(row['ciphertext'])
+
+    def enabled_models(self,company='中国旅游集团'):
+        """Company magpie whitelist for the ask page; marks models missing from the latest catalog. Never exposes secrets."""
+        with self.db() as db:
+            config=self._settings(db,company)
+            row=db.execute("SELECT value,updated FROM model_catalog WHERE provider='magpie'").fetchone()
+        catalog=json.loads(row[0]) if row else {}
+        checked=bool(row) and not catalog.get('error')
+        entries=[m for m in catalog.get('models',[]) if isinstance(m,dict)]
+        ids={m.get('id') for m in entries}
+        names={m.get('id'):m.get('name') for m in entries}
+        return {'provider':config['provider'],'default':config['magpie_model'],
+                'catalog_updated':row['updated'] if row else 0,
+                'catalog_error':catalog.get('error') or '',
+                'models':[{'id':item,'name':names.get(item) or item,
+                           'status':'missing' if checked and item not in ids else ('unchecked' if not checked else 'available')}
+                          for item in config['magpie_models']]}
 
     def request_models(self,company='中国旅游集团'):
         with self.db() as db:
@@ -448,7 +559,10 @@ class Jobs:
 
     def models(self,company='中国旅游集团'):
         with self.db() as db:
-            return {r['provider']:dict(json.loads(r['value']),updated=r['updated']) for r in db.execute('SELECT * FROM company_catalog WHERE company=?',(company,))}
+            result={r['provider']:dict(json.loads(r['value']),updated=r['updated']) for r in db.execute('SELECT * FROM company_catalog WHERE company=?',(company,))}
+            row=db.execute("SELECT * FROM model_catalog WHERE provider='magpie'").fetchone()
+            if row:result['magpie']=dict(json.loads(row['value']),updated=row['updated'])
+            return result
 
     def authorize_scope(self,owner,company,scope,job_id='',conversation_id=''):
         """A permission change hides old context/results instead of trying to redact prose."""
@@ -463,7 +577,10 @@ class Jobs:
 
     def save_models(self, provider, value,company='中国旅游集团'):
         with self.db() as db:
-            db.execute('INSERT INTO company_catalog VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(company,provider,json.dumps(value),time.time()))
+            if provider=='magpie':
+                db.execute('INSERT INTO model_catalog VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(provider,json.dumps(value),time.time()))
+            else:
+                db.execute('INSERT INTO company_catalog VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(company,provider,json.dumps(value),time.time()))
 
     def event(self, ident, kind, payload):
         encoded=json.dumps(payload,ensure_ascii=False)

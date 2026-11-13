@@ -185,3 +185,36 @@ async def test_model_settings_admin_only_key_never_returned(accounts,tmp_path,mo
         assert r.json()['deepseek_key_configured'] and secret not in r.text
         assert secret not in (await client.get('/api/admin/ai/settings?knowledge_path=中国旅游集团')).text
         assert (await client.get('/admin/models.js')).status_code==200
+
+
+@pytest.mark.asyncio
+async def test_magpie_whitelist_http_flow(accounts,tmp_path,monkeypatch):
+    key=tmp_path/'master.key';key.write_bytes(Fernet.generate_key());key.chmod(0o600);monkeypatch.setenv('KB_AI_KEY_FILE',str(key))
+    server,_,_=accounts
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url=ORIGIN) as client:
+        admin=await login(client,'qa_platform')
+        ah={'Origin':ORIGIN,'X-CSRF-Token':admin.json()['csrf'],'X-Knowledge-Path':'%E4%B8%AD%E5%9B%BD%E6%97%85%E6%B8%B8%E9%9B%86%E5%9B%A2'}
+        r=await client.post('/api/admin/ai/settings',headers=ah,json={'provider':'magpie','magpie_api_key':'synthetic-magpie','magpie_models':['devin/swe-2','devin/swe-2-flash'],'magpie_model':'devin/swe-2-flash'})
+        assert r.status_code==200,r.text
+        assert r.json()['magpie_models']==['devin/swe-2','devin/swe-2-flash'] and r.json()['magpie_model']=='devin/swe-2-flash'
+        assert 'synthetic-magpie' not in r.text
+        # 普通成员也能读取本公司启用列表（用于发送按钮旁的模型选择）。
+        viewer=await login(client,'qa_viewer')
+        vh={'Origin':ORIGIN,'X-CSRF-Token':viewer.json()['csrf'],'X-Knowledge-Path':ah['X-Knowledge-Path']}
+        enabled=(await client.get('/api/admin/ai/enabled-models',headers=vh)).json()
+        assert enabled['default']=='devin/swe-2-flash' and [m['id'] for m in enabled['models']]==['devin/swe-2','devin/swe-2-flash']
+        assert 'synthetic-magpie' not in json.dumps(enabled)
+        for body,ok in [({'kind':'ask','question':'模型白名单','model':'devin/swe-2'},200),
+                        ({'kind':'ask','question':'模型白名单'},200),
+                        ({'kind':'ask','question':'模型白名单','model':'not-in-whitelist'},400)]:
+            r=await client.post('/api/admin/ai/jobs',headers=vh,json=body)
+            assert r.status_code==ok,(r.status_code,r.text)
+        assert (await client.post('/api/admin/ai/jobs',headers=vh,json={'kind':'ask','question':'x','model':'bad;model'})).status_code==400
+        # 另一公司看不到本公司白名单。
+        from urllib.parse import quote
+        with server.store.db() as db:
+            db.execute("INSERT OR IGNORE INTO companies(name,projects) VALUES('隔离公司','{}')")
+        await login(client,'qa_platform')
+        other=await client.get('/api/admin/ai/enabled-models',headers={**ah,'X-Knowledge-Path':quote('隔离公司')})
+        assert other.status_code==200,other.text
+        assert [m['id'] for m in other.json()['models']]==['devin/swe-2']

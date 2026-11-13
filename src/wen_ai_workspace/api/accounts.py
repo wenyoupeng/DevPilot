@@ -5,7 +5,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 ADMIN_COMPANY_ACTIONS = {'ai/jobs', 'ai/result', 'ai/conversations', 'ai/history',
-    'ai/conversations/title', 'ai/conversations/delete', 'ai/cancel', 'ai/events'}
+    'ai/conversations/title', 'ai/conversations/delete', 'ai/cancel', 'ai/events',
+    'ai/enabled-models'}
 
 
 async def account_api(web, request, user, action, body, post):
@@ -105,6 +106,8 @@ async def account_api(web, request, user, action, body, post):
                 return JSONResponse({'error': '请求方法不支持'}, 405)
             from wen_ai_workspace.ai.connection_test import check
             result = await run_in_threadpool(check, web.jobs(), company, body)
+            if body.get('provider') == 'magpie' and body.get('operation') == 'models' and result.get('ok'):
+                web.jobs().save_models('magpie', {'models': result['models'], 'error': None, 'source': 'admin_refresh'}, company)
         return JSONResponse(result)
     if action in ADMIN_COMPANY_ACTIONS:
         return None

@@ -1,12 +1,13 @@
 {
   "provider": "magpie",
   "magpie_model": "devin/swe-2",
-  "magpie_base_url": "http://127.0.0.1:3425",
-  "magpie_api_style": "openai",
+  "magpie_models": ["devin/swe-2"],
   "deepseek_model": "deepseek-flash",
   "zhipu_model": "glm-4.7-flash",
-  "custom_model": "",
+  "custom_model": "glm-5.3",
   "custom_base_url": "",
   "retries": 2,
-  "fallback_enabled": false
+  "fallback_enabled": false,
+  "magpie_base_url": "http://127.0.0.1:3425",
+  "magpie_api_style": "openai"
 }

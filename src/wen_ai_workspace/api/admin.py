@@ -384,6 +384,8 @@ class AdminWeb:
                     'tools': self.catalog(), 'events': self.store.events(username=None if admin else user['username']),
                     'statistics': self.store.statistics(None if admin else user['username']),
                     'search_statistics': self.store.statistics(user['username'])})
+            if action == 'ai/enabled-models' and not post:
+                return JSONResponse(self.jobs().enabled_models(company))
             if action == 'ai/jobs' and not post:
                 jobs = self.jobs()
                 return JSONResponse({'jobs': [r for r in jobs.listing(user['username'], admin, company) if visible_job(r)], 'worker': jobs.worker_status()})
@@ -394,7 +396,8 @@ class AdminWeb:
                     return JSONResponse({'error': '仅管理员可提交评测任务'}, 403)
                 result = self.jobs().submit(user['username'], body.get('kind'), body.get('question', ''),
                     body.get('start_date', ''), body.get('end_date', ''), body.get('work_notes', ''),
-                    body.get('conversation_id',''),body.get('request_id',''),company,body.get('source','chat'),body.get('expected_config_revision',''),access)
+                    body.get('conversation_id',''),body.get('request_id',''),company,body.get('source','chat'),body.get('expected_config_revision',''),access,
+                    model=body.get('model',''))
                 self.store.audit(user['username'], 'ai_submitted', True)
                 return JSONResponse(result)
             if action == 'ai/result' and not post:

@@ -3,8 +3,9 @@ let disposeAI=()=>{};
 
 async function renderAI(root){
  disposeAI();
- const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor+'-'+currentCompany;
+ const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor+'-'+currentCompany,modelKey='wen-model-'+actor+'-'+currentCompany;
  let alive=true,stream=null,conversation='',activeJob=null,pending=null,revision=0,following=true,submitting=false;
+ let modelChoice='',enabledModels=[];
  let conversations=[],kind='ask';const dialogs=new Set();
  const valid=()=>alive&&session?.user?.username===actor&&currentView==='ai';
  disposeAI=()=>{alive=false;stream?.close();dialogs.forEach(d=>d.remove());};
@@ -38,13 +39,27 @@ async function renderAI(root){
  const bottom=el('div','composer-bottom'),sendHint=el('span','composer-hint','Enter 发送，Shift+Enter 换行'),buttons=el('div','composer-buttons');
  const submit=el('button','primary send-button','发送');submit.type='submit';submit.append(icon('send'));
  const stop=button('停止',async()=>{const ident=activeJob;if(ident)await api('ai/cancel',{id:ident});},'stop-button');stop.prepend(icon('stop'));stop.hidden=true;
- buttons.append(stop,submit);bottom.append(sendHint,buttons);composerBox.append(composerTop,dates,question,notes,bottom);form.append(error,composerBox);
+ const modelPicker=el('span','model-picker');modelPicker.hidden=true;
+ buttons.append(stop,modelPicker,submit);bottom.append(sendHint,buttons);composerBox.append(composerTop,dates,question,notes,bottom);form.append(error,composerBox);
  composer.append(form,el('p','composer-footnote','回答请核对来源。保存至共享知识库前，始终需要你的确认。'));
  workspace.append(toolbar,scrollWrap,composer);layout.append(side,workspace);root.append(layout);
 
  function dayKey(stamp){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(stamp*1000));}
  function displayTitle(value){const clean=String(value||'').replace(/^\s*#{1,6}\s*/, '').replace(/\s+/g,' ').trim();return clean||'未命名会话';}
  function shortTime(stamp){return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(stamp*1000));}
+ function usableModels(){return enabledModels.filter(m=>m.status!=='missing');}
+ function renderModelPicker(data){
+  modelChoice='';enabledModels=data?.models||[];modelPicker.replaceChildren();
+  if(data?.provider!=='magpie'||!enabledModels.length){modelPicker.hidden=true;return;}
+  modelPicker.hidden=false;
+  const pick=id=>{modelChoice=id;sessionStorage.setItem(modelKey,id);};
+  const remembered=sessionStorage.getItem(modelKey)||'',usable=usableModels();
+  modelChoice=usable.some(m=>m.id===remembered)?remembered:(usable.find(m=>m.id===data.default)||usable[0]||{id:''}).id;
+  if(enabledModels.length===1){const only=enabledModels[0],label=el('span','model-picker-label',only.id);label.title=only.id+(only.status==='missing'?' · 模型暂未在网关注册，可能调用失败':'');modelPicker.append(label);return;}
+  const select=el('select','model-picker-select');select.setAttribute('aria-label','选择模型');
+  for(const m of enabledModels){const o=el('option','',m.id===data.default?m.id+'（默认）':m.id);o.value=m.id;o.title=m.id;if(m.status==='missing'){o.disabled=true;o.textContent+='（失联）';o.title+=' · 模型暂未在网关注册';}select.append(o);}
+  select.value=modelChoice;select.onchange=()=>pick(select.value);modelPicker.append(select);
+ }
  function setBusy(){submit.disabled=!!activeJob||submitting;stop.hidden=!activeJob;}
  function atBottom(){return transcript.scrollHeight-transcript.clientHeight-transcript.scrollTop<90;}
  function scrollBottom(force=false){if(!force&&!following)return;requestAnimationFrame(()=>{if(!valid())return;transcript.scrollTop=transcript.scrollHeight;following=true;latest.hidden=true;});}
@@ -107,7 +122,13 @@ async function renderAI(root){
   box.replaceChildren();answerLabel(box,job.kind==='ask'?'文序':job.kind==='daily'?'日报草稿':'周报草稿');
   if(job.status!=='done'){
    box.append(el('pre',job.status==='failed'?'error note':'note',job.status==='failed'?friendlyError(job.error||'任务失败，请重试'):statusText(job.status)));
-   if(job.status==='failed')box.append(button('重新执行本轮',()=>send({kind:job.kind,question:job.question,start_date:job.start_date,end_date:job.end_date,work_notes:job.work_notes},true),'text-button'));return;
+   if(job.status==='failed'){
+    const retry=el('span','answer-actions'),payload={kind:job.kind,question:job.question,start_date:job.start_date,end_date:job.end_date,work_notes:job.work_notes};
+    retry.append(button('重新执行本轮',()=>send(payload,true),'text-button'));
+    const other=usableModels().find(m=>m.id!==job.model);
+    if(other)retry.append(button('换个模型重试（'+other.id+'）',()=>send({...payload,model:other.id},true),'text-button'));
+    box.append(retry);
+   }return;
   }
   const a=job.result;box.append(markdown(a.markdown));
   const meta=el('div','answer-meta');meta.append(el('span','',(a.provider||'magpie')+' / '+a.model));
@@ -171,6 +192,7 @@ async function renderAI(root){
   }catch(e){if(valid())error.textContent=e.message+'。如因网络中断，再次发送同样内容会复用请求编号。';}
   finally{submitting=false;if(valid())setBusy();}
  }
- form.onsubmit=event=>{event.preventDefault();send({kind,question:kind==='ask'?question.value:'',start_date:kind==='ask'?'':start.value,end_date:kind==='ask'?'':end.value,work_notes:kind==='ask'?'':notes.value});};
+ form.onsubmit=event=>{event.preventDefault();const payload={kind,question:kind==='ask'?question.value:'',start_date:kind==='ask'?'':start.value,end_date:kind==='ask'?'':end.value,work_notes:kind==='ask'?'':notes.value};if(modelChoice)payload.model=modelChoice;send(payload);};
+ try{renderModelPicker(await api('ai/enabled-models'));}catch{}if(!valid())return;
  try{await refreshList();if(!valid())return;const status=await api('ai/jobs');if(!valid())return;service.lastChild.textContent=status.worker.online?'服务在线':'服务未就绪';service.title=status.worker.online?'AI 任务服务运行正常':'请稍后重试或联系管理员';const saved=sessionStorage.getItem(storageKey)||'';await openConversation(conversations.some(c=>c.id===saved)?saved:'');}catch(e){if(valid())error.textContent=e.message;}
 }
