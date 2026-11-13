@@ -12,10 +12,10 @@ MCP 搜索、网页文档搜索、审核相关知识和知识问答共用检索�
 
 ## 引擎与失败
 
-- Magpie：默认引擎，通过 HTTP 调用与 worker 同机部署的 magpie 网关（默认 `http://127.0.0.1:3425`，仅允许回环地址），支持 OpenAI 兼容（`/v1/chat/completions`）与 Anthropic 兼容（`/v1/messages`）两种接口风格；Key 在后台加密保存。
+- Magpie：默认引擎，通过 HTTP 调用与 worker 同机部署的 magpie 网关（默认 `http://127.0.0.1:3425`，仅允许回环地址），支持 OpenAI 兼容（`/v1/chat/completions`）与 Anthropic 兼容（`/v1/messages`）两种接口风格；Key 在后台加密保存。网关地址、接口风格与 Key 是部署级全局配置，所有公司共用；每家公司单独维护启用模型白名单与默认模型，用户在问答页只能从本公司白名单中选择。
 - DeepSeek / 智谱 / 自定义 API：OpenAI 兼容 HTTPS 接口；自定义引擎要求公网 HTTPS 域名并钉扎解析 IP，防 SSRF。
 - 临时限流、超时、网络失败：同一引擎最多重试 `retries` 次（0–2，默认2秒、8秒退避）；可识别的 Retry-After 最多等30秒。
-- 认证、模型不存在、配置错误等不可重试错误直接失败，不做跨引擎接管；单任务15分钟上限。
+- 认证、模型不存在、配置错误等不可重试错误直接失败，不做跨引擎接管；管理员开启自动回退时，仅“模型不存在”的明确错误会在同一引擎内回退到默认模型一次；单任务15分钟上限。
 - 每次尝试保留引擎、模型、阶段、时间、退出状态及脱敏错误；未知原因明确标为未知。
 
 证据等级不是正确率：自动答案无引用时为低；有有效引用时为中。高等级保留给未来人工核验流程，本版本不会仅凭模型自评自动给高。
@@ -35,7 +35,9 @@ MCP 搜索、网页文档搜索、审核相关知识和知识问答共用检索�
 | `GET ai/history?id=` | 本人会话历史，最近100条任务 |
 | `POST ai/cancel` | `{id: job_id}`，取消排队或执行中的任务 |
 | `GET ai/events?id=` | SSE；支持 `Last-Event-ID`，或无敏感信息的 `after` 游标 |
-| `GET/POST ai/settings` | 管理员读取／更新 `provider`、各引擎 `*_model`、`magpie_base_url`、`magpie_api_style`、`retries` |
+| `GET/POST ai/settings` | 管理员读取／更新 `provider`、各引擎 `*_model`、`retries`；公司级字段含 `magpie_models`（启用白名单）与 `magpie_model`（默认模型）；`magpie_base_url`、`magpie_api_style` 与 Magpie Key 写入全局存储 |
+| `GET ai/enabled-models` | 当前公司的 Magpie 白名单、默认模型及与最近模型目录核对的可用状态；不含任何凭据 |
+| `POST ai/jobs` | 可附带 `model`；服务端校验必须在当前公司白名单内，缺省用默认模型，快照随任务固定 |
 
 SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、done、failed、cancelled、complete、expired、unavailable。只流出正文和执行状态，不输出隐藏推理或原始协议日志。断线后恢复已有任务，不重新推理；终态以结果接口为准。
 
@@ -59,7 +61,7 @@ SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、done、fai
 
 ## SQLite
 
-认证库保持原位。共享 AI 队列在原表上增加会话、上下文、配置快照和草稿字段；新增 conversations、events、settings、circuit 表（circuit 为历史遗留，跨引擎熔断已移除，仅保留兼容读）。仍使用 root 固定数据库文件和 TRUNCATE 日志，两个服务均无队列目录替换权限。
+认证库保持原位。共享 AI 队列在原表上增加会话、上下文、配置快照和草稿字段；新增 conversations、events、settings、circuit 表（circuit 为历史遗留，跨引擎熔断已移除，仅保留兼容读）。公司级模型配置存 `company_settings`（含 `magpie_models` 白名单与 `magpie_model` 默认模型），其余引擎 Key 存 `company_secrets`；遗留的全局 `settings`/`ai_secrets`/`model_catalog` 表改为部署级用途，保存所有公司共用的 Magpie 网关连接、加密 Key 与最近一次 `/v1/models` 目录。仍使用 root 固定数据库文件和 TRUNCATE 日志，两个服务均无队列目录替换权限。
 
 每账号每分钟3次、全局每天50次、本人最多2个待处理任务；同一会话只允许一个活动任务。最多保留最近12轮且上下文不超过32000字符。30天历史通过 worker 和会话访问清理，原始知识文档不受影响。
 

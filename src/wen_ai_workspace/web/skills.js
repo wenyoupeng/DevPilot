@@ -3,8 +3,8 @@ let skillsEpoch=0, skillsDirty=false;
 const skillsTimers=new Set(),skillsDialogs=new Set();
 const skillStatus={draft:'草稿',pending:'待审核',approved:'已审核',rejected:'已退回',superseded:'草稿已修改',unqueued:'等待入队',queued:'待同步',syncing:'同步中',pushed:'已发布',published:'已发布',failed:'同步失败'};
 function disposeSkills(){skillsEpoch++;for(const t of skillsTimers)clearTimeout(t);skillsTimers.clear();for(const d of skillsDialogs)d.remove();skillsDialogs.clear();skillsDirty=false;}
-function skillMayLeave(){return !skillsDirty||window.confirm('有未保存的草稿修改，离开后这些修改将丢失。是否离开？');}
-window.addEventListener('beforeunload',e=>{if(skillsDirty){e.preventDefault();e.returnValue='';}});
+function skillMayLeave(){if(skillsDirty&&!window.confirm('有未保存的草稿修改，离开后这些修改将丢失。是否离开？'))return false;if(window.modelsDirty&&!window.confirm('模型配置有未保存的修改，离开后这些修改将丢失。是否离开？'))return false;return true;}
+window.addEventListener('beforeunload',e=>{if(skillsDirty||window.modelsDirty){e.preventDefault();e.returnValue='';}});
 function skillLater(fn,delay){const timer=setTimeout(()=>{skillsTimers.delete(timer);fn();},delay);skillsTimers.add(timer);}
 function skillGuard(root){const company=currentCompany,actor=session?.user.username,epoch=skillsEpoch;return ()=>root.isConnected&&currentCompany===company&&session?.user.username===actor&&epoch===skillsEpoch;}
 function skillParams(view,values={}){const p=new URLSearchParams();p.set('view',view);p.set('company',currentCompany);for(const [k,v] of Object.entries(values))p.set(k,String(v));history.replaceState(null,'','/admin/?'+p);}
