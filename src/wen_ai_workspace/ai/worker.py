@@ -66,7 +66,7 @@ def process_job(job, infer, retrieve=None, validate=None):
     from wen_ai_workspace.knowledge.bridge import request_context
     evidence = (retrieve or request_context)(job, query.strip())
     sources, bounded = evidence['sources'], evidence['bounded']
-    instructions = ('回答问题，列出结论、依据、不确定信息和可操作建议。' if kind == 'ask' else
+    instructions = ('回答问题，列出结论、依据、不确定信息和可操作建议。回答要完整：如果文档给出了原因、排查步骤或修复方法，都要写出来，不要只给结论。' if kind == 'ask' else
         '生成待审核的'+('日报' if kind == 'daily' else '周报')+'草稿，包含本期完成、问题与风险、下一步计划、待补充信息。'
         '只把用户提供的本期工作记录或原文明示日期在范围内的事项算作本期完成；'
         'Git提交时间、文件修改时间、历史排障文档不能证明本期完成。没有事实则明确“缺少本期工作记录”，不能填造。')
