@@ -87,6 +87,10 @@ def doc_scalars(path):
 
 def bailian_key(company):
     """Current Bailian API key via the model-config secret channel; '' when unset."""
+    # 仅离线评测用：设置了该变量就直接用它，不读线上任务库；线上服务不设置，行为不变。
+    eval_key = os.environ.get('KB_EVAL_BAILIAN_KEY', '')
+    if eval_key:
+        return eval_key
     try:
         from wen_ai_workspace.ai.jobs import Jobs
         jobs = Jobs(os.environ.get('KB_AI_QUEUE', '/var/lib/kb-ai-queue'))

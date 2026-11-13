@@ -1,0 +1,83 @@
+[
+ {
+  "id": "V3N-H001",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "测试环境，ZLJZD202611121559结转单推送结果：推送失败；推送返回码:404；错误信息:接口不存在。",
+  "expected_path": "",
+  "note": "近邻干扰：TRB-20261019-002 服务费结转",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H002",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "酒店列表页，点击三星、四星等筛选条件，没有触发筛选",
+  "expected_path": "",
+  "note": "近邻干扰：酒店属性黑白名单（星级是黑白名单属性，不是列表筛选）",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H003",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "酒店报价列表没区分渠道，无法预定",
+  "expected_path": "",
+  "note": "近邻干扰：黑白名单仅展示/仅屏蔽渠道测试用例",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H004",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "开发者中心-短信接口打开报错",
+  "expected_path": "",
+  "note": "库内仅项目说明提到短信",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H005",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "产品中心-酒店渠道列表显示为空，接口status为500",
+  "expected_path": "",
+  "note": "近邻干扰：等保菜单500待审稿、酒店黑白名单",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H006",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "客户中心-12306核验模块报错",
+  "expected_path": "",
+  "note": "12306 仅出现在一篇待审稿",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H007",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "客户中心-客户信息管理-可用产品 添加可用产品后乱码",
+  "expected_path": "",
+  "note": "近邻干扰：黑白名单需求里的 客户信息管理 路径",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H008",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "客户中心-客户信息管理-产品规则 点击报错",
+  "expected_path": "",
+  "note": "近邻干扰：黑白名单需求原文含 客户中心->客户信息管理->产品规则 路径，但讲配置不讲报错",
+  "split": "dev"
+ },
+ {
+  "id": "V3N-H009",
+  "kind": "no_result",
+  "qtype": "negative_hard",
+  "query": "权益客户 - 例：ZLHC14261102000391 ，点击订单详情-权益兑换支付信息 报错",
+  "expected_path": "",
+  "note": "近邻干扰：ZLHC 单号前缀出现在 3 篇故障案例，考验标识符那一路",
+  "split": "dev"
+ }
+]
