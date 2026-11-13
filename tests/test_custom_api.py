@@ -47,7 +47,7 @@ def test_custom_connection_and_inference_use_pinned_host(monkeypatch,tmp_path):
     assert connection_test.check(None,'company',body)['models']==[{'id':'org/Model-1','name':'org/Model-1'}]
     body.update(operation='test',model='org/Model-1')
     assert connection_test.check(None,'company',body)['ok']
-    result=invoke_api('custom','org/Model-1','test',{'type':'object','required':['markdown']},tmp_path,'unused',lambda:False,lambda *_:None,api_key='synthetic-custom-key',base_url='https://api.example.com/v1')
+    result=invoke_api('custom','org/Model-1','test',{'type':'object','required':['markdown']},lambda:False,lambda *_:None,api_key='synthetic-custom-key',base_url='https://api.example.com/v1')
     assert result['markdown']=='ok' and len(seen)==3
 
 
@@ -59,7 +59,7 @@ def test_custom_config_company_secret_snapshot_and_router(queue):
     assert not queue.settings(company='其他公司')['custom_key_configured']
     queue.submit('alice','ask','test',company='个人项目');job=queue.claim();calls=[]
     def call(provider,model,*args,**kwargs):calls.append((provider,model,kwargs['base_url'],kwargs['api_key']));return {'files':[]}
-    router=Router(queue,job,queue.directory,'unused','policy',call=call)
+    router=Router(queue,job,queue.directory,'policy',call=call)
     assert router('test',{'properties':{'files':{}}})=={'files':[]}
     assert calls==[('custom','org/Model-1','https://api.example.com/v1','synthetic-custom-key')]
     queue.settings({'custom_api_key':'synthetic-new-key'},'个人项目')

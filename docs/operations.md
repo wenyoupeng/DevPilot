@@ -16,7 +16,7 @@
 
 进入管理台 → AI 问答与报告 → 新会话或选择历史会话 → 提问／追问。报告选择日期并输入真实工作记录；来源和证据等级在最终回答下方，执行详情可展开查看。停止按钮终止本任务；生成完成不会自动保存。
 
-管理员在同页修改主备模型和重试次数，仅影响新任务。模型名必须是当前 CLI 支持的名称；设置不会改变登录账号或允许执行系统命令。
+管理员在同页修改引擎、模型和重试次数，仅影响新任务。模型名必须是所选引擎支持的名称；设置不会改变登录账号或允许执行系统命令。
 
 会话列表标题旁的垃圾桶用于删除，确认前可取消。生成中先点击停止再删除。删除后本人列表、任务结果与追问入口均不可访问，历史数据继续参与限额并按原30天规则清理；已保存文档保持不变。
 
@@ -25,8 +25,8 @@
 1. 在工程根目录运行 `python scripts/build_release.py`。输出在被忽略的 `.release`，仅含显式源码白名单、兼容入口、服务模板和带 SHA256 的启动器。
 2. 将 `.release` 内容传至 `agentops` 的 `/opt/agent-kb/workspace-release/`。
 3. 从构建电脑读取 `.release/root-command.txt`，在可信的阿里云管理员 Workbench 执行整行命令。不要运行服务器上未经独立核对的命令文本。
-4. 安装器停止两个服务，备份代码与 SQLite，更新包和 worker 的 Devin 最小必要挂载，迁移表，再验证服务和心跳；失败自动恢复备份。
-5. 验证公网登录、原MCP工具、流式问答、Devin接管与知识库状态。
+4. 安装器停止两个服务，备份代码与 SQLite，更新包，迁移表，再验证服务和心跳；失败自动恢复备份。
+5. 验证公网登录、原MCP工具、流式问答、magpie 网关连通性与知识库状态。
 
 统一问答检索使用 `kb-mcp-ai.conf` 的 `RuntimeDirectory=kb-retrieval` 创建 `/run/kb-retrieval`；MCP 与 worker 的 `KB_RETRIEVAL_SOCKET` 必须一致。MCP 在 ASGI 启动时创建 socket，并用已安装的 `/usr/bin/setfacl` 授予 agentops 访问权。通信层无需新增 Python 依赖或独立服务；Milvus 混合检索仍要求服务环境具备固定版本的 vectors 依赖和公司索引。启动失败时先核对运行目录所有者、socket ACL 和两个服务的环境变量；不要给 worker 开放 `/var/lib/kb-mcp` 或知识镜像。通信失败会明确报错，Milvus 或 embedding 不可用则由统一检索入口返回 `fallback_lexical`。
 
@@ -62,7 +62,7 @@
 
 工程远程：`https://gitee.com/wen155/wen-ai-workspace.git`；知识内容远程另行维护。推送前运行 `python scripts/check_repository.py`。使用本机凭据管理器或服务器已有 SSH 凭据，私钥不进入工程。
 
-`scripts/provider_probe.py` 和 `scripts/smoke_takeover.py` 是显式触发的真实调用测试，会使用模型额度；普通测试不会调用外部模型。
+`scripts/provider_probe.py` 和 `scripts/smoke_ai.py` 是显式触发的真实调用测试，会使用模型额度；普通测试不会调用外部模型。
 
 ## Eval 可视化
 
@@ -72,17 +72,17 @@
 
 ## 全局模型配置
 
-管理员打开侧栏「模型配置」，选择 Codex CLI、Devin CLI、DeepSeek API 或智谱 API（GLM），选择/填写模型并保存。当前公司的新问答、日报周报、端到端问答评测及使用平台推理队列的数字员工统一使用这套配置；检索评测不调用模型。新选择默认严格使用所选引擎；只有显式勾选时，Codex 失败才允许 Devin 接管。历史存量的 Codex→Devin 策略保留，页面会显示该选项。
+管理员打开侧栏「模型配置」，选择 Magpie 网关、DeepSeek API、智谱 API（GLM）或自定义 API，选择/填写模型并保存。当前公司的新问答、日报周报、端到端问答评测及使用平台推理队列的数字员工统一使用这套配置；检索评测不调用模型。新选择严格使用所选引擎，不存在跨引擎自动接管；Magpie 引擎还需填写网关地址（默认 `http://127.0.0.1:3425`，仅允许回环地址）与接口风格（OpenAI 或 Anthropic 兼容）。
 
-模型目录由空闲 worker 只读获取，点击「刷新模型目录」不产生模型问答。Codex app-server 的目录可能来自缓存/客户端列表，不等于账号授权保证；Devin 通过 `models list --format json`；DeepSeek 通过官方 `/models`。智谱提供从官方文档整理的文本模型候选，并标注来源，不冒充账号授权目录；默认 `glm-4.7-flash`，支持手工填写其他 GLM 模型标识。是否可用以运行结果为准。
+模型目录由空闲 worker 只读获取，点击「读取模型」不产生模型问答。Magpie 与自定义引擎通过 `GET {base}/v1/models`；DeepSeek 通过官方 `/models`。智谱提供从官方文档整理的文本模型候选，并标注来源，不冒充账号授权目录；默认 `glm-4.7-flash`，支持手工填写其他 GLM 模型标识。是否可用以运行结果为准。
 
-DeepSeek 和智谱 Key 只在本平台 HTTPS 页面输入，按公司和引擎分别保存。后端使用 Fernet 加密后写入共享 SQLite；主密钥位于 root 管理的 `/var/lib/kb-ai-secrets/master.key`，仅两个服务所需身份可读取。不要覆盖、重建或丢失主密钥；升级备份会同时保存已存在的主密钥与数据库。配置接口只返回是否已配置，任务快照不包含明文。Key 更换或清除后对应旧凭据版本失效，尚未执行的旧 API 任务会明确失败，需要重新提交；不会把另一家公司的 Key 作为备用。
+Magpie、DeepSeek、智谱和自定义 API 的 Key 只在本平台 HTTPS 页面输入，按公司和引擎分别保存（Magpie 网关默认 Key 为 `magpie`，允许 1 位以上，其余引擎最少 8 位）。后端使用 Fernet 加密后写入共享 SQLite；主密钥位于 root 管理的 `/var/lib/kb-ai-secrets/master.key`，仅两个服务所需身份可读取。不要覆盖、重建或丢失主密钥；升级备份会同时保存已存在的主密钥与数据库。配置接口只返回是否已配置，任务快照不包含明文。Key 更换或清除后对应旧凭据版本失效，尚未执行的旧 API 任务会明确失败，需要重新提交；不会把另一家公司的 Key 作为备用。
 
 智谱使用标准接口 `https://open.bigmodel.cn/api/paas/v4/chat/completions`，采用 Bearer 认证、SSE 流式 JSON 输出，并在本地校验结果结构。使用「模型标准 API」Key；GLM Coding Plan 套餐有独立用途，不能作为本平台普通问答 API 的替代。不会自动切换到 Coding Plan 地址。认证、余额不足、模型权限和临时限流会分别显示，不把所有 HTTP 429 都当作可重试限流。显式连接测试：`python scripts/provider_probe.py zhipu --model glm-4.7-flash`，Key 通过隐藏输入读取。
 
 配置修改有版本校验，已有任务不随修改改变。新版评测 Provider 在一次运行开始时固定配置版本；评测中途配置变化时后续题目拒绝提交，避免混用模型，应重新启动整次评测。使用新功能前更新本机 Provider。API Key 未提供时只验证模拟传输，不宣称 DeepSeek 真实账号验证成功。
 
-官方接口参考：[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[JSON Output](https://api-docs.deepseek.com/guides/json_mode/)、[智谱 OpenAI 兼容接口](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[智谱结构化输出](https://docs.bigmodel.cn/cn/guide/capabilities/struct-output)、[智谱错误码](https://docs.bigmodel.cn/cn/api/api-code)、[Codex app-server 模型目录说明](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)。
+官方接口参考：[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)、[JSON Output](https://api-docs.deepseek.com/guides/json_mode/)、[智谱 OpenAI 兼容接口](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction)、[智谱结构化输出](https://docs.bigmodel.cn/cn/guide/capabilities/struct-output)、[智谱错误码](https://docs.bigmodel.cn/cn/api/api-code)。Magpie 网关为 OpenAI 兼容（`/v1/chat/completions`、`/v1/models`）与 Anthropic 兼容（`/v1/messages`）接口。
 
 ## MCP Key 接入与公司访问（2026-10-23）
 

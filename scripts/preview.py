@@ -21,8 +21,11 @@ if __name__=='__main__':
         server.store.create_user('qa_admin','Local-QA-Only-2026','owner','中国旅游集团',server.store.identity(pid))
         # Disposable, synthetic long-title/list/history fixtures for viewport QA.
         (root/'notes'/'示例排障.md').write_text('# 示例排障\n\n先核对输入，再检查处理链路。\n',encoding='utf-8')
+        from cryptography.fernet import Fernet
+        master=root/'master.key';master.write_bytes(Fernet.generate_key());master.chmod(0o600)
+        os.environ['KB_AI_KEY_FILE']=str(master)
         jobs=server.ai_jobs();now=time.time()
-        jobs.settings({'provider':'codex'})
+        jobs.settings({'provider':'magpie','magpie_api_key':'preview-only'})
         from wen_ai_workspace.skills.store import Skills
         from wen_ai_workspace.skills.sync import Publisher,process_one
         import subprocess

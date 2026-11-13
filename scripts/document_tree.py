@@ -21,7 +21,7 @@ PURPOSE={
  'src/wen_ai_workspace/api/admin.py':'处理登录、账号管理、AI会话、模型设置和SSE鉴权。',
  'src/wen_ai_workspace/api/stream.py':'发送可撤销、可恢复且仅本人可见的流式事件。',
  'src/wen_ai_workspace/auth/store.py':'存储密码哈希、账号、会话及操作审计，立即执行停用和撤销。',
- 'src/wen_ai_workspace/ai/providers.py':'适配两个CLI协议，隔离凭据、脱敏错误并控制重试接管。',
+ 'src/wen_ai_workspace/ai/providers.py':'校验各引擎配置与历史兼容，绑定凭据版本并控制同引擎重试。',
  'src/wen_ai_workspace/ai/jobs.py':'管理固定SQLite队列、私有会话、事件、配置和任务生命周期。',
  'src/wen_ai_workspace/ai/worker.py':'通过统一检索获取章节证据、调用模型并验证原始行号引用。',
  'src/wen_ai_workspace/knowledge/bridge.py':'在MCP进程提供按任务租约授权的本机Unix socket检索入口。',
@@ -35,8 +35,8 @@ PURPOSE={
  'scripts/check_repository.py':'扫描暂存区，阻止运行数据和常见凭据进入Git。',
  'scripts/document_tree.py':'生成并检查本目录文件说明，防止新增文件遗漏文档。',
  'scripts/preview.py':'启动仅环回可见的临时测试后台，使用虚构账号和回答。',
- 'scripts/provider_probe.py':'显式调用真实模型，验证CLI登录、协议和文本增量。',
- 'scripts/smoke_takeover.py':'注入额度故障后验证真实Devin查询、追问和日报。',
+ 'scripts/provider_probe.py':'显式调用真实 HTTP 引擎，验证接口、协议和文本增量。',
+ 'scripts/smoke_ai.py':'使用合成文档显式触发真实推理，验证已配置引擎的查询、追问和日报。',
  'scripts/verify_ai_public.py':'使用本机私有环境凭据验证公网AI工具，不打印授权头。',
  'scripts/verify_public.py':'验证公网TLS、MCP工具和认证，保持凭据不输出。',
  'scripts/configure_password_client.py':'只更新本机wen_kb客户端配置，交互输入密码并保留其他MCP。',
@@ -53,8 +53,8 @@ PURPOSE={
  '.gitattributes':'统一文本换行和二进制属性。','.gitignore':'排除秘密、运行状态和生成文件。',
  'README.md':'项目入口、模块分工和开发方式。','pyproject.toml':'Python 包、依赖版本与测试配置。',
  'docs/directory-guide.md':'自动维护的逐目录与逐文件用途说明。',
- 'config/ai-settings.example.json':'无秘密的主备模型与重试设置示例。',
- 'ops/linux/kb-ai.service':'隔离 AI worker，并挂载两种 CLI 的最小必要登录状态。',
+ 'config/ai-settings.example.json':'无秘密的引擎、模型与重试设置示例。',
+ 'ops/linux/kb-ai.service':'隔离 AI worker；推理走同机 magpie 网关的回环 HTTP 接口。',
  'ops/linux/kb-mcp.service':'隔离公共 MCP 后端的 systemd 模板。',
  'ops/linux/kb-https.service':'HTTPS 和证书续期服务模板。','ops/linux/Caddyfile':'可信 IP HTTPS 反向代理示例。',
  'src/wen_ai_workspace/web/ai.js':'持续问答、真实 SSE、证据来源和模型设置界面。',
@@ -64,7 +64,7 @@ PURPOSE={
 }
 DIRS={
  'src':'应用源码。','src/wen_ai_workspace':'可安装应用包。',
- 'src/wen_ai_workspace/ai':'推理、重试接管、任务队列与证据校验。',
+ 'src/wen_ai_workspace/ai':'HTTP 推理、重试、任务队列与证据校验。',
  'src/wen_ai_workspace/api':'MCP、后台 HTTP 与登录验证的 SSE 接口。',
  'src/wen_ai_workspace/auth':'SQLite 账号与授权。','src/wen_ai_workspace/knowledge':'受限文档读写和镜像桥接。',
  'src/wen_ai_workspace/sync':'独立 Git 知识库协作同步。','src/wen_ai_workspace/web':'随包分发的静态前端。',
@@ -83,7 +83,7 @@ def purpose(name):
         doc=ast.get_docstring(ast.parse(text))
         if doc:return doc.splitlines()[0]
     if path.suffix=='.md':return text.splitlines()[0].lstrip('# ')+'。'
-    if path.suffix=='.ps1':return {'setup-aliyun-ssh':'保留既有配置的 Windows SSH 初始化工具','login-codex':'交互登录服务器 Codex','login-devin':'交互登录服务器 Devin','login-devin-diagnostic':'Devin 重新授权入口，不记录认证调试日志','install-windows-task':'显式指定知识库路径后安装同步计划任务','run-windows-sync':'隐藏窗口运行同步并写入本机私有状态'}.get(path.stem,path.stem)+'。'
+    if path.suffix=='.ps1':return {'setup-aliyun-ssh':'保留既有配置的 Windows SSH 初始化工具','login-codex':'维护 magpie 网关上游 Codex 账号的登录状态，worker 推理不再直接调用 CLI','login-devin':'维护 magpie 网关上游 Devin 账号的登录状态，worker 推理不再直接调用 CLI','login-devin-diagnostic':'Devin 上游登录的重新授权入口，不记录认证调试日志','install-windows-task':'显式指定知识库路径后安装同步计划任务','run-windows-sync':'隐藏窗口运行同步并写入本机私有状态'}.get(path.stem,path.stem)+'。'
     return ('历史脚本，仅供追溯：' if '/legacy/' in name else '运维入口：')+path.stem+'。'
 
 

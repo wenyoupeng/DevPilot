@@ -1,7 +1,7 @@
 """Bounded account-owned AI jobs; separate from the authentication database."""
 from contextlib import contextmanager
 from datetime import date
-from wen_ai_workspace.ai.providers import DEFAULTS, settings
+from wen_ai_workspace.ai.providers import DEFAULTS, settings, normalize_legacy
 import json
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ import time
 import unicodedata
 import hashlib
 
-MODEL = 'gpt-6-luna'
+MODEL = DEFAULTS['magpie_model']
 
 
 class Jobs:
@@ -44,7 +44,6 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS ai_secrets(provider TEXT PRIMARY KEY, ciphertext TEXT NOT NULL, revision TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS model_catalog(provider TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS catalog_request(id INTEGER PRIMARY KEY, requested INTEGER NOT NULL);
-                CREATE TABLE IF NOT EXISTS circuit(id INTEGER PRIMARY KEY, until REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, at REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_job ON events(job_id,seq);
                 CREATE UNIQUE INDEX IF NOT EXISTS request_dedup ON jobs(owner,request_id) WHERE request_id!='';
@@ -159,7 +158,7 @@ class Jobs:
                     self._conversation(db,owner,old['conversation_id'],company)
                     if old['source'] != source: raise ValueError('请求编号的任务来源不匹配')
                     if old['access_scope']!=access and not (not old['access_scope'] and legacy_scope_allowed):raise ValueError('公司项目配置已变化，请新建会话')
-                    snapshot=json.loads(old['config'] or '{}');provider=snapshot.get('provider','codex')
+                    snapshot=normalize_legacy(json.loads(old['config'] or '{}'));provider=snapshot.get('provider','magpie')
                     return {'job_id':old['id'],'conversation_id':old['conversation_id'],'status':old['status'],
                             'provider':provider,'model':snapshot.get(provider+'_model',MODEL),
                             'config_revision':snapshot.get('config_revision')}
@@ -184,7 +183,7 @@ class Jobs:
                 raise ValueError('模型配置已变化，请重新启动整次评测，避免混用引擎')
             if not public['configured']:raise ValueError('请先配置当前公司的模型')
             selected_config['config_revision']=public['config_revision']
-            if selected_config['provider'] in ('deepseek','zhipu','custom'):
+            if selected_config['provider'] in ('deepseek','zhipu','custom','magpie'):
                 if not public[selected_config['provider']+'_key_configured']: raise ValueError('请先在模型配置保存所选引擎的 API Key')
                 selected_config['credential_revision']=public['credential_revision']
             pages = db.execute('PRAGMA page_count').fetchone()[0] - db.execute('PRAGMA freelist_count').fetchone()[0]
@@ -228,7 +227,7 @@ class Jobs:
             raise ValueError('任务不存在或无权访问')
         data = dict(row)
         data['job_id'] = data.pop('id')
-        config=json.loads(data.get('config') or '{}');provider=config.get('provider','codex')
+        config=normalize_legacy(json.loads(data.get('config') or '{}'));provider=config.get('provider','magpie')
         data['provider']=provider
         data['config_revision']=config.get('config_revision')
         data['model'] = config.get(provider+'_model',MODEL)
@@ -381,16 +380,16 @@ class Jobs:
     @staticmethod
     def _settings(db,company='中国旅游集团'):
         row=db.execute('SELECT value FROM company_settings WHERE company=?',(company,)).fetchone()
-        return settings(json.loads(row[0])) if row else dict(DEFAULTS)
+        return settings(normalize_legacy(json.loads(row[0]))) if row else dict(DEFAULTS)
 
     @classmethod
     def _public_settings(cls, db,company='中国旅游集团'):
         config=cls._settings(db,company)
-        revisions={r['provider']:r['revision'] for r in db.execute("SELECT provider,revision FROM company_secrets WHERE company=? AND provider IN ('deepseek','zhipu','custom','bailian')",(company,))}
-        revision=revisions.get(config['provider'] if config['provider'] in ('zhipu','custom') else 'deepseek','')
+        revisions={r['provider']:r['revision'] for r in db.execute("SELECT provider,revision FROM company_secrets WHERE company=? AND provider IN ('deepseek','zhipu','custom','bailian','magpie')",(company,))}
+        revision=revisions.get(config['provider'],'')
         config_revision=hashlib.sha256(json.dumps([company,config,revisions],sort_keys=True).encode()).hexdigest()
         flags={}
-        for provider in ('deepseek','zhipu','custom','bailian'):
+        for provider in ('deepseek','zhipu','custom','bailian','magpie'):
             flags[provider+'_key_configured']=provider in revisions
             flags[provider+'_credential_revision']=revisions.get(provider,'')
             if provider in revisions:
@@ -408,7 +407,7 @@ class Jobs:
                 db.execute('BEGIN IMMEDIATE')
                 if not isinstance(value,dict):raise ValueError('无效模型配置')
                 value=dict(value)
-                credentials={p:(value.pop(p+'_api_key',None),value.pop('clear_'+p+'_key',False)) for p in ('deepseek','zhipu','custom','bailian')}
+                credentials={p:(value.pop(p+'_api_key',None),value.pop('clear_'+p+'_key',False)) for p in ('deepseek','zhipu','custom','bailian','magpie')}
                 expected=value.pop('expected_config_revision',None)
                 current=self._public_settings(db,company)
                 if expected is not None and expected != current['config_revision']:raise ValueError('设置已被修改，请刷新页面后重试')
@@ -418,7 +417,7 @@ class Jobs:
                     if supplied is not None and not isinstance(supplied,str):raise ValueError('API Key 格式无效')
                     if supplied:
                         from wen_ai_workspace.ai.credentials import encrypt
-                        encrypted=encrypt(supplied)
+                        encrypted=encrypt(supplied,minimum=1 if provider=='magpie' else 8)
                         db.execute('INSERT INTO company_secrets VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision',(company,provider,encrypted,secrets.token_hex(16)))
                     elif clear:db.execute('DELETE FROM company_secrets WHERE company=? AND provider=?',(company,provider))
                 if selected['provider'] in credentials and not db.execute('SELECT 1 FROM company_secrets WHERE company=? AND provider=?',(company,selected['provider'])).fetchone():
@@ -427,7 +426,7 @@ class Jobs:
             return self._public_settings(db,company)
 
     def api_key(self, revision,company='中国旅游集团',provider='deepseek'):
-        if provider not in ('deepseek','zhipu','custom','bailian'):raise ValueError('无效 API 引擎')
+        if provider not in ('deepseek','zhipu','custom','bailian','magpie'):raise ValueError('无效 API 引擎')
         with self.db() as db:
             row=db.execute('SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider=?',(company,provider)).fetchone()
         if not row or not revision or row['revision']!=revision:raise ValueError('API Key 已清除或更换，请重新提交任务')
@@ -465,15 +464,6 @@ class Jobs:
     def save_models(self, provider, value,company='中国旅游集团'):
         with self.db() as db:
             db.execute('INSERT INTO company_catalog VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET value=excluded.value,updated=excluded.updated',(company,provider,json.dumps(value),time.time()))
-
-    def circuit_open(self):
-        with self.db() as db:
-            row=db.execute('SELECT until FROM circuit WHERE id=1').fetchone()
-        return bool(row and row[0]>time.time())
-
-    def open_circuit(self, seconds):
-        with self.db() as db:
-            db.execute('INSERT INTO circuit VALUES(1,?) ON CONFLICT(id) DO UPDATE SET until=excluded.until',(time.time()+min(86400,seconds),))
 
     def event(self, ident, kind, payload):
         encoded=json.dumps(payload,ensure_ascii=False)

@@ -36,15 +36,15 @@ def wait(job):
     raise RuntimeError('AI task did not complete within verification window')
 
 query=wait(call('kb_ai_ask',{'question':'知识库里有哪些接口或数据异常的排查经验？请概括三种有原文依据的排查方法，并标明文档来源。'}))
-assert query.get('provider') in {'codex','devin'} and query['markdown'] and query['citations']
-print('Public password-authenticated web -> private primary/fallback AI: OK',flush=True)
+assert query.get('provider') in {'magpie','deepseek','zhipu','custom'} and query['markdown'] and query['citations']
+print('Public password-authenticated web -> private configured AI engine: OK',flush=True)
 print(json.dumps({'catalog_notes':query['catalog_notes'],'read_sources':len(query['sources']),
                   'verified_citations':len(query['citations']),'saved':query['saved']},ensure_ascii=False),flush=True)
 today=datetime.now(timezone(timedelta(hours=8))).date()
 monday=today-timedelta(days=today.weekday())
 report=wait(call('kb_ai_report',{'report_type':'weekly','start_date':monday.isoformat(),'end_date':today.isoformat(),
     'work_notes':today.isoformat()+'：验证用途的部署记录：完成知识库 HTTPS 后台账号权限配置；梳理知识库查询流程；验证 AI 问答的原文引用。未提供其他日期的工作记录。请明确这是待审核的功能验证草稿。'}))
-assert report.get('provider') in {'codex','devin'} and report['draft'] and report['saved'] is False and report['markdown']
+assert report.get('provider') in {'magpie','deepseek','zhipu','custom'} and report['draft'] and report['saved'] is False and report['markdown']
 print('Public web weekly draft generation: OK; no knowledge file saved or Git push triggered.',flush=True)
 
 api('logout',{})

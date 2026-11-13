@@ -110,7 +110,7 @@ async function renderAI(root){
    if(job.status==='failed')box.append(button('重新执行本轮',()=>send({kind:job.kind,question:job.question,start_date:job.start_date,end_date:job.end_date,work_notes:job.work_notes},true),'text-button'));return;
   }
   const a=job.result;box.append(markdown(a.markdown));
-  const meta=el('div','answer-meta');meta.append(el('span','',(a.provider||'codex')+' / '+a.model));
+  const meta=el('div','answer-meta');meta.append(el('span','',(a.provider||'magpie')+' / '+a.model));
   if(a.confidence){const chip=button('证据：'+a.confidence.label,()=>evidence.open=!evidence.open,'evidence-chip'+(a.confidence.level==='low'?' low':''));chip.prepend(icon('shield',12));meta.append(chip);}
   box.append(meta);
   const evidence=el('details','answer-details');const evidenceSummary=el('summary','',a.citations?.length?'参考资料 '+a.citations.length+' 处':'证据与待补充信息');evidence.append(evidenceSummary);
@@ -136,10 +136,9 @@ async function renderAI(root){
   on('snapshot',event=>{const x=JSON.parse(event.data);reconnectFailures=0;text=x.text||'';draft.textContent=text;label.textContent=statusText(x.status);scrollBottom();});
   on('delta',event=>{text+=JSON.parse(event.data).text;draft.textContent=text;scrollBottom();});
   on('reset',()=>{text='';draft.textContent='';});
-  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=({codex:'Codex',devin:'Devin',deepseek:'DeepSeek',zhipu:'智谱',custom:'自定义 API'}[x.provider]||x.provider)+' 正在'+(x.stage==='select'?'查阅资料':'整理回答');});
+  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=({magpie:'Magpie',deepseek:'DeepSeek',zhipu:'智谱',custom:'自定义 API'}[x.provider]||x.provider)+' 正在'+(x.stage==='select'?'查阅资料':'整理回答');});
   on('attempt',event=>{const x=JSON.parse(event.data);if(x.status==='failed')label.textContent=x.provider+' 未完成本次调用，正在处理';});
   on('retry',event=>{const x=JSON.parse(event.data);label.textContent=x.wait_seconds+'秒后重试';});
-  on('fallback',event=>{const x=JSON.parse(event.data);label.textContent='Devin 正在接管任务';});
   on('expired',()=>{source.close();activeJob=null;setBusy();label.textContent='登录已失效，请刷新并重新登录';});
   on('unavailable',async()=>{source.close();activeJob=null;setBusy();try{await openConversation('');await refreshList();if(valid())toast('此会话已删除或过期');}catch(e){if(valid())error.textContent=e.message;}});
   on('complete',async()=>{

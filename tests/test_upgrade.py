@@ -65,31 +65,6 @@ def test_cancelled_job_rejects_late_sse_events(tmp_path):
         assert not db.execute("SELECT 1 FROM events WHERE kind IN ('delta','stage')").fetchone()
 
 
-def test_codex_completion_before_turn_start_reply_is_not_lost(tmp_path,monkeypatch):
-    from wen_ai_workspace.ai import providers
-    monkeypatch.setenv('HOME',str(tmp_path));monkeypatch.delenv('CODEX_HOME',raising=False)
-    monkeypatch.setenv('OPENAI_API_KEY','synthetic-parent-key-must-not-propagate')
-    captured={}
-    class FakeRPC:
-        def __init__(self,command,env,cwd,*args):captured.update(command=command,env=env,cwd=cwd)
-        def send(self,*args):pass
-        def request(self,method,params,event=lambda _:None):
-            if method=='thread/start':return {'thread':{'id':'thread1'}}
-            if method=='turn/start':
-                event({'method':'item/agentMessage/delta','params':{'delta':'{"markdown":"ok"}'}})
-                event({'method':'turn/completed','params':{'turn':{'status':'completed'}}})
-            return {}
-        def next(self):raise AssertionError('Completion already arrived; must not wait again')
-        def close(self):pass
-    monkeypatch.setattr(providers,'RPC',FakeRPC)
-    events=[]
-    result=providers.invoke('codex','gpt-6-luna','PRIVATE QUESTION',{},tmp_path,'codex',lambda:False,lambda *e:events.append(e))
-    assert result=={'markdown':'ok'} and events==[('delta',{'text':'ok'})]
-    assert 'PRIVATE QUESTION' not in ' '.join(captured['command'])
-    assert 'OPENAI_API_KEY' not in captured['env']
-    assert 'shell_tool' in captured['command'] and 'plugins' in captured['command']
-
-
 def test_retention(tmp_path):
     jobs=Jobs(tmp_path/'queue');job=task(jobs);jobs.claim();jobs.finish(job['job_id'],result={})
     with jobs.db() as db:
@@ -206,7 +181,7 @@ async def test_sse_deleted_conversation_closes_and_releases():
     ('model not found','model_unavailable',False),('connection reset','network',True),
     ('response timed out','timeout',True),('unknown failure','unknown',False)])
 def test_error_classification(message,code,retryable):
-    e=InferenceError(message,'codex',2);assert (e.code,e.retryable)==(code,retryable)
+    e=InferenceError(message,'magpie',2);assert (e.code,e.retryable)==(code,retryable)
 
 
 def test_redaction_and_incremental_json():
@@ -220,32 +195,42 @@ def test_redaction_and_incremental_json():
     assert markdown_prefix('{"files":[1]}')==''
 
 
-def test_one_way_quota_takeover_and_config_snapshot(tmp_path):
-    jobs=Jobs(tmp_path/'queue');jobs.settings({'devin_model':'swe-2-high','retries':0,'fallback_enabled':True})
+def test_same_provider_retry_and_no_takeover(tmp_path):
+    jobs=Jobs(tmp_path/'queue');jobs.settings({'retries':2,'fallback_enabled':True})
     task(jobs);job=jobs.claim();calls=[]
     def call(provider,model,prompt,*args,**kwargs):
-        calls.append((provider,model,prompt))
-        if provider=='codex':raise InferenceError('quota exhausted','codex',1)
+        calls.append((provider,model))
+        if len(calls)==1:raise InferenceError('connection reset','magpie',1)
         return {'files':[]}
-    router=Router(jobs,job,tmp_path,'unused','policy',call=call,sleep=lambda _:None)
-    assert router('document_index',{})=={'files':[]}
+    router=Router(jobs,job,tmp_path,'policy',call=call,sleep=lambda _:None)
     assert router('answer',{})=={'files':[]}
-    assert [c[0] for c in calls]==['codex','devin','devin']
-    assert 'quota_exhausted' in calls[1][2]
-    assert jobs.circuit_open()
-    assert router.attempts[0]['status']=='failed'
+    assert [c[0] for c in calls]==['magpie','magpie']
+    assert router.attempts[0]['status']=='failed' and router.attempts[1]['status']=='done'
+    with jobs.db() as db:
+        assert not db.execute("SELECT 1 FROM events WHERE job_id=? AND kind='fallback'",(job['id'],)).fetchone()
+
+
+def test_quota_error_is_terminal_without_takeover(tmp_path):
+    jobs=Jobs(tmp_path/'queue');jobs.settings({'retries':2,'fallback_enabled':True})
+    task(jobs);job=jobs.claim();calls=[]
+    def fail(provider,*args,**kwargs):calls.append(provider);raise InferenceError('quota exhausted','magpie',1)
+    router=Router(jobs,job,tmp_path,'policy',call=fail,sleep=lambda _:None)
+    with pytest.raises(InferenceError):router('answer',{})
+    assert calls==['magpie']
 
 
 def test_bounded_retries_and_double_failure(tmp_path):
-    jobs=Jobs(tmp_path/'queue');jobs.settings({'fallback_enabled':True});task(jobs);job=jobs.claim();calls=[]
+    jobs=Jobs(tmp_path/'queue');task(jobs);job=jobs.claim();calls=[]
     def fail(provider,*args,**kwargs):calls.append(provider);raise InferenceError('network error',provider)
-    router=Router(jobs,job,tmp_path,'unused','policy',call=fail,sleep=lambda _:None)
+    router=Router(jobs,job,tmp_path,'policy',call=fail,sleep=lambda _:None)
     with pytest.raises(InferenceError):router('answer',{})
-    assert calls==['codex','codex','codex','devin','devin']
+    assert calls==['magpie','magpie','magpie']
 
 
 def test_configuration_validation_and_evidence():
-    for value in [{'devin_model':'x;curl bad'}, {'retries':9}, {'binary':'sh'}]:
+    for value in [{'magpie_model':'x;curl bad'}, {'retries':9}, {'binary':'sh'},
+                  {'provider':'codex'}, {'provider':'devin'}, {'codex_model':'x'},
+                  {'magpie_api_style':'grpc'}, {'magpie_base_url':'https://10.0.0.1'}]:
         with pytest.raises(ValueError):settings(value)
     assert confidence([],[],[],False)['level']=='low'
     c=confidence([{'truncated':True}],[{}],[],False,True)

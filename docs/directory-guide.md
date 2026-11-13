@@ -44,7 +44,7 @@
 | `scripts/` | 开发、打包与验证入口。 |
 | `src/` | 应用源码。 |
 | `src/wen_ai_workspace/` | 可安装应用包。 |
-| `src/wen_ai_workspace/ai/` | 推理、重试接管、任务队列与证据校验。 |
+| `src/wen_ai_workspace/ai/` | HTTP 推理、重试、任务队列与证据校验。 |
 | `src/wen_ai_workspace/api/` | MCP、后台 HTTP 与登录验证的 SSE 接口。 |
 | `src/wen_ai_workspace/auth/` | SQLite 账号与授权。 |
 | `src/wen_ai_workspace/clients/` | 对应模块的实现与资源。 |
@@ -257,7 +257,7 @@
 | [PRODUCT.md](../PRODUCT.md) | Product。 |
 | [README.md](../README.md) | 项目入口、模块分工和开发方式。 |
 | [config/README.md](../config/README.md) | 配置示例。 |
-| [config/ai-settings.example.json](../config/ai-settings.example.json) | 无秘密的主备模型与重试设置示例。 |
+| [config/ai-settings.example.json](../config/ai-settings.example.json) | 无秘密的引擎、模型与重试设置示例。 |
 | [docs/accounts.md](../docs/accounts.md) | 平台账号与单公司权限。 |
 | [docs/architecture.md](../docs/architecture.md) | 执行逻辑和接口。 |
 | [docs/boss-employee.md](../docs/boss-employee.md) | BOSS直聘职位采集数字员工。 |
@@ -328,7 +328,7 @@
 | [ops/linux/install-server-cron.py](../ops/linux/install-server-cron.py) | 只更新当前用户的知识库同步计划，保留其他定时任务。 |
 | [ops/linux/install-server.sh](../ops/linux/install-server.sh) | 安装独立知识库仓库并运行首次同步。 |
 | [ops/linux/install-skills.sh](../ops/linux/install-skills.sh) | 运维入口：install-skills。 |
-| [ops/linux/kb-ai.service](../ops/linux/kb-ai.service) | 隔离 AI worker，并挂载两种 CLI 的最小必要登录状态。 |
+| [ops/linux/kb-ai.service](../ops/linux/kb-ai.service) | 隔离 AI worker；推理走同机 magpie 网关的回环 HTTP 接口。 |
 | [ops/linux/kb-employee.service](../ops/linux/kb-employee.service) | 运维入口：kb-employee。 |
 | [ops/linux/kb-https.service](../ops/linux/kb-https.service) | HTTPS 和证书续期服务模板。 |
 | [ops/linux/kb-mcp-ai.conf](../ops/linux/kb-mcp-ai.conf) | 让公共服务与worker使用同一受保护队列，并禁用旧Bearer。 |
@@ -344,9 +344,9 @@
 | [ops/linux/wen-proxy-control.socket](../ops/linux/wen-proxy-control.socket) | 运维入口：wen-proxy-control。 |
 | [ops/windows/configure-skills-gitee.py](../ops/windows/configure-skills-gitee.py) | Provision the existing local Git credential to the isolated skill sync account. |
 | [ops/windows/install-windows-task.ps1](../ops/windows/install-windows-task.ps1) | 显式指定知识库路径后安装同步计划任务。 |
-| [ops/windows/login-codex.ps1](../ops/windows/login-codex.ps1) | 交互登录服务器 Codex。 |
-| [ops/windows/login-devin-diagnostic.ps1](../ops/windows/login-devin-diagnostic.ps1) | Devin 重新授权入口，不记录认证调试日志。 |
-| [ops/windows/login-devin.ps1](../ops/windows/login-devin.ps1) | 交互登录服务器 Devin。 |
+| [ops/windows/login-codex.ps1](../ops/windows/login-codex.ps1) | 维护 magpie 网关上游 Codex 账号的登录状态，worker 推理不再直接调用 CLI。 |
+| [ops/windows/login-devin-diagnostic.ps1](../ops/windows/login-devin-diagnostic.ps1) | Devin 上游登录的重新授权入口，不记录认证调试日志。 |
+| [ops/windows/login-devin.ps1](../ops/windows/login-devin.ps1) | 维护 magpie 网关上游 Devin 账号的登录状态，worker 推理不再直接调用 CLI。 |
 | [ops/windows/run-windows-sync.ps1](../ops/windows/run-windows-sync.ps1) | 隐藏窗口运行同步并写入本机私有状态。 |
 | [ops/windows/setup-aliyun-ssh.ps1](../ops/windows/setup-aliyun-ssh.ps1) | 保留既有配置的 Windows SSH 初始化工具。 |
 | [probe_boss_local.py](../probe_boss_local.py) | Local E2E check of the production BOSS employee path: login page -> QR -> optional collect. |
@@ -357,8 +357,8 @@
 | [scripts/document_tree.py](../scripts/document_tree.py) | 生成并检查本目录文件说明，防止新增文件遗漏文档。 |
 | [scripts/preview.py](../scripts/preview.py) | 启动仅环回可见的临时测试后台，使用虚构账号和回答。 |
 | [scripts/product_todo_titles.txt](../scripts/product_todo_titles.txt) | 运维入口：product_todo_titles。 |
-| [scripts/provider_probe.py](../scripts/provider_probe.py) | 显式调用真实模型，验证CLI登录、协议和文本增量。 |
-| [scripts/smoke_takeover.py](../scripts/smoke_takeover.py) | 注入额度故障后验证真实Devin查询、追问和日报。 |
+| [scripts/provider_probe.py](../scripts/provider_probe.py) | 显式调用真实 HTTP 引擎，验证接口、协议和文本增量。 |
+| [scripts/smoke_ai.py](../scripts/smoke_ai.py) | 使用合成文档显式触发真实推理，验证已配置引擎的查询、追问和日报。 |
 | [scripts/verify_ai_public.py](../scripts/verify_ai_public.py) | 使用本机私有环境凭据验证公网AI工具，不打印授权头。 |
 | [scripts/verify_chat_public.py](../scripts/verify_chat_public.py) | 在生产验证账号登录、SSE正文增量、持续追问与请求幂等。 |
 | [scripts/verify_eval_public.py](../scripts/verify_eval_public.py) | Read-only HTTPS acceptance. Credentials remain in memory; no model jobs submitted. |
@@ -368,7 +368,7 @@
 | [src/wen_ai_workspace/__init__.py](../src/wen_ai_workspace/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/ai/__init__.py](../src/wen_ai_workspace/ai/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/ai/catalog.py](../src/wen_ai_workspace/ai/catalog.py) | Read-only model discovery while the inference worker is idle; no prompt turns. |
-| [src/wen_ai_workspace/ai/chat_completions.py](../src/wen_ai_workspace/ai/chat_completions.py) | Official DeepSeek / Zhipu Chat Completions, bounded SSE, no tool execution or redirects. |
+| [src/wen_ai_workspace/ai/chat_completions.py](../src/wen_ai_workspace/ai/chat_completions.py) | Official DeepSeek / Zhipu / custom / magpie Chat Completions, bounded SSE, no tool execution or redirects. |
 | [src/wen_ai_workspace/ai/connection_test.py](../src/wen_ai_workspace/ai/connection_test.py) | Bounded, non-persistent checks using the administrator's current inputs. |
 | [src/wen_ai_workspace/ai/credentials.py](../src/wen_ai_workspace/ai/credentials.py) | Encrypted API credentials. Master key stays outside SQLite and job snapshots. |
 | [src/wen_ai_workspace/ai/custom_endpoint.py](../src/wen_ai_workspace/ai/custom_endpoint.py) | HTTPS endpoints for administrator-configured OpenAI-compatible services. |
@@ -376,7 +376,8 @@
 | [src/wen_ai_workspace/ai/evidence.py](../src/wen_ai_workspace/ai/evidence.py) | 根据证据与缺失信息生成保守的置信度说明。 |
 | [src/wen_ai_workspace/ai/inbox.py](../src/wen_ai_workspace/ai/inbox.py) | 推理请求收件箱：员工（生产者）和 AI 服务（消费者）之间唯一共享的东西。 |
 | [src/wen_ai_workspace/ai/jobs.py](../src/wen_ai_workspace/ai/jobs.py) | 管理固定SQLite队列、私有会话、事件、配置和任务生命周期。 |
-| [src/wen_ai_workspace/ai/providers.py](../src/wen_ai_workspace/ai/providers.py) | 适配两个CLI协议，隔离凭据、脱敏错误并控制重试接管。 |
+| [src/wen_ai_workspace/ai/magpie.py](../src/wen_ai_workspace/ai/magpie.py) | Loopback-only endpoint for the co-located magpie inference gateway. |
+| [src/wen_ai_workspace/ai/providers.py](../src/wen_ai_workspace/ai/providers.py) | 校验各引擎配置与历史兼容，绑定凭据版本并控制同引擎重试。 |
 | [src/wen_ai_workspace/ai/worker.py](../src/wen_ai_workspace/ai/worker.py) | 通过统一检索获取章节证据、调用模型并验证原始行号引用。 |
 | [src/wen_ai_workspace/ai/zhipu.py](../src/wen_ai_workspace/ai/zhipu.py) | Official documented text model candidates; this is not an account entitlement list. |
 | [src/wen_ai_workspace/api/__init__.py](../src/wen_ai_workspace/api/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
@@ -477,6 +478,7 @@
 | [tests/test_kb.py](../tests/test_kb.py) | 验证 kb 的行为和异常边界。 |
 | [tests/test_knowledge_onboarding.py](../tests/test_knowledge_onboarding.py) | 验证 knowledge / onboarding 的行为和异常边界。 |
 | [tests/test_login_context.cjs](../tests/test_login_context.cjs) | 验证 login / context 的行为和异常边界。 |
+| [tests/test_magpie.py](../tests/test_magpie.py) | 验证 magpie 的行为和异常边界。 |
 | [tests/test_models.py](../tests/test_models.py) | 验证 models 的行为和异常边界。 |
 | [tests/test_native_confirmation.py](../tests/test_native_confirmation.py) | 验证 native / confirmation 的行为和异常边界。 |
 | [tests/test_navigation.py](../tests/test_navigation.py) | 验证 navigation 的行为和异常边界。 |

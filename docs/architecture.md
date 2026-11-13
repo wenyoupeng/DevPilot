@@ -12,11 +12,10 @@ MCP 搜索、网页文档搜索、审核相关知识和知识问答共用检索�
 
 ## 引擎与失败
 
-- Codex：固定二进制版本0.163.0，通过 stdio App Server；私有临时 CODEX_HOME 仅携带登录凭据，刷新后的凭据安全写回原账号，避免影响长期登录。
-- Devin：固定 CLI 版本3000.11.92，通过 stdio ACP 的无工具 summarizer 代理；接收原任务、证据和脱敏错误，分析后接管本阶段。
-- 临时限流、超时、网络失败：Codex 最多重试2次，默认2秒、8秒；可识别的 Retry-After 最多等30秒。
-- 额度、认证、模型不存在等错误：直接转交 Devin。Devin 临时失败最多重试1次。只允许单向转交，不循环切换。单任务15分钟上限。
-- 额度错误开启15分钟熔断，期间任务直接走 Devin。此版本未根据供应商重置时间动态改变熔断期。
+- Magpie：默认引擎，通过 HTTP 调用与 worker 同机部署的 magpie 网关（默认 `http://127.0.0.1:3425`，仅允许回环地址），支持 OpenAI 兼容（`/v1/chat/completions`）与 Anthropic 兼容（`/v1/messages`）两种接口风格；Key 在后台加密保存。
+- DeepSeek / 智谱 / 自定义 API：OpenAI 兼容 HTTPS 接口；自定义引擎要求公网 HTTPS 域名并钉扎解析 IP，防 SSRF。
+- 临时限流、超时、网络失败：同一引擎最多重试 `retries` 次（0–2，默认2秒、8秒退避）；可识别的 Retry-After 最多等30秒。
+- 认证、模型不存在、配置错误等不可重试错误直接失败，不做跨引擎接管；单任务15分钟上限。
 - 每次尝试保留引擎、模型、阶段、时间、退出状态及脱敏错误；未知原因明确标为未知。
 
 证据等级不是正确率：自动答案无引用时为低；有有效引用时为中。高等级保留给未来人工核验流程，本版本不会仅凭模型自评自动给高。
@@ -36,9 +35,9 @@ MCP 搜索、网页文档搜索、审核相关知识和知识问答共用检索�
 | `GET ai/history?id=` | 本人会话历史，最近100条任务 |
 | `POST ai/cancel` | `{id: job_id}`，取消排队或执行中的任务 |
 | `GET ai/events?id=` | SSE；支持 `Last-Event-ID`，或无敏感信息的 `after` 游标 |
-| `GET/POST ai/settings` | 管理员读取／更新 `codex_model`、`devin_model`、`retries` |
+| `GET/POST ai/settings` | 管理员读取／更新 `provider`、各引擎 `*_model`、`magpie_base_url`、`magpie_api_style`、`retries` |
 
-SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback、done、failed、cancelled、complete、expired、unavailable。只流出正文和执行状态，不输出隐藏推理或原始协议日志。断线后恢复已有任务，不重新推理；终态以结果接口为准。
+SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、done、failed、cancelled、complete、expired、unavailable。只流出正文和执行状态，不输出隐藏推理或原始协议日志。断线后恢复已有任务，不重新推理；终态以结果接口为准。
 
 每账号最多2条 SSE 连接，全局16条，每条最长5分钟；每15秒心跳，检查登录撤销。每任务最多保留2048条事件，游标过期时用当前草稿快照恢复。
 
@@ -60,7 +59,7 @@ SSE 事件包括 snapshot、stage、delta、attempt、retry、reset、fallback�
 
 ## SQLite
 
-认证库保持原位。共享 AI 队列在原表上增加会话、上下文、配置快照和草稿字段；新增 conversations、events、settings、circuit 表。仍使用 root 固定数据库文件和 TRUNCATE 日志，两个服务均无队列目录替换权限。
+认证库保持原位。共享 AI 队列在原表上增加会话、上下文、配置快照和草稿字段；新增 conversations、events、settings、circuit 表（circuit 为历史遗留，跨引擎熔断已移除，仅保留兼容读）。仍使用 root 固定数据库文件和 TRUNCATE 日志，两个服务均无队列目录替换权限。
 
 每账号每分钟3次、全局每天50次、本人最多2个待处理任务；同一会话只允许一个活动任务。最多保留最近12轮且上下文不超过32000字符。30天历史通过 worker 和会话访问清理，原始知识文档不受影响。
 
