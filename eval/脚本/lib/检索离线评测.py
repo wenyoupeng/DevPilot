@@ -96,17 +96,29 @@ def main():
     parser.add_argument('--limit', type=int, default=10)
     parser.add_argument('--out')
     parser.add_argument('--compare', help='上一次 --out 结果文件，输出配对对比')
+    parser.add_argument('--build-index', action='store_true', help='先在临时 KB_STATE 下给知识库副本建向量索引（混合检索首次运行需要）')
+    parser.add_argument('--config', help='检索配置 JSON 文件，如 {"mode": "hybrid", "rrf_k": 10}；不传则用代码默认值（lexical）')
     args = parser.parse_args()
     sys.path.insert(0, args.src)
     from wen_ai_workspace.knowledge.core import Knowledge
     kb = Knowledge(args.kb, args.state)
+    config = json.loads(Path(args.config).read_text(encoding='utf-8')) if args.config else None
+    if args.build_index:
+        import os
+        state = os.environ.get('KB_STATE', '')
+        if not state or state.startswith('/var/lib/kb-mcp'):
+            sys.exit('拒绝建索引：KB_STATE 未设置或指向线上目录，请设成临时目录')
+        from wen_ai_workspace.knowledge import vectors
+        from wen_ai_workspace.knowledge.retrieval import _merged
+        stats = vectors.build_index(kb, Path(args.kb).name, _merged(config), rebuild=True)
+        print('向量索引已建好：' + json.dumps(stats, ensure_ascii=False))
     rows = []
     for case in json.loads(Path(args.set).read_text(encoding='utf-8')):
         if case['kind'] not in ('hit', 'no_result'):
             continue
         started = time.perf_counter()
         try:
-            result = kb.search(case['query'], args.limit, case.get('project', ''), case.get('doc_type', ''))
+            result = kb.search(case['query'], args.limit, case.get('project', ''), case.get('doc_type', ''), config)
             error = ''
         except ValueError as exc:
             result, error = None, str(exc)
@@ -117,6 +129,7 @@ def main():
         rows.append({'id': case['id'], 'kind': case['kind'], 'qtype': case.get('qtype', ''),
                      'query': case['query'], 'expected_path': expected, 'rank': rank,
                      'returned': len(paths), 'top3': paths[:3], 'ms': round(elapsed_ms, 1),
+                     'mode': (result or {}).get('retrieval_mode', ''),
                      **({'error': error} if error else {})})
     hits = [r for r in rows if r['kind'] == 'hit']
     negatives = [r for r in rows if r['kind'] == 'no_result']
@@ -130,7 +143,12 @@ def main():
         prev_rows = prev.get('rows', prev) if isinstance(prev, dict) else prev
         summary['compare'] = compare(prev_rows, rows)
 
+    summary['config'] = config
+    summary['modes'] = {k: sum(1 for r in rows if r.get('mode') == k) for k in sorted({r.get('mode', '') for r in rows})}
     m = summary
+    print('配置：' + json.dumps(config, ensure_ascii=False) + '  实际检索方式：' + json.dumps(m['modes'], ensure_ascii=False))
+    if m['modes'].get('fallback_lexical'):
+        print('警告：有题目混合检索失败、降级成了纯关键词检索，这组结果不能代表配置效果，先检查向量索引和百炼 Key。')
     print(f"命中题 {m['n_hits']}：R@1={m['recall@1']:.3f} R@3={m['recall@3']:.3f} "
           f"R@5={m['recall@5']:.3f} MRR={m['mrr']:.3f} nDCG@5={m['ndcg@5']:.3f} "
           f"误拒率={m['false_refusal']:.3f}")

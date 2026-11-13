@@ -1,0 +1,635 @@
+{
+  "name": "问答题集-v1",
+  "created": "2026-11-13",
+  "kb": "中国旅游集团",
+  "path_format": "相对 中国旅游集团/ 的路径，与 检索基准-v3 expected_path 同格式",
+  "labels": {
+    "answerable": "文档完整包含答案",
+    "partial": "文档能答主体，缺 missing 所列细节",
+    "unanswerable": "近邻文档存在但无答案（已 grep 核实）"
+  },
+  "alt_paths": "MCP收件箱/审核记录 下与源文档内容相同的已批准副本，归因时也算命中",
+  "items": [
+    {
+      "id": "QA-001",
+      "label": "answerable",
+      "query": "beta 发版后往用户表写数据，密文列一直是 NULL，PII 加密像是没生效，一般是哪里配置的问题？",
+      "key_points": [
+        "App_Data/config.json 缺 SensitiveEncryptEnabled 和 SensitiveEncryptKey，加密被关闭、全链路透传",
+        "灰度/开关五键在 developer.sys_settings；加密开关和密钥只在 config.json，没有库兜底",
+        "看启动日志 PiiCipher/SelfCheck：enabled/keyHealthy=False 即配置缺失"
+      ],
+      "source_paths": [
+        "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "`App_Data/config.json` 缺 `SensitiveEncryptEnabled` 和 `SensitiveEncryptKey`，`SensitiveDataUtil.IsEnabled=false` → 全链路透传",
+        "`developer.sys_settings`（`PiiGroupConfig` 读库）",
+        "`App_Data/config.json`（`Configs.GetString`，**无库兜底**）",
+        "看启动日志 `PiiCipher/SelfCheck`——`enabled/keyHealthy=False`"
+      ],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-002",
+      "label": "answerable",
+      "query": "Net8 新站打开行程单号管理页，浏览器标签标题不是中文，变成了带 TMC.Web.Net8 后缀的，这是为什么？怎么修？",
+      "key_points": [
+        "Net8 根 _ViewStart 设 Layout=\"_Layout\"，旧站整页视图被包进布局，布局 title 覆盖了视图 title",
+        "修复：在该视图目录补 Layout=null 的 _ViewStart.cshtml",
+        "Views/Shared 例外，不覆盖"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "Net8 根 `Views/_ViewStart.cshtml` 设 `Layout = \"_Layout\"`，对所有未覆盖目录生效。",
+        "每个含整页旧视图的目录补 `Views/<目录>/_ViewStart.cshtml`",
+        "`Views/Shared/` 例外"
+      ],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-003",
+      "label": "answerable",
+      "query": "Net8 里前端用 axios.post 发 JSON，后端 Action 的参数全是 null，为什么会这样？",
+      "key_points": [
+        "ASP.NET Core 内置 ValueProvider 不读 JSON body，MVC5 有 JsonValueProviderFactory",
+        "修复：新增 JsonBodyValueProviderFactory，在 Program.cs 中插到 Route/QueryString 提供器之前",
+        "裸 body（无 jsonData 包装键）需在 Action 内 EnableBuffering 读原始 body 兜底"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "**ASP.NET Core 内置 ValueProvider 不读 JSON body**（MVC5 有 `JsonValueProviderFactory`）",
+        "`Program.cs` 中插到 Route/QueryString 提供器之前",
+        "`EnableBuffering` 读原始 body"
+      ],
+      "style": "why",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-004",
+      "label": "answerable",
+      "query": "任务中心的导出任务在 plus 上一执行就失败，报错说机器上没有安装字体，原因是什么，怎么解决？",
+      "key_points": [
+        "NPOI 2.7 计算列宽行高时调 SixLabors SystemFonts，系统字体为零时抛异常",
+        "部署机没有任何字体，所以必现",
+        "修复：随包带 DejaVuSans.ttf，启动时 NpoiFontBootstrap 安装到用户级字体目录"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "NPOI 2.7.x 的列宽/行高度量经 `SheetUtil.IFont2Font` 调 SixLabors `SystemFonts` 逐 OS 扫描系统字体",
+        "部署机无任何字体 → 必现",
+        "`Project/TMC.Web.Net8/Assets/fonts/DejaVuSans.ttf`（OFL 许可，740KB）随包发布",
+        "`EnsureBundledFontsInstalled()` 复制字体到 SixLabors 扫描的用户级字体目录"
+      ],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-005",
+      "label": "answerable",
+      "query": "Net8 站火车票申请改签，点了“预订”按钮之后页面一直转圈加载，是什么原因？",
+      "key_points": [
+        "CheckPriceBy 返回 444：companyId 未被填充",
+        "companyId 取自 localStorage 的 localclient_id，由 /DengBao/Proxy_MemberCustomerInfo 写入",
+        "Net8 的 DengBaoController 没迁移 Proxy_MemberCustomerInfo，接口 404，修复是补上该 Action"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md"
+      ],
+      "alt_paths": [
+        "MCP收件箱/审核记录/b38c40ff6ea30ccfeb49a2cf92c71dc41d410d4d8c8aa341.md"
+      ],
+      "evidence": [
+        "返回 `Code:444, Message:\"[companyId]未被填充[0211]\"`",
+        "`companyId` 由 `localStorage.getItem(\"localclient_id\")` 提供",
+        "**Net8 `TMC.Web.Net8/Controllers/DengBao/DengBaoController.cs` 未迁移该 Action**"
+      ],
+      "style": "colloquial",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-006",
+      "label": "answerable",
+      "query": "在客户列表里给客户配置税率税额，入口点进去提示没有权限，应该怎么配置？",
+      "key_points": [
+        "入口不显示/无权限是配置数据问题，不是页面缺陷",
+        "任务定义在 crm_config_customer_task，状态关联在 crm_config_customer_task_for_status",
+        "权限按 role_commandview.link_url 匹配，需给页面路径和 5 个接口路径授权"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "入口不显示/无权限都是**配置数据**问题，不是页面缺陷",
+        "任务定义在 `crm_config_customer_task`",
+        "权限按 `role_commandview.link_url` 匹配，仅配任务表不会授予页面权限"
+      ],
+      "style": "how-to",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-007",
+      "label": "answerable",
+      "query": "为什么有的客户订单页面上显示收了服务费，但生成的账单应收里却没有服务费？",
+      "key_points": [
+        "服务费结转行已被标为已入账 finance_type=2，但没有绑定到有效账单",
+        "标记已入账用的是候选全集，而写入 orderlist 只在合并命中时发生，两者不一致",
+        "已确认三条孤儿路径：父子入选不对称、调账移除不回滚服务费、SynchronizationBill 重绑漏服务费"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "「标 `finance_type='2'` 的行集」与「实际写入有效 orderlist 的行集」不一致",
+        "**G1 选择/条件生成时父子入选不对称（本案主因）**",
+        "**G2 调账-移除不回滚服务费**",
+        "**G3 SynchronizationBill 重绑漏服务费**"
+      ],
+      "style": "why",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-008",
+      "label": "answerable",
+      "query": "服务费没进账单这种数据要修，我能直接写 SQL 改结转表的状态吗？生产 SQL 该怎么提交？",
+      "key_points": [
+        "能在页面完成的优先走页面（取消、调账、重新生成），SQL 只补页面处理不了的残留",
+        "生产 DML 走 Yearning SQL 平台的生产执行库",
+        "提交 DML 时“是否回滚”选“是”"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+        "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "**能在页面完成的操作，优先在页面完成**",
+        "SQL 只补页面未处理的残留",
+        "用户已确认默认 DML 数据源：`TMC生产执行库-10.113.0.83`。",
+        "用户明确规定：**是否回滚选择“是”**"
+      ],
+      "style": "how-to",
+      "cross_doc": true
+    },
+    {
+      "id": "QA-009",
+      "label": "answerable",
+      "query": "客户账单生成已经过了半个多小时还没出来，我应该从哪里开始查？",
+      "key_points": [
+        "从 DuiKeGeneratebills 返回的 msg 取外层 UID",
+        "查 tmc_general_operation_log，从 mapping 日志拿内部 UID，看 progress/终态",
+        "heartbeat 每分钟更新，最后心跳超 30 分钟说明任务已断开，可重建不会自动恢复"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "从创建接口 `DuiKeGeneratebills` 返回 `msg` 取外层 UID",
+        "`内部任务已创建`（mapping，从 `bewrite.new.inner_uid` 取内部 UID）",
+        "`heartbeat` 每分钟更新；最后心跳超 30 分钟 → 任务已断开"
+      ],
+      "style": "how-to",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-010",
+      "label": "answerable",
+      "query": "欠款报表页面上“欠款客户单位”下拉框是空的，是接口坏了吗？",
+      "key_points": [
+        "不是接口崩溃，接口返回 200 但 data 为空",
+        "原因是登录账号的客户权限范围为空（customer_id 为空），属于权限配置问题",
+        "处置：直接核对该账号的权限/数据范围配置"
+      ],
+      "source_paths": [
+        "项目/finance/故障案例/TRB-20260716-001-欠款报表客户单位下拉为空.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "接口返回 200，data 为空数组",
+        "不是接口崩溃或执行失败；是**登录账号客户范围为空**，属于权限/数据范围配置而非代码 bug",
+        "直接核对权限配置"
+      ],
+      "style": "colloquial",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-011",
+      "label": "answerable",
+      "query": "中车的预算修改接口，我随便传一个不存在的申请单号，它也返回修改成功，这是 bug 吗？",
+      "key_points": [
+        "是 bug：查不到旧数据时 ForEach 不执行，默认 AjaxResult 的 message 含“成功”被判为成功",
+        "深层原因是没有 travel_no 存在性校验",
+        "修复：入口补空值和预算格式校验，查不到时返回“申请单号不存在”"
+      ],
+      "source_paths": [
+        "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "`sqlresult` 保持 `new AjaxResult()` 默认值（message 含「成功」字样）",
+        "无 `travel_no` 存在性校验",
+        "`old` 为空时返回「申请单号不存在」"
+      ],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-012",
+      "label": "answerable",
+      "query": "一个客户同时绑定了酒店属性白名单和黑名单方案，最终按哪个过滤？",
+      "key_points": [
+        "存在有效属性白名单时只执行仅展示，属性黑名单失效",
+        "优先级：指定酒店/房型白名单 > 酒店属性白名单 > 酒店属性黑名单",
+        "没有有效白名单时，黑名单与渠道、关键字、现有屏蔽规则叠加过滤"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "酒店属性黑名单失效，不再参与该客户的结果过滤。",
+        "指定酒店、房型白名单 > 酒店属性白名单 > 酒店属性黑名单",
+        "酒店属性黑名单不替代现有屏蔽能力，而是组合叠加过滤。"
+      ],
+      "style": "why",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-013",
+      "label": "answerable",
+      "query": "酒店黑白名单方案存在哪张表？处理方式和适用范围字段分别怎么取值？",
+      "key_points": [
+        "表 tmc_hotel_screen_config（酒店筛选管控配置表）",
+        "apply_scope：1=国内，2=国际/港澳台",
+        "process_type：1=仅屏蔽，2=仅展示；status：0=停用，1=启用"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "CREATE TABLE `tmc_hotel_screen_config`",
+        "COMMENT '适用范围 1=国内，2=国际/港澳台'",
+        "COMMENT '处理方式 1=仅屏蔽，2=仅展示'",
+        "COMMENT '方案状态(配置) 0=停用，1=启用'"
+      ],
+      "style": "config",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-014",
+      "label": "answerable",
+      "query": "机票改成只写密文以后，出票完成页的乘机人姓名、证件号都不显示了，为什么？怎么修？",
+      "key_points": [
+        "只写密文时明文列为空，读侧 WhitelistGate 对未放行客户不解密，查出的 all_name/cert_no 为 NULL",
+        "出票完成页原来完全依赖驱动层解密，没有应用层回填",
+        "修复：RevealPassengerCipher 按 uuid/order_no 回查 *_encrypthash（h_ 前缀别名）并 Decrypt 回填"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+        "共享知识/PII加解密/PII加解密接入指南.md"
+      ],
+      "alt_paths": [
+        "MCP收件箱/审核记录/c22cd9bea6347a9c04a28f4f1a1c3151fca2b39013fc338f.md"
+      ],
+      "evidence": [
+        "客户未放行时驱动层不解密",
+        "`SensitiveInsertPlaintext=false` 时库里明文列为空，老代码直接读明文列会空。",
+        "旧站 `ordertask11009` 完全依赖驱动层解密、无应用层回填",
+        "`PrepareOutTicketCompleteView` 增加 `RevealPassengerCipher`"
+      ],
+      "style": "symptom",
+      "cross_doc": true
+    },
+    {
+      "id": "QA-015",
+      "label": "answerable",
+      "query": "回查乘机人表的密文列时，我直接 SELECT xxx_encrypthash，结果拿到的是空的，为什么？",
+      "key_points": [
+        "PiiDataReader 会按 _encrypthash 后缀隐藏密文列，不是解密失败",
+        "解决：显式 SQL 用 AS h_all_name 这类非 _encrypthash 后缀的别名取回密文",
+        "取回后用 SensitiveDataUtil.Decrypt 解密回填"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+      ],
+      "alt_paths": [
+        "MCP收件箱/审核记录/e26509b0614f0152c654fd9352e788956fe078fe2681ecea.md"
+      ],
+      "evidence": [
+        "`PiiDataReader` 按 `_encrypthash` 后缀隐藏密文列",
+        "密文列用 `AS h_all_name` 等非 `_encrypthash` 后缀别名取回密文，再 `SensitiveDataUtil.Decrypt` 回填"
+      ],
+      "style": "why",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-016",
+      "label": "answerable",
+      "query": "财务想把结转主表改成只写密文，直接在 sys_settings 里把 SensitiveInsertPlainTextSwitch 改了就行吗？",
+      "key_points": [
+        "不行：结转主表的写入方是 Java finance-api，sys_settings 这个开关只对 .NET 服务生效",
+        "Java 侧模式由 Nacos ctgbs.sensitive.* 控制",
+        "Java 与 .NET 密钥不一致，必须先对齐密钥再切 cipher-only，否则 .NET 解密失败、回显全空"
+      ],
+      "source_paths": [
+        "项目/finance/故障案例/BUG-20261014-001-Java密文密钥不匹配与cipher-only双写.md",
+        "项目/finance/需求规格/REQ-20260920-001-接入PII敏感字段加密.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "**写入方是 finance-api（Java）**",
+        "Java 侧模式由 Nacos `ctgbs.sensitive.*` 控制",
+        "**只对 .NET 服务生效，不管 Java**",
+        "**必须先对齐密钥再切 cipher-only。**"
+      ],
+      "style": "config",
+      "cross_doc": true
+    },
+    {
+      "id": "QA-017",
+      "label": "answerable",
+      "query": "Net8 和旧站同一个统计接口，数字总是稳定差几条，代码我逐字对过是一样的，该怎么查？",
+      "key_points": [
+        "SQL 逐字一致仍稳定差值，不是迁移 bug，而是部署版和仓库版本差",
+        "用 beta 响应反推实现，看哪版 SQL 多个口径全部相等，单值吻合可能是巧合",
+        "用 git log -S、git branch -r --contains 等定位部署版对应的提交；测试基线是部署 beta 的实测行为"
+      ],
+      "source_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+        "项目/TMC3.0/项目说明.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "SQL 逐字一致仍出稳定差值 → 不是迁移 bug，是版本差。",
+        "看哪版**多口径全等**——单值吻合可能是巧合",
+        "`git log -S \"<特征串>\"` + `git branch -r --contains <commit>`",
+        "**「稳定差 N」且代码逐字一致** → 先查部署版版本"
+      ],
+      "style": "how-to",
+      "cross_doc": true
+    },
+    {
+      "id": "QA-018",
+      "label": "answerable",
+      "query": "对账账单明细页里申请人和乘车人的名字是空的，会员名却正常，这是怎么回事？",
+      "key_points": [
+        "读侧：PII gate 按“表名出现”计线，SQL 只为取非 PII 列 join 了用车表，Car 线 gate 否决导致整条不切读",
+        "写侧：账单生成 UPDATE 用列引用 set a.traveling_person=b.traveling_person，写改写器不处理，密文没跟着拷",
+        "修复：补拷 *_encrypthash 列；gate 改为按敏感字段是否被引用来计线"
+      ],
+      "source_paths": [
+        "项目/finance/故障案例/BUG-20261013-001-账单明细PII姓名不回显-读Gate与写拷贝双缺陷.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "`PiiSqlScope`/`PiiReadGate` 按\"**表名出现**\"而非\"该线 PII 列被引用\"计线",
+        "`set a.traveling_person=b.traveling_person` 是列引用槽，写改写器不处理列引用",
+        "`a.traveling_person_encrypthash=b.traveling_person_encrypthash`"
+      ],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-019",
+      "label": "answerable",
+      "query": "PII 加密的密钥要是配错了，系统会报错吗？我怎么发现密钥没生效？",
+      "key_points": [
+        "不会报错：密钥为空或非法时加解密透传原文，业务不中断",
+        "看启动日志 PiiCipher/SelfCheck：keyHealthy=False、cipher=明文、[WARN] pii_key_invalid",
+        "可用 13800138000 做加解密自检，对照期望密文"
+      ],
+      "source_paths": [
+        "共享知识/PII加解密/PII加解密接入指南.md",
+        "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "密钥为空或非法时，`Encrypt`/`Decrypt` 透传原文，业务不中断。",
+        "`enabled/keyHealthy=False` + `cipher=明文` + `[WARN] pii_key_invalid` 即配置缺失",
+        "用 `13800138000` 做加解密自检"
+      ],
+      "style": "colloquial",
+      "cross_doc": true
+    },
+    {
+      "id": "QA-020",
+      "label": "answerable",
+      "query": "会展渗透率的 Excel 导入时，从哪一行开始读、读到哪里停？金额是空的话页面怎么显示？",
+      "key_points": [
+        "只解析会展渗透率工作表，从第 4 行开始向下读",
+        "读到 A 列“会展业务合计”时停止，合计行及以下忽略",
+        "金额/渗透率为空或为“-”时展示“-”，不自动补 0"
+      ],
+      "source_paths": [
+        "项目/currencyapi/需求规格/LTC-Ver2.1-会展解析/LTC Ver 2.1 会展渗透率表解析需求.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "从第4行开始向下读取",
+        "读取到A列“会展业务合计”时，停止读取客户明细。",
+        "展示“\\-”，不自动补0"
+      ],
+      "style": "how-to",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-021",
+      "label": "partial",
+      "query": "客户税额是怎么算的？算出来保留几位小数，四舍五入还是截断？",
+      "key_points": [
+        "可选税率 0、3%、6%、9%，税率 0 时回传税额 0",
+        "非零税率公式：对应字段值 /(1+税率) × 税率"
+      ],
+      "missing": "税额的小数位数和舍入方式（四舍五入/截断）文档列为待确认，未给出",
+      "source_paths": [
+        "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
+        "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "可选税率：`0`、`3%`、`6%`、`9%`；税率为 `0` 时回传税额 `0`；非零税率公式 `对应字段值 / (1 + 税率) * 税率`",
+        "| 精度与舍入 | 小数位数、四舍五入/截断、中间精度 |"
+      ],
+      "style": "how-to",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-022",
+      "label": "partial",
+      "query": "酒店属性黑白名单的方案能删除吗？一个客户绑了多个“仅展示”方案时，结果怎么合并？",
+      "key_points": [
+        "不能删除，原始需求只有启用/停用，没有删除入口",
+        "启用/停用需要二次确认，停用方案不参与过滤"
+      ],
+      "missing": "酒店多个有效白名单方案取并集还是交集，规格列为开发前待确认事项，未定",
+      "source_paths": [
+        "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "删除方案：原始需求没有删除入口，仅包含启用/停用。",
+        "启用/停用操作需要二次确认。",
+        "**多条白名单如何合并**"
+      ],
+      "style": "colloquial",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-023",
+      "label": "partial",
+      "query": "财务服务 beta 环境登录接口返回 444，具体是哪个对象空引用了？",
+      "key_points": [
+        "444 是全局异常过滤器对未捕获异常的统一返回；用户不存在返回 400，不是 444",
+        "beta 日志是 NullReferenceException，发生在 HomeController.Login 里实例化 FinanceOneDao 的构造链中",
+        "最可能是 GetDataHelper 里 StackTrace.GetFrame(1)… 未做空值保护（假设）"
+      ],
+      "missing": "具体是栈帧、方法还是反射类型为空尚未确认，需 beta 重现后才能确定",
+      "source_paths": [
+        "项目/finance/故障案例/TRB-20260826-001-登录接口444异常-待验证.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "`ExceptionFilter`/`Startup.ErrorEvent` 把 Action 未捕获异常统一返回 code 444",
+        "未命中返回业务码 400「登陆人信息错误」，**不会返回 444**",
+        "异常发生在该构造调用链、账号表查询之前",
+        "beta 重现后确认 `GetDataHelper` 栈帧/方法/反射类型具体哪个为空。"
+      ],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-024",
+      "label": "partial",
+      "query": "TMC 推送报单系统要新增 e+人申请类型，字段怎么定义？哪些客户需要传这个字段？",
+      "key_points": [
+        "新增 apply_type 字段，枚举 I 同城本地公出、O 异地出差、E 出差培训",
+        "不同申请类型和订票类型映射到不同的业务小类编码"
+      ],
+      "missing": "需求只写了“需要判断一下客户”，没有说明具体哪些客户需要传",
+      "source_paths": [
+        "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "新增apply\\_type字段，枚举值：I，同城本地公出；O，异地出差；E，出差培训",
+        "需要判断一下客户："
+      ],
+      "style": "config",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-025",
+      "label": "partial",
+      "query": "服务费漏进账单这个问题影响了哪些客户、多少钱？8 月以前的历史订单也有吗？",
+      "key_points": [
+        "6909 中检 38 笔 190 元，6863 中国生物技术 83 笔 830 元",
+        "6929 中粮 1 笔 5 元、6159 港中旅深圳 1 笔 15 元（扫描区间 2026-08-01 ~ 2026-10-19）"
+      ],
+      "missing": "2026-08-01 之前的历史段全量扫描超时，更早的存量情况未知",
+      "source_paths": [
+        "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+      ],
+      "alt_paths": [],
+      "evidence": [
+        "6909 中检：38 笔 / 190 元（全部未收）",
+        "6863 中国生物技术：83 笔 / 830 元（全部未收）",
+        "2026-08-01 之前历史段全量扫描执行超时未取到结果，更老存量未知。"
+      ],
+      "style": "colloquial",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-026",
+      "label": "unanswerable",
+      "query": "Net8 打印出来的行程单 PDF，中文都显示成方块乱码，怎么解决？",
+      "key_points": [],
+      "why_unanswerable": "知识库没有 PDF 中文乱码的记录；NoFonts 案例只解决任务中心零字体抛异常（DejaVuSans），行程单 getxcdxx 在 Net8 是显式 501，均不涉及中文字形",
+      "distractor_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+        "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+      ],
+      "source_paths": [],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "symptom",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-027",
+      "label": "unanswerable",
+      "query": "酒店黑白名单里的酒店集团、品牌数据多久同步一次？是从哪个供应商接口拉的？",
+      "key_points": [],
+      "why_unanswerable": "规格只写“需要增加定期更新逻辑”，并把数据源、更新频率列为待确认事项，没有给出答案",
+      "distractor_paths": [
+        "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+        "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+      ],
+      "source_paths": [],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "config",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-028",
+      "label": "unanswerable",
+      "query": "finance 接入 CAT 以后，告警阈值配的是多少？告警通知会发给谁？",
+      "key_points": [],
+      "why_unanswerable": "需求只提到“Transaction Fail>阈值”的告警链路需实测，没有具体阈值，也没有告警接收人",
+      "distractor_paths": [
+        "项目/finance/需求规格/REQ-20260715-003-接入CAT监控.md"
+      ],
+      "source_paths": [],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "config",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-029",
+      "label": "unanswerable",
+      "query": "currencyapi 的通用订单发起退款以后，订单状态会怎么流转？",
+      "key_points": [],
+      "why_unanswerable": "项目说明只列出有退款能力，并明确写着“通用订单状态机未文档化”",
+      "distractor_paths": [
+        "项目/currencyapi/项目说明.md"
+      ],
+      "source_paths": [],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "how-to",
+      "cross_doc": false
+    },
+    {
+      "id": "QA-030",
+      "label": "unanswerable",
+      "query": "火车票改签成功之后，乘客为什么收不到短信通知？怎么排查？",
+      "key_points": [],
+      "why_unanswerable": "知识库没有改签短信通知相关记录；近邻文档是改签预订一直 loading（CheckPriceBy 444），与短信无关",
+      "distractor_paths": [
+        "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md"
+      ],
+      "source_paths": [],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "symptom",
+      "cross_doc": false
+    }
+  ]
+}
