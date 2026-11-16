@@ -6,12 +6,17 @@ chunk text runs through the Jieba analyzer into a BM25 sparse field, a
 pre-tokenized identifier field through the standard analyzer, and a dense
 1024-dim field for Bailian text-embedding-v4. A SQLite sidecar records chunk
 metadata so retrieval only returns chunks whose doc_sha matches the freshest
-indexed revision (plan 3.9 consistency). Index writes happen on the
-sync/import completion path; query-time reads are read-only.
+indexed revision (plan 3.9 consistency).
+
+Index writes arrive through the index_tasks queue consumed by the resident
+worker inside this process; query-time reads never trigger indexing. Every
+writer (worker publish, admin build/rebuild/reconcile) holds the per-company
+store.write_lock.
 """
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -28,12 +33,28 @@ EMBED_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings'
 RERANK_MODEL = 'gte-rerank-v2'
 RERANK_URL = 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank'
 INDEX_VERSION = 1
+MAX_DOC_CHUNKS = 512
+META_SCHEMA_VERSION = 1
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]{2,}')
 _log = logging.getLogger(__name__)
 
 
 class BailianUnavailable(ValueError):
     pass
+
+
+class RetryableIndexError(RuntimeError):
+    """发布复核失败等可重试的索引错误；调用方负责延迟重试而非判死。"""
+
+
+# 索引指纹进 chunk_id：切块语义、embedding 模型或维度变化时同一正文
+# 产生不同索引，目标块集合随之整体变化，不会被"同 doc_sha"误复用。
+INDEX_FP = hashlib.sha256(
+    f'{INDEX_VERSION}:{EMBED_MODEL}:{DIM}'.encode()).hexdigest()[:16]
+
+
+def chunk_id(path, doc_sha, start):
+    return hashlib.sha1(f'{INDEX_FP}:{path}:{doc_sha}:{start}'.encode()).hexdigest()
 
 
 def _state_dir():
@@ -45,18 +66,71 @@ def _meta_path():
 
 
 def _meta_db():
+    """账本可写连接（仅 kb-mcp）：连接时按 user_version 做事务内加法式迁移。"""
+    _meta_path().parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(_meta_path(), timeout=10)
     db.execute('PRAGMA busy_timeout=5000')
-    db.executescript(
-        'CREATE TABLE IF NOT EXISTS docs('
-        'company TEXT,path TEXT,doc_sha TEXT,indexed REAL,PRIMARY KEY(company,path));'
-        'CREATE TABLE IF NOT EXISTS chunks('
-        'chunk_id TEXT PRIMARY KEY,company TEXT,path TEXT,doc_sha TEXT,'
-        'start_line INTEGER,end_line INTEGER);'
-        'CREATE TABLE IF NOT EXISTS skipped('
-        'company TEXT,path TEXT,reason TEXT,indexed REAL,PRIMARY KEY(company,path));'
-        'CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);')
+    _migrate_meta(db)
     return db
+
+
+def _meta_ro():
+    """账本只读连接（seed/对账 CLI）：绝不迁移，版本过新明确报错。"""
+    uri = str(_meta_path()).replace('\\', '/')
+    db = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=10)
+    version = db.execute('PRAGMA user_version').fetchone()[0]
+    if version > META_SCHEMA_VERSION:
+        db.close()
+        raise ValueError('向量账本 schema 版本过新，请先升级服务端')
+    return db
+
+
+def _migrate_meta(db):
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        if version > META_SCHEMA_VERSION:
+            raise ValueError('向量账本 schema 版本过新，请先升级服务端')
+        if version < 1:
+            _apply_meta_v1(db)
+            db.execute('PRAGMA user_version=1')
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def _apply_meta_v1(db):
+    """旧代码兼容的加法迁移：同列序 chunks 复合主键 + skipped_sha 副表。"""
+    # executescript 会隐式提交事务，BEGIN IMMEDIATE 内必须逐条 execute。
+    for ddl in (
+        'CREATE TABLE IF NOT EXISTS docs('
+        'company TEXT,path TEXT,doc_sha TEXT,indexed REAL,PRIMARY KEY(company,path))',
+        'CREATE TABLE IF NOT EXISTS skipped('
+        'company TEXT,path TEXT,reason TEXT,indexed REAL,PRIMARY KEY(company,path))',
+        'CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT)',
+        'CREATE TABLE IF NOT EXISTS skipped_sha('
+        'company TEXT,path TEXT,doc_sha TEXT,PRIMARY KEY(company,path))',
+    ):
+        db.execute(ddl)
+    has_chunks = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks'").fetchone()
+    if not has_chunks:
+        db.execute('CREATE TABLE chunks(chunk_id TEXT,company TEXT,path TEXT,'
+                   'doc_sha TEXT,start_line INTEGER,end_line INTEGER,'
+                   'PRIMARY KEY(company,chunk_id))')
+    else:
+        pk = [r[0] for r in db.execute(
+            "SELECT name FROM pragma_table_info('chunks') WHERE pk>0 ORDER BY pk")]
+        if pk != ['company', 'chunk_id']:
+            db.execute('CREATE TABLE chunks_v2(chunk_id TEXT,company TEXT,path TEXT,'
+                       'doc_sha TEXT,start_line INTEGER,end_line INTEGER,'
+                       'PRIMARY KEY(company,chunk_id))')
+            db.execute('INSERT OR IGNORE INTO chunks_v2 '
+                       'SELECT chunk_id,company,path,doc_sha,start_line,end_line FROM chunks')
+            db.execute('DROP TABLE chunks')
+            db.execute('ALTER TABLE chunks_v2 RENAME TO chunks')
+    db.execute('CREATE INDEX IF NOT EXISTS idx_chunks_path ON chunks(company,path)')
 
 
 def ident_tokens(text):
@@ -183,13 +257,22 @@ class VectorStore:
         self.dir = _state_dir() / 'vectors' / self.name
         self._client = None
         self._lock = threading.Lock()
+        self.write_lock = threading.Lock()
         self.indexing = False
-        self.last_dirty = 0.0
         self.last_result = {}
 
     def exists(self):
-        """Cheap on-disk check; avoids opening the single-process database."""
+        """磁盘文件检查，仅用于状态展示；不代表索引可用。"""
         return (self.dir / 'index.db').exists()
+
+    def ready(self):
+        """别名可解析到 collection；空目录先短路，探测本身不建空库。"""
+        if not self.exists():
+            return False
+        try:
+            return self._resolve()
+        except Exception:
+            return False
 
     @classmethod
     def get(cls, company):
@@ -210,9 +293,10 @@ class VectorStore:
             return self._client
 
     def available(self):
+        if not self.exists():
+            return False
         try:
-            self.client()
-            return True
+            return self._resolve()
         except Exception as exc:
             _log.warning('Milvus 不可用 company=%s err=%s', self.company, exc)
             return False
@@ -318,21 +402,6 @@ class VectorStore:
         return ids
 
 
-def dirty_flag(company):
-    return _state_dir() / 'vectors' / ('dirty-' + hashlib.sha256(company.encode()).hexdigest()[:12])
-
-
-def mark_dirty(company):
-    """Called by the export mirror process after it rewrites the library.
-    Index writes stay inside the MCP process (milvus-lite is single-process)."""
-    try:
-        flag = dirty_flag(company)
-        flag.parent.mkdir(parents=True, exist_ok=True)
-        flag.touch()
-    except OSError as exc:
-        _log.warning('向量索引脏标记写入失败 company=%s err=%s', company, exc)
-
-
 def make_embedder(company, timeout=30.0):
     key = bailian_key(company)
     if not key:
@@ -340,67 +409,181 @@ def make_embedder(company, timeout=30.0):
     return lambda texts: embed_texts(key, texts, timeout)
 
 
-def maybe_reindex(kb, company):
-    """Consume the export dirty flag: run one incremental pass in a daemon
-    thread inside the MCP process. Returns True when indexing was started."""
-    flag = dirty_flag(company)
+def collection_generation(store):
+    """物理 collection 名（重建换名即换代）；不支持 describe_alias 时返回 ''。"""
     try:
-        stamp = flag.stat().st_mtime
-    except OSError:
-        return False
-    store = VectorStore.get(company)
-    if store.indexing or stamp <= store.last_dirty or not store.exists():
-        if not store.exists():
-            store.last_dirty = stamp
-        return False
-    store.last_dirty = stamp
+        return store.client().describe_alias(store.name).get('collection_name', '')
+    except Exception:
+        return ''
 
-    def work():
-        store.indexing = True
-        try:
-            store.last_result = index_pass(kb, company, make_embedder(company))
-            _log.info('向量索引增量完成 company=%s stats=%s', company, store.last_result)
-        except Exception as exc:
-            store.last_result = {'error': str(exc)[:200]}
-            _log.warning('向量索引增量失败 company=%s err=%s', company, exc)
-        finally:
-            store.indexing = False
 
-    threading.Thread(target=work, daemon=True).start()
-    return True
+def _path_rows(store, path, collection=None):
+    rows = store.client().query(collection or store.name,
+                                filter='path == ' + json.dumps(path, ensure_ascii=False),
+                                output_fields=['chunk_id'], limit=16384)
+    return [r.get('chunk_id') or r.get('id') for r in rows]
+
+
+def ledger_doc_sha(company, path):
+    db = _meta_db()
+    try:
+        row = db.execute('SELECT doc_sha FROM docs WHERE company=? AND path=?',
+                         (company, path)).fetchone()
+        return row[0] if row else ''
+    finally:
+        db.close()
+
+
+def ledger_forget(company, path):
+    """删除该路径全部账本记录（docs/chunks/skipped/skipped_sha）。"""
+    db = _meta_db()
+    try:
+        db.execute('BEGIN IMMEDIATE')
+        for table in ('docs', 'chunks', 'skipped', 'skipped_sha'):
+            db.execute(f'DELETE FROM {table} WHERE company=? AND path=?', (company, path))
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def scan_blocks(path, raw):
+    """读一次原文切块+敏感扫描，不落库不 embedding。
+
+    返回 (doc_sha, keep, skipped_reason, meta)；超块数上限抛 ValueError。
+    """
+    text = raw.decode('utf-8-sig')
+    doc_sha = hashlib.sha256(raw).hexdigest()
+    meta, _ = frontmatter(text)
+    blocks = split_chunks(path, text)
+    if not blocks:
+        return doc_sha, [], 'zero_chunks', meta
+    from wen_ai_workspace.sync.engine import sensitive_text
+    keep = [b for b in blocks if not sensitive_text(b['text'])]
+    if len(keep) < len(blocks):
+        _log.warning('向量索引跳过含疑似凭据的块 path=%s 跳过=%d', path, len(blocks) - len(keep))
+    if not keep:
+        return doc_sha, [], 'sensitive_only', meta
+    if len(keep) > MAX_DOC_CHUNKS:
+        raise ValueError('too_many_chunks')
+    return doc_sha, keep, '', meta
+
+
+def build_rows(path, doc_sha, keep, embed, status=''):
+    """构造可插入行并调 embed(texts) 取向量；校验数量/维度/数值有效性。"""
+    entries, rows, texts = [], [], []
+    project, doc_type = doc_scalars(path)
+    for c in keep:
+        body = c['text'][:8000]
+        entries.append((chunk_id(path, doc_sha, c['start']), c['start'], c['end']))
+        rows.append({'chunk_id': entries[-1][0], 'text': body,
+                     'ident': ident_tokens(body)[:4000], 'dense': None,
+                     'path': path, 'project': project, 'doc_type': doc_type,
+                     'doc_sha': doc_sha, 'status': status,
+                     'heading': c['heading'][:500],
+                     'start_line': c['start'], 'end_line': c['end']})
+        texts.append(body)
+    vecs = embed(texts)
+    if len(vecs) != len(rows):
+        raise RetryableIndexError('embedding 返回数量不符')
+    for row, vec in zip(rows, vecs):
+        if len(vec) != DIM or not all(map(math.isfinite, vec)):
+            raise ValueError('embedding 维度或数值非法')
+        row['dense'] = vec
+    return rows, entries
+
+
+def publish_document(store, path, doc_sha, entries, rows, skipped_reason='',
+                     collection=None):
+    """单文档发布协议；调用方必须持有 store.write_lock 并已复核守卫条件。
+
+    顺序：补齐目标块 → 复核目标集合完整 → 账本事务提交（发布点）→ 清理陈旧块。
+    账本提交前崩溃：旧版本在账本与 Milvus 中都完好；提交后崩溃：新旧并存但
+    读侧 fresh 只放行账本版本，重试或下次发布清理非目标 chunk_id。
+    """
+    target = collection or store.name
+    client = store.client()
+    target_ids = {cid for cid, _, _ in entries}
+    existing = set(_path_rows(store, path, target))
+    store.insert([r for r in rows if r['chunk_id'] not in existing], target)
+    present = set(_path_rows(store, path, target))
+    if not target_ids <= present:
+        raise RetryableIndexError(
+            '新切片复核不完整 path=%s 缺=%d' % (path, len(target_ids - present)))
+    db = _meta_db()
+    try:
+        now = time.time()
+        db.execute('BEGIN IMMEDIATE')
+        if skipped_reason:
+            db.execute('DELETE FROM docs WHERE company=? AND path=?', (store.company, path))
+            db.execute('DELETE FROM chunks WHERE company=? AND path=?', (store.company, path))
+            db.execute('INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)',
+                       (store.company, path, skipped_reason, now))
+            db.execute('INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)',
+                       (store.company, path, doc_sha))
+        else:
+            db.execute('DELETE FROM skipped WHERE company=? AND path=?', (store.company, path))
+            db.execute('DELETE FROM skipped_sha WHERE company=? AND path=?', (store.company, path))
+            db.execute('INSERT OR REPLACE INTO docs VALUES(?,?,?,?)',
+                       (store.company, path, doc_sha, now))
+            db.execute('DELETE FROM chunks WHERE company=? AND path=?', (store.company, path))
+            db.executemany('INSERT INTO chunks VALUES(?,?,?,?,?,?)',
+                           [(cid, store.company, path, doc_sha, s, e)
+                            for cid, s, e in entries])
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    stale = [cid for cid in present if cid not in target_ids]
+    for i in range(0, len(stale), 100):
+        client.delete(target, filter='chunk_id in ' + json.dumps(stale[i:i + 100]))
+    return {'published_chunks': len(target_ids), 'removed_stale': len(stale),
+            'skipped': skipped_reason}
 
 
 def build_index(kb, company, cfg, rebuild=False):
-    """Admin-triggered full or incremental index build; runs in the MCP process."""
+    """Admin-triggered full or incremental index build; serialized by write_lock."""
     store = VectorStore.get(company)
-    if store.indexing:
+    if not store.write_lock.acquire(blocking=False):
         raise ValueError('索引构建正在进行中')
-    store.ensure_collection(cfg.get('bm25_k1', 1.2), cfg.get('bm25_b', 0.75))
-    embedder = make_embedder(company, cfg.get('embedding_timeout_s', 10.0))
-    if not rebuild:
-        return index_pass(kb, company, embedder)
-    target = store.begin_rebuild(cfg.get('bm25_k1', 1.2), cfg.get('bm25_b', 0.75))
     try:
-        stats = index_pass(kb, company, embedder, collection=target)
-        store.finish_rebuild(target)
-        db = _meta_db()
-        db.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',
-                   ('index_version:' + company, str(INDEX_VERSION)))
-        db.commit()
-        db.close()
-        return stats
-    except Exception:
+        store.indexing = True
+        store.ensure_collection(cfg.get('bm25_k1', 1.2), cfg.get('bm25_b', 0.75))
+        embedder = make_embedder(company, cfg.get('embedding_timeout_s', 10.0))
+        if not rebuild:
+            stats = index_pass(kb, company, embedder)
+            store.last_result = stats
+            return stats
+        target = store.begin_rebuild(cfg.get('bm25_k1', 1.2), cfg.get('bm25_b', 0.75))
         try:
-            store.client().drop_collection(target)
+            stats = index_pass(kb, company, embedder, collection=target)
+            store.finish_rebuild(target)
+            db = _meta_db()
+            db.execute('INSERT OR REPLACE INTO meta VALUES(?,?)',
+                       ('index_version:' + company, str(INDEX_VERSION)))
+            db.commit()
+            db.close()
+            store.last_result = stats
+            return stats
         except Exception:
-            pass
-        raise
+            try:
+                store.client().drop_collection(target)
+            except Exception:
+                pass
+            raise
+    finally:
+        store.indexing = False
+        store.write_lock.release()
 
 
 def build_status(company):
     store = VectorStore.get(company)
-    result = {'exists': store.exists(), 'indexing': store.indexing,
-              'last_result': store.last_result}
+    result = {'exists': store.exists(), 'ready': store.ready(),
+              'indexing': store.indexing, 'last_result': store.last_result}
     try:
         with _meta_db() as db:
             result['docs'] = db.execute(
@@ -418,28 +601,29 @@ def build_status(company):
 
 
 def fresh_doc_shas(company):
-    """path -> freshest indexed doc_sha; query-time freshness filter (plan 3.9)."""
+    """path -> freshest indexed doc_sha; ledger failure raises so callers degrade."""
+    db = _meta_db()
     try:
-        with _meta_db() as db:
-            return {r[0]: r[1] for r in db.execute(
-                'SELECT path,doc_sha FROM docs WHERE company=?', (company,))}
-    except (OSError, sqlite3.Error):
-        return {}
+        return {r[0]: r[1] for r in db.execute(
+            'SELECT path,doc_sha FROM docs WHERE company=?', (company,))}
+    finally:
+        db.close()
 
 
 def reconcile(company):
     """Compare sidecar metadata with the collection; repair drift both ways."""
     store = VectorStore.get(company)
-    try:
-        with _meta_db() as db:
-            meta = {r[0] for r in db.execute(
-                'SELECT chunk_id FROM chunks WHERE company=?', (company,))}
-    except (OSError, sqlite3.Error):
-        return {'ok': False}
-    milvus = store.chunk_ids()
-    extra = milvus - meta
-    for cid in extra:
-        store.client().delete(store.name, filter='chunk_id == ' + json.dumps(cid))
+    with store.write_lock:
+        try:
+            with _meta_db() as db:
+                meta = {r[0] for r in db.execute(
+                    'SELECT chunk_id FROM chunks WHERE company=?', (company,))}
+        except (OSError, sqlite3.Error):
+            return {'ok': False}
+        milvus = store.chunk_ids()
+        extra = milvus - meta
+        for cid in extra:
+            store.client().delete(store.name, filter='chunk_id == ' + json.dumps(cid))
     return {'ok': True, 'missing_in_milvus': len(meta - milvus),
             'removed_extra': len(extra)}
 
@@ -469,43 +653,20 @@ def filter_expr(kb, project, doc_type):
     return ' and '.join('(' + c + ')' for c in conds)
 
 
-def index_document(store, path, raw, embedder, collection=None):
-    """Reindex one document: delete stale chunks, embed+insert fresh ones.
-    Returns (entries, skipped_reason); entries = [(chunk_id, start, end)]."""
-    text = raw.decode('utf-8-sig')
-    doc_sha = hashlib.sha256(raw).hexdigest()
-    meta, _ = frontmatter(text)
-    blocks = split_chunks(path, text)
-    if not blocks:
-        return [], 'zero_chunks'
-    from wen_ai_workspace.sync.engine import sensitive_text
-    keep = [b for b in blocks if not sensitive_text(b['text'])]
-    if len(keep) < len(blocks):
-        _log.warning('向量索引跳过含疑似凭据的块 path=%s 跳过=%d', path, len(blocks) - len(keep))
-    if not keep:
-        return [], 'sensitive_only'
-    store.delete_path(path, collection)
-    project, doc_type = doc_scalars(path)
-    status = meta.get('status', '')
-    entries, rows = [], []
-    for c in keep:
-        body = c['text'][:8000]
-        cid = hashlib.sha1(f'{path}:{doc_sha}:{c["start"]}'.encode()).hexdigest()
-        entries.append((cid, c['start'], c['end']))
-        rows.append({'chunk_id': cid, 'text': body, 'ident': ident_tokens(body)[:4000],
-                     'dense': None, 'path': path, 'project': project, 'doc_type': doc_type,
-                     'status': status, 'heading': c['heading'][:500], 'doc_sha': doc_sha,
-                     'start_line': c['start'], 'end_line': c['end']})
-    vecs = embedder([r['text'] for r in rows])
-    for row, vec in zip(rows, vecs):
-        row['dense'] = vec
-    store.insert(rows, collection)
+def _index_target(store, path, raw, embedder, target):
+    """重建期向新 collection 写入：新集合为空，先删后插无并发读风险。"""
+    doc_sha, keep, why, meta = scan_blocks(path, raw)
+    if why:
+        return [], why
+    rows, entries = build_rows(path, doc_sha, keep, embedder, meta.get('status', ''))
+    store.delete_path(path, target)
+    store.insert(rows, target)
     return entries, ''
 
 
 def index_pass(kb, company, embedder, progress=None, collection=None):
     """Incremental pass over visible notes; skips unchanged doc_sha. Records
-    zero-chunk documents in 'skipped' for content governance."""
+    zero-chunk documents in 'skipped'/'skipped_sha' for content governance."""
     store = VectorStore.get(company)
     store.ensure_collection()
     db = _meta_db()
@@ -519,34 +680,57 @@ def index_pass(kb, company, embedder, progress=None, collection=None):
             except (OSError, ValueError):
                 continue
             seen.add(name)
-            digest = hashlib.sha256(raw).hexdigest()
-            if known.get(name) == digest:
+            if collection is not None:
+                digest = hashlib.sha256(raw).hexdigest()
+                if known.get(name) == digest:
+                    stats['unchanged'] += 1
+                    continue
+                entries, why = _index_target(store, name, raw, embedder, collection)
+                now = time.time()
+                if why:
+                    stats['skipped'] += 1
+                    db.execute('INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)',
+                               (company, name, why, now))
+                    db.execute('INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)',
+                               (company, name, digest))
+                    db.execute('DELETE FROM docs WHERE company=? AND path=?', (company, name))
+                    db.execute('DELETE FROM chunks WHERE company=? AND path=?', (company, name))
+                else:
+                    db.execute('DELETE FROM skipped WHERE company=? AND path=?', (company, name))
+                    db.execute('DELETE FROM skipped_sha WHERE company=? AND path=?', (company, name))
+                    db.execute('INSERT OR REPLACE INTO docs VALUES(?,?,?,?)',
+                               (company, name, digest, now))
+                    db.execute('DELETE FROM chunks WHERE company=? AND path=?', (company, name))
+                    db.executemany('INSERT INTO chunks VALUES(?,?,?,?,?,?)',
+                                   [(cid, company, name, digest, s, e) for cid, s, e in entries])
+                    stats['indexed'] += 1
+                    stats['chunks'] += len(entries)
+                if progress:
+                    progress(stats)
+                continue
+            # 正式索引走单文档发布协议：目标块集合不完整才重新 embedding。
+            digest, keep, why, meta = scan_blocks(name, raw)
+            target_ids = {chunk_id(name, digest, b['start']) for b in keep}
+            present = set(_path_rows(store, name)) if target_ids else set()
+            if not why and known.get(name) == digest and target_ids <= present:
                 stats['unchanged'] += 1
-                continue
-            entries, why = index_document(store, name, raw, embedder, collection)
-            now = time.time()
-            if why:
+            elif why:
+                publish_document(store, name, digest, [], [], skipped_reason=why)
                 stats['skipped'] += 1
-                db.execute('INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)',
-                           (company, name, why, now))
-                db.execute('DELETE FROM docs WHERE company=? AND path=?', (company, name))
-                db.execute('DELETE FROM chunks WHERE company=? AND path=?', (company, name))
-                continue
-            db.execute('DELETE FROM skipped WHERE company=? AND path=?', (company, name))
-            db.execute('INSERT OR REPLACE INTO docs VALUES(?,?,?,?)',
-                       (company, name, digest, now))
-            db.execute('DELETE FROM chunks WHERE company=? AND path=?', (company, name))
-            db.executemany('INSERT INTO chunks VALUES(?,?,?,?,?,?)',
-                           [(cid, company, name, digest, s, e) for cid, s, e in entries])
-            stats['indexed'] += 1
-            stats['chunks'] += len(entries)
+            else:
+                rows, entries = build_rows(name, digest, keep, embedder,
+                                           meta.get('status', ''))
+                publish_document(store, name, digest, entries, rows)
+                stats['indexed'] += 1
+                stats['chunks'] += len(entries)
             if progress:
                 progress(stats)
         if collection is None:  # 只对正式索引做删除对账，重建期不动线上数据
             for old in set(known) - seen:
                 store.delete_path(old)
-                db.execute('DELETE FROM docs WHERE company=? AND path=?', (company, old))
-                db.execute('DELETE FROM chunks WHERE company=? AND path=?', (company, old))
+                for table in ('docs', 'chunks', 'skipped', 'skipped_sha'):
+                    db.execute(f'DELETE FROM {table} WHERE company=? AND path=?',
+                               (company, old))
         db.commit()
         return stats
     finally:

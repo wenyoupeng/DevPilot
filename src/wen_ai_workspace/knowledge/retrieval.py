@@ -171,7 +171,6 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
     store = vectors.VectorStore.get(company)
     if not store.available():
         raise ValueError('向量索引不可用')
-    vectors.maybe_reindex(kb, company)
     expr = vectors.filter_expr(kb, project, doc_type)
     timings = {}
     t0 = time.time()
@@ -184,8 +183,9 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
             'ident': store.search_leg('sparse_ident', [query], expr, cfg['bm25_candidates'])}
     timings['legs_ms'] = round((time.time() - t0) * 1000, 1)
 
+    # 严格新鲜度：账本缺失路径的命中直接丢弃；账本读取异常向上抛出走降级。
     fresh = vectors.fresh_doc_shas(company)
-    legs = {k: [h for h in hits if fresh.get(h['path'], h['doc_sha']) == h['doc_sha']]
+    legs = {k: [h for h in hits if fresh.get(h['path']) == h['doc_sha']]
             for k, hits in legs.items()}
     fused = _rrf_merge(legs, cfg['rrf_k'])
 
@@ -247,13 +247,19 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         if len(rows) >= limit:
             break
 
-    matches = []
+    # 并发更新期正常事件：腿查询到读原文之间文档已重发，旧命中丢弃即可。
+    matches, stale_dropped = [], 0
     for c in rows:
         h = c['hit']
         try:
-            text = kb.raw(h['path']).decode('utf-8-sig')
+            raw = kb.raw(h['path'])
         except (OSError, ValueError):
             continue
+        doc_sha = hashlib.sha256(raw).hexdigest()
+        if doc_sha != h['doc_sha']:
+            stale_dropped += 1
+            continue
+        text = raw.decode('utf-8-sig')
         lines = text.splitlines()
         start = max(1, min(h['start'], len(lines)))
         end = min(len(lines), max(h['end'], start) + 2)
@@ -261,7 +267,7 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         matches.append({'coverage': c['coverage'], 'path': h['path'], 'line': start,
                         'start_line': start, 'end_line': min(len(lines), h['end']),
                         'excerpt': '\n'.join(lines[start - 1:end])[:900],
-                        'sha256': hashlib.sha256(kb.raw(h['path'])).hexdigest(),
+                        'sha256': doc_sha,
                         'score': round(c.get('rerank', c['score']), 6),
                         # 分数量纲：精排分（0~1 相关性）和 RRF 融合分（约 0.03）不能互相比较。
                         'score_kind': 'rerank' if c.get('rerank') is not None else 'rrf',
@@ -272,6 +278,7 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                         'verified': bool(status and status[1].strip() in {'已解决', 'resolved', 'verified'}),
                         'legs': c['legs'], 'similarity': c['sim']})
     return {'matches': matches, 'scanned_notes': len(fresh), 'bounded_search': True,
+            'stale_dropped': stale_dropped,
             'incomplete': False, 'timings': timings, 'rerank': rerank_state,
             'notice': '分数表示检索相关性，不是答案置信度；请读取原文核实。'}
 

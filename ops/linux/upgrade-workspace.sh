@@ -36,7 +36,7 @@ chown root:kb-mcp "$secret_root/master.key"
 chmod 640 "$secret_root/master.key"
 setfacl -m u:agentops:rx "$secret_root"
 setfacl -m u:agentops:r "$secret_root/master.key"
-files=(server.py ai_worker.py ai_jobs.py kb.py admin_web.py admin_auth.py export_library.py status_snapshot.py)
+files=(server.py ai_worker.py ai_jobs.py kb.py admin_web.py admin_auth.py export_library.py index_tasks.py status_snapshot.py)
 for file in "${files[@]}"; do [[ ! -e "$dest/$file" ]] || cp -a "$dest/$file" "$backup/code/$file"; done
 [[ ! -L "$dest/wen_ai_workspace" ]] || exit 1
 [[ ! -d "$dest/wen_ai_workspace" ]] || cp -a "$dest/wen_ai_workspace" "$backup/code/"
@@ -48,6 +48,8 @@ if [[ -d "$eval_root" ]]; then
 fi
 dropin=/etc/systemd/system/kb-mcp.service.d/50-workspace.conf
 [[ ! -f "$dropin" ]] || cp -a "$dropin" "$backup/50-workspace.conf"
+indexing_dropin=/etc/systemd/system/kb-mcp.service.d/60-indexing.conf
+[[ ! -f "$indexing_dropin" ]] || cp -a "$indexing_dropin" "$backup/60-indexing.conf"
 ai_active=$(systemctl is-active kb-ai.service || true)
 employee_active=$(systemctl is-active kb-employee.service || true)
 skills_active=$(systemctl is-active kb-skills-sync.service || true)
@@ -78,6 +80,7 @@ rollback(){
     if [[ -d "$backup/code/wen_ai_workspace" ]]; then cp -a "$backup/code/wen_ai_workspace" "$dest/wen_ai_workspace"; fi
     cp -a "$backup/kb-ai.service" /etc/systemd/system/kb-ai.service
     if [[ -f "$backup/50-workspace.conf" ]]; then cp -a "$backup/50-workspace.conf" "$dropin"; else rm -f "$dropin"; fi
+    if [[ -f "$backup/60-indexing.conf" ]]; then cp -a "$backup/60-indexing.conf" "$indexing_dropin"; else rm -f "$indexing_dropin"; fi
     # Restore database contents through SQLite, preserving pinned inode/ACL ownership.
     if [[ -f "$backup/jobs.sqlite3" ]]; then python3 - "$backup/jobs.sqlite3" "$db" <<'PY'
 import sqlite3,sys
@@ -225,6 +228,8 @@ for file in "${files[@]}"; do install -o root -g root -m 644 "$src/$file" "$dest
 install -o root -g root -m 644 "$src/kb-ai.service" /etc/systemd/system/kb-ai.service
 install -d -o root -g root -m 755 /etc/systemd/system/kb-mcp.service.d
 install -o root -g root -m 644 "$src/kb-mcp-ai.conf" "$dropin"
+# 索引队列 drop-in 仅首次安装：KB_INDEX_CONSUMER=0 出厂，seed/enqueue 后运维手动置 1。
+[[ -f "$indexing_dropin" ]] || install -o root -g root -m 644 "$src/kb-mcp-indexing.conf" "$indexing_dropin"
 install -d -o agentops -g agentops -m 750 "$eval_root" "$eval_root/runs" "$eval_root/inbox" "$eval_root/details" "$eval_root/details-inbox" "$eval_root/bin"
 install -o agentops -g agentops -m 640 "$src/eval_archive.py" "$eval_root/bin/eval_archive.py"
 [[ -z $(find -P "$eval_root" -type l -print -quit) ]] || false

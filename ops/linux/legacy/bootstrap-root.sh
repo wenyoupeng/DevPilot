@@ -95,6 +95,9 @@ install -d -m 750 -o root -g kb-https /etc/kb-https
 install -m 640 -o root -g kb-mcp "$src/auth.json" /etc/kb-mcp/auth.json
 install -m 640 -o root -g kb-https "$src/Caddyfile" /etc/kb-https/Caddyfile
 install -d -m 2750 -o agentops -g kb-mcp /var/lib/kb-mcp-status /var/lib/kb-mcp-library
+install -d -m 2770 -o agentops -g kb-mcp /var/lib/kb-mcp-status/indexing
+# agentops(UMask=0027) 与 kb-mcp(UMask=0077) 共享写任务库与 -wal/-shm，需默认 ACL 兜底。
+setfacl -m u:agentops:rwX,u:kb-mcp:rwX -m d:u:agentops:rwX -m d:u:kb-mcp:rwX /var/lib/kb-mcp-status/indexing
 install -d -m 2750 -o agentops -g kb-mcp /var/lib/kb-mcp-library/中国旅游集团
 install -d -m 700 -o agentops -g agentops /var/lib/kb-mcp-export
 install -d -m 2700 -o kb-mcp -g kb-mcp /var/lib/kb-mcp-inbox
@@ -108,6 +111,7 @@ Description=Local Git status snapshot for private MCP
 [Service]
 Type=oneshot
 Environment=KB_STATUS_FILE=/var/lib/kb-mcp-status/sync.json
+Environment=KB_INDEX_TASK_DB=/var/lib/kb-mcp-status/indexing/index-tasks.sqlite3
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 /opt/kb-mcp/status_snapshot.py
 ExecStart=/usr/bin/python3 /opt/kb-mcp/export_library.py

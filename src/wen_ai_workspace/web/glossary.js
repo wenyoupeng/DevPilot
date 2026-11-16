@@ -34,7 +34,7 @@ const GLOSSARY_TERMS=[
  ['alias（别名/指路牌）','检索访问别名，实体库版本化；重建时建 v2、挪牌子、删 v1，切换零中断','ensure_collection/begin_rebuild/finish_rebuild'],
  ['标量过滤（按标签先筛）','查询带 project=="X" or doc_type=="shared"，没权限的块不进候选','vectors.py filter_expr()'],
  ['SQLite 旁表（索引账本）','记录建了哪些文档、指纹、切不出块的文档，供鲜度过滤与对账','KB_STATE/vectors-meta.sqlite3'],
- ['脏标记（库变了的纸条）','export 抄完书架拍一下；检索时发现标记变新就起后台线程增量索引','mark_dirty()/maybe_reindex()'],
+ ['索引任务队列（待办清单）','export 抄完书架把变化写进 SQLite 任务表；kb-mcp 里的常驻消费者逐条执行','index_tasks/expected_state；index_worker.py'],
  ['对账 reconcile（查账）','账本清单 vs 库里实际块，缺了补、多了删，防崩溃留烂账','vectors.py reconcile()'],
  ['config_revision（配置版本号）','改检索配置必须报见过的版本，乐观锁防管理员互踩','retrieval.py save_config()'],
  ['降级链（退路）','向量库打不开/百炼欠费→退回 FTS5；复审超时→按融合名次返回；索引线程崩→指纹挡旧块','retrieve() try/except；rerank_state=\'skipped\'']];

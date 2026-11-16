@@ -16,15 +16,18 @@ def build(employees=False,skills=False):
         relative=source.relative_to(ROOT/'src').as_posix()
         files[relative]=source.read_text(encoding='utf-8').encode('utf-8')
     wrappers={'server':'api.server','ai_worker':'ai.worker','ai_jobs':'ai.jobs','kb':'knowledge.core',
-              'admin_web':'api.admin','admin_auth':'auth.store','export_library':'knowledge.export','status_snapshot':'knowledge.status'}
+              'admin_web':'api.admin','admin_auth':'auth.store','export_library':'knowledge.export',
+              'index_tasks':'knowledge.index_tasks','status_snapshot':'knowledge.status'}
     for name,target in wrappers.items():
         body=f'from wen_ai_workspace.{target} import *\n'
         if name=='ai_worker':body+="if __name__ == '__main__': main()\n"
         if name=='export_library':body="import runpy\nif __name__ == '__main__': runpy.run_module('wen_ai_workspace.knowledge.export',run_name='__main__')\nelse:\n    from wen_ai_workspace.knowledge.export import *\n"
+        if name=='index_tasks':body="import runpy\nif __name__ == '__main__': runpy.run_module('wen_ai_workspace.knowledge.index_tasks',run_name='__main__')\nelse:\n    from wen_ai_workspace.knowledge.index_tasks import *\n"
         files[name+'.py']=body.encode()
     files['upgrade-workspace.sh']=(ROOT/'ops/linux/upgrade-workspace.sh').read_text(encoding='utf-8').encode()
     files['kb-ai.service']=(ROOT/'ops/linux/kb-ai.service').read_text(encoding='utf-8').encode()
     files['kb-mcp-ai.conf']=(ROOT/'ops/linux/kb-mcp-ai.conf').read_text(encoding='utf-8').encode()
+    files['kb-mcp-indexing.conf']=(ROOT/'ops/linux/kb-mcp-indexing.conf').read_text(encoding='utf-8').encode()
     files['kb-employee.service']=(ROOT/'ops/linux/kb-employee.service').read_text(encoding='utf-8').encode()
     files['install-boss-employee.sh']=(ROOT/'ops/linux/install-boss-employee.sh').read_text(encoding='utf-8').encode()
     files['install-skills.sh']=(ROOT/'ops/linux/install-skills.sh').read_text(encoding='utf-8').encode()

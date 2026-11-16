@@ -348,6 +348,18 @@ from wen_ai_workspace.knowledge.bridge import install as install_retrieval, job_
 install_retrieval(inner, lambda request: job_context(ai_jobs(), store, tenants, request))
 
 
+def _index_kb(company):
+    """索引消费者按登记口径取检索范围：与 _registered_library 同一可见集合。"""
+    info = next((c for c in store.companies() if c['name'] == company), None)
+    if not info:
+        raise ValueError('未知公司: ' + company)
+    return tenants._registered_library(company, info)
+
+
+from wen_ai_workspace.knowledge.index_worker import install as install_index_consumer
+install_index_consumer(inner, _index_kb)
+
+
 class BearerGate:
     def __init__(self, wrapped, auth_file):
         self.wrapped = wrapped
