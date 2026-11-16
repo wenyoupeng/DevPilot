@@ -6,6 +6,8 @@ import pytest
 import httpx
 from wen_ai_workspace.ai.jobs import Jobs
 from wen_ai_workspace.ai.worker import process_job, MODEL
+from wen_ai_workspace.ai.evidence import confidence, HIGH_RETRIEVAL_SCORE
+import logging
 from wen_ai_workspace.knowledge.core import Knowledge
 from test_admin import accounts, login, ORIGIN
 from test_http import service
@@ -64,7 +66,7 @@ def test_unified_retrieval_and_grounded_sources(knowledge,tmp_path):
     def fake(prompt,schema,*args):
         seen.append(prompt)
         return {'markdown':'检查连接池 [0:2-2]','citations':[{'source_id':0,'start_line':2,'end_line':2}],
-                'missing_information':['缺少现场指标']}
+                'missing_information':['缺少现场指标'],'answerability':'能答'}
     answer=process_job(base_job(),infer=fake)
     assert answer['model']==MODEL
     assert answer['catalog_notes']==2
@@ -80,7 +82,7 @@ def test_unified_retrieval_and_grounded_sources(knowledge,tmp_path):
 def test_invalid_citation_is_rejected(knowledge,tmp_path):
     def fake(prompt,*args):
         if 'document_index' in prompt:return {'files':[0],'reason':'x'}
-        return {'markdown':'x','citations':[{'source_id':0,'start_line':1,'end_line':999}], 'missing_information':[]}
+        return {'markdown':'x','citations':[{'source_id':0,'start_line':1,'end_line':999}], 'missing_information':[],'answerability':'能答'}
     with pytest.raises(ValueError,match='未提供'):
         process_job(base_job(),infer=fake)
 
@@ -88,7 +90,7 @@ def test_invalid_citation_is_rejected(knowledge,tmp_path):
 def test_markdown_citation_cannot_bypass_structured_validation(knowledge,tmp_path):
     def fake(prompt,*args):
         if 'document_index' in prompt:return {'files':[0],'reason':'x'}
-        return {'markdown':'伪造来源 [99:1-2]','citations':[], 'missing_information':[]}
+        return {'markdown':'伪造来源 [99:1-2]','citations':[], 'missing_information':[],'answerability':'能答'}
     with pytest.raises(ValueError,match='未提供'):
         process_job(base_job(),infer=fake)
 
@@ -97,7 +99,7 @@ def test_report_marks_missing_evidence_without_saving(knowledge,tmp_path):
     def fake(prompt,*args):
         if 'document_index' in prompt:return {'files':[],'reason':'无本期资料'}
         assert 'Git提交时间、文件修改时间、历史排障文档不能证明本期完成' in prompt
-        return {'markdown':'# 日报\n缺少本期工作记录。','citations':[], 'missing_information':['请补充本期实际工作记录']}
+        return {'markdown':'# 日报\n缺少本期工作记录。','citations':[], 'missing_information':['请补充本期实际工作记录'],'answerability':'不能答'}
     result=process_job(base_job('daily'),infer=fake)
     assert result['draft'] and not result['saved'] and not result['sources']
     assert result['evidence_status']=='missing'
@@ -106,7 +108,7 @@ def test_report_marks_missing_evidence_without_saving(knowledge,tmp_path):
 def test_uncited_answers_are_not_returned_as_supported_facts(knowledge,tmp_path):
     def fake(prompt,*args):
         if 'document_index' in prompt:return {'files':[0],'reason':'x'}
-        return {'markdown':'今天已经完成了虚构的三项工作。','citations':[], 'missing_information':[]}
+        return {'markdown':'今天已经完成了虚构的三项工作。','citations':[], 'missing_information':[],'answerability':'能答'}
     for kind in ['ask','daily']:
         result=process_job(base_job(kind),infer=fake)
         assert result['evidence_status']=='missing'
@@ -125,7 +127,7 @@ def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge,tmp_
     def fake(prompt,schema,*args):
         seen.append(prompt)
         if '只输出query' in prompt:return {'query':'连接池'}
-        return {'markdown':'核对连接池 [0:2-2]','citations':[], 'missing_information':[]}
+        return {'markdown':'核对连接池 [0:2-2]','citations':[], 'missing_information':[],'answerability':'能答'}
     job=dict(base_job(),question='那该怎么查？',context=json.dumps([{'question':'连接池问题','answer':'旧回答不能当证据'}]))
     result=process_job(job,infer=fake)
     assert len(seen)==2 and result['retrieval']['rewritten']
@@ -193,3 +195,34 @@ async def test_mcp_ai_uses_authenticated_principal(accounts):
                 'params':{'name':'kb_ai_ask','arguments':{'question':'如何对账？'}}})
             assert r.status_code==200 and r.json()['result'].get('isError')
             assert not s.ai_jobs().listing('qa_viewer')
+
+
+def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
+    # 不能答一律低置信，部分能答为中，能答要再看检索第一名分数。
+    assert confidence([], [], [], False, answerability='不能答')['level'] == 'low'
+    assert confidence([], [{}], [], False, answerability='部分能答')['level'] == 'medium'
+    high = confidence([], [{}], [], False, answerability='能答', top1_score=0.76)
+    assert high['level'] == 'high' and high['label'] == '高' and not high['conflict']
+    assert confidence([], [{}], [], False, answerability='能答', top1_score=HIGH_RETRIEVAL_SCORE)['level'] == 'high'
+    with caplog.at_level(logging.WARNING, logger='wen_ai_workspace.ai.evidence'):
+        mid = confidence([], [{'path': 'a.md', 'start_line': 1, 'end_line': 2}], [], False,
+                         answerability='能答', top1_score=0.31, job_id='job-1', query='连接池如何排障')
+    assert mid['level'] == 'medium' and mid['conflict']
+    assert 'answerability_conflict' in caplog.text
+    assert 'job-1' in caplog.text and '0.31' in caplog.text and '连接池如何排障' in caplog.text
+    assert 'a.md:1-2' in caplog.text
+    # 旧调用（日报周报、无 answerability）仍按有无引用分中/低，不会标高。
+    assert confidence([], [], [], False)['level'] == 'low'
+    assert confidence([], [{}], [], False)['level'] == 'medium'
+
+
+def test_unanswerable_label_uses_refusal_fallback(knowledge):
+    def fake(prompt, *args):
+        return {'markdown': '根据资料，原因是连接池耗尽 [0:2-2]',
+                'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
+                'missing_information': [], 'answerability': '不能答'}
+    result = process_job(base_job(), infer=fake)
+    assert result['answerability'] == '不能答'
+    assert result['confidence']['level'] == 'low'
+    assert result['markdown'].startswith('未找到带有效原文引用支持的答案')
+    assert result['evidence_status'] == 'missing'

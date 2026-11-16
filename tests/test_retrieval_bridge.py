@@ -34,10 +34,10 @@ def test_section_reading_preserves_original_line_numbers_and_citations(tmp_path)
     assert (source['start_line'],source['end_line'])==(7,9)
     assert source['text'].startswith('7: ## 连接池') and '无关背景' not in source['text']
     job={'kind':'ask','question':'连接池','start_date':'','end_date':'','work_notes':''}
-    def infer(*args):return {'markdown':'检查连接池 [0:8-8]','citations':[], 'missing_information':[]}
+    def infer(*args):return {'markdown':'检查连接池 [0:8-8]','citations':[], 'missing_information':[],'answerability':'能答'}
     answer=process_job(job,infer=infer,retrieve=lambda *_:result,validate=lambda *_:[False])
     assert answer['citations'][0]['excerpt']=='8: 检查连接池耗尽。'
-    def forged(*args):return {'markdown':'未提供的前文 [0:2-2]','citations':[], 'missing_information':[]}
+    def forged(*args):return {'markdown':'未提供的前文 [0:2-2]','citations':[], 'missing_information':[],'answerability':'能答'}
     with pytest.raises(ValueError,match='未提供'):
         process_job(job,infer=forged,retrieve=lambda *_:result,validate=lambda *_:[False])
 

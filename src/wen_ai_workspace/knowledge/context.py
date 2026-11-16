@@ -82,6 +82,9 @@ def retrieve_context(kb, query, config):
                         'start_line': first, 'end_line': actual_end,
                         'total_lines': len(lines), 'included_lines': len(clipped),
                         'truncated': truncated, 'text': '\n'.join(clipped)})
+    # 命中列表已按检索/精排分数排序；top-1 放在检索元数据里，不送给模型，避免干扰作答。
+    matches = result.get('matches') or []
+    retrieval = dict(result['retrieval'], top1_score=matches[0].get('score') if matches else None)
     return {'sources': sources, 'bounded': bounded or bool(skipped), 'skipped_sources': skipped,
             'scanned_notes': result.get('scanned_notes', 0),
-            'retrieval_mode': result['retrieval_mode'], 'retrieval': result['retrieval']}
+            'retrieval_mode': result['retrieval_mode'], 'retrieval': retrieval}
