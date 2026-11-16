@@ -69,6 +69,7 @@ def _meta_db():
     """账本可写连接（仅 kb-mcp）：连接时按 user_version 做事务内加法式迁移。"""
     _meta_path().parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(_meta_path(), timeout=10)
+    db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA busy_timeout=5000')
     _migrate_meta(db)
     return db
