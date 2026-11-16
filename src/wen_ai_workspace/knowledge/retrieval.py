@@ -263,6 +263,8 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                         'excerpt': '\n'.join(lines[start - 1:end])[:900],
                         'sha256': hashlib.sha256(kb.raw(h['path'])).hexdigest(),
                         'score': round(c.get('rerank', c['score']), 6),
+                        # 分数量纲：精排分（0~1 相关性）和 RRF 融合分（约 0.03）不能互相比较。
+                        'score_kind': 'rerank' if c.get('rerank') is not None else 'rrf',
                         'status': status[1] if status else '未标记',
                         'matched_terms': [t for t in content_terms
                                           if t in (h['path'] + ' ' + h.get('text', '')).casefold()][:12],

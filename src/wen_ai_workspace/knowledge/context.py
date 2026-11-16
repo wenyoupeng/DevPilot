@@ -84,7 +84,18 @@ def retrieve_context(kb, query, config):
                         'truncated': truncated, 'text': '\n'.join(clipped)})
     # 命中列表已按检索/精排分数排序；top-1 放在检索元数据里，不送给模型，避免干扰作答。
     matches = result.get('matches') or []
-    retrieval = dict(result['retrieval'], top1_score=matches[0].get('score') if matches else None)
+    top = matches[0] if matches else {}
+    # 同时记下 top-1 分数的量纲：rerank=精排分，rrf=混合检索融合分，lexical=词法 BM25 分。
+    # 置信度阈值只在标定时用的量纲上有效，下游据此决定要不要比阈值。
+    if not top:
+        kind = None
+    elif top.get('score_kind'):
+        kind = top['score_kind']
+    elif result['retrieval_mode'] in {'lexical', 'fallback_lexical'}:
+        kind = 'lexical'
+    else:
+        kind = 'unknown'
+    retrieval = dict(result['retrieval'], top1_score=top.get('score'), top1_score_kind=kind)
     return {'sources': sources, 'bounded': bounded or bool(skipped), 'skipped_sources': skipped,
             'scanned_notes': result.get('scanned_notes', 0),
             'retrieval_mode': result['retrieval_mode'], 'retrieval': retrieval}

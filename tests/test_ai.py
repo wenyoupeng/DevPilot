@@ -7,6 +7,7 @@ import httpx
 from wen_ai_workspace.ai.jobs import Jobs
 from wen_ai_workspace.ai.worker import process_job, MODEL
 from wen_ai_workspace.ai.evidence import confidence, HIGH_RETRIEVAL_SCORE, PARTIAL_UNANSWERABLE_SCORE
+from wen_ai_workspace.ai.worker import ANSWERABILITY_NOTE
 import logging
 from wen_ai_workspace.knowledge.core import Knowledge
 from test_admin import accounts, login, ORIGIN
@@ -201,12 +202,14 @@ def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
     # 不能答一律低置信，部分能答为中，能答要再看检索第一名分数。
     assert confidence([], [], [], False, answerability='不能答')['level'] == 'low'
     assert confidence([], [{}], [], False, answerability='部分能答')['level'] == 'medium'
-    high = confidence([], [{}], [], False, answerability='能答', top1_score=0.76)
+    high = confidence([], [{}], [], False, answerability='能答', top1_score=0.76, top1_score_kind='rerank')
     assert high['level'] == 'high' and high['label'] == '高' and not high['conflict']
-    assert confidence([], [{}], [], False, answerability='能答', top1_score=HIGH_RETRIEVAL_SCORE)['level'] == 'high'
+    assert confidence([], [{}], [], False, answerability='能答', top1_score=HIGH_RETRIEVAL_SCORE,
+                      top1_score_kind='rerank')['level'] == 'high'
     with caplog.at_level(logging.WARNING, logger='wen_ai_workspace.ai.evidence'):
         mid = confidence([], [{'path': 'a.md', 'start_line': 1, 'end_line': 2}], [], False,
-                         answerability='能答', top1_score=0.31, job_id='job-1', query='连接池如何排障')
+                         answerability='能答', top1_score=0.31, job_id='job-1', query='连接池如何排障',
+                         top1_score_kind='rerank')
     assert mid['level'] == 'medium' and mid['conflict']
     assert 'answerability_conflict' in caplog.text
     assert 'job-1' in caplog.text and '0.31' in caplog.text and '连接池如何排障' in caplog.text
@@ -218,24 +221,39 @@ def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
     # 部分能答但检索分低于兜底阈值，按不能答处理为低置信。
     with caplog.at_level(logging.WARNING, logger='wen_ai_workspace.ai.evidence'):
         backed = confidence([], [{}], [], False, answerability='部分能答',
-                            top1_score=0.31, job_id='job-2')
+                            top1_score=0.31, job_id='job-2', top1_score_kind='rerank')
     assert backed['level'] == 'low' and '低于不能答兜底阈值' in backed['reasons'][0]
     assert 'partial_unanswerable_backstop' in caplog.text
     assert 'job-2' in caplog.text and '0.31' in caplog.text
     assert confidence([], [{}], [], False, answerability='部分能答',
-                      top1_score=PARTIAL_UNANSWERABLE_SCORE)['level'] == 'medium'
+                      top1_score=PARTIAL_UNANSWERABLE_SCORE, top1_score_kind='rerank')['level'] == 'medium'
     assert confidence([], [{}], [], False, answerability='部分能答',
-                      top1_score=0.42)['level'] == 'medium'
+                      top1_score=0.42, top1_score_kind='rerank')['level'] == 'medium'
     assert confidence([], [{}], [], False, answerability='部分能答')['level'] == 'medium'
 
 
-def test_unanswerable_label_uses_refusal_fallback(knowledge):
+def test_unanswerable_label_with_citations_keeps_content_as_low(knowledge):
+    # 判定不能答但有已校验引用：保留正文、加提示、低置信，不再整段换成拒答文案。
     def fake(prompt, *args):
-        return {'markdown': '根据资料，原因是连接池耗尽 [0:2-2]',
+        return {'markdown': '目前无法确定，但资料显示连接池耗尽 [0:2-2]',
                 'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
                 'missing_information': [], 'answerability': '不能答'}
     result = process_job(base_job(), infer=fake)
     assert result['answerability'] == '不能答'
+    assert result['confidence']['level'] == 'low'
+    assert result['markdown'].startswith(ANSWERABILITY_NOTE)
+    assert '资料显示连接池耗尽' in result['markdown']
+    assert not result['markdown'].startswith('未找到带有效原文引用支持的答案')
+    assert result['evidence_status'] == 'cited_sources'
+    assert result['citations']
+
+
+def test_unanswerable_without_citations_uses_refusal_fallback(knowledge):
+    # 没有任何有效引用时仍走拒答文案。
+    def fake(prompt, *args):
+        return {'markdown': '我猜是连接池耗尽', 'citations': [],
+                'missing_information': [], 'answerability': '不能答'}
+    result = process_job(base_job(), infer=fake)
     assert result['confidence']['level'] == 'low'
     assert result['markdown'].startswith('未找到带有效原文引用支持的答案')
     assert result['evidence_status'] == 'missing'
@@ -250,21 +268,25 @@ def test_ask_prompt_requires_factual_answerability(knowledge):
                 'missing_information': [], 'answerability': '能答'}
     process_job(base_job(), infer=fake)
     assert '基于事实说话' in seen[0]
-    assert '不要用部分能答留余地' in seen[0]
+    assert '证据只覆盖问题的一部分' in seen[0]
+    assert '证据完全不涉及这个问题才标不能答' in seen[0]
+    assert '不要用部分能答留余地' not in seen[0]
 
 
-def _evidence_with_score(score):
+def _evidence_with_score(score, kind='rerank'):
     return {
         'sources': [{'source_id': 0, 'path': '数据库连接.md', 'sha256': 'abc',
                      'start_line': 1, 'end_line': 3, 'total_lines': 3, 'included_lines': 3,
                      'truncated': False,
                      'text': '1: # 数据库连接\n2: 检查连接池是否耗尽。\n3: 不要盲目扩大池大小。'}],
         'bounded': False, 'skipped_sources': [], 'scanned_notes': 1,
-        'retrieval_mode': 'hybrid_rerank', 'retrieval': {'top1_score': score},
+        'retrieval_mode': 'hybrid_rerank' if kind == 'rerank' else 'hybrid',
+        'retrieval': {'top1_score': score, 'top1_score_kind': kind},
     }
 
 
-def test_partial_low_retrieval_backstop_uses_refusal_fallback(caplog):
+def test_partial_low_rerank_backstop_marks_unanswerable_low(caplog):
+    # 精排分量纲：部分能答且 top-1 低于兜底线，仍按不能答处理；有引用则保留正文并提示。
     def fake(*args):
         return {'markdown': '根据资料，原因是连接池耗尽 [0:2-2]',
                 'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
@@ -275,10 +297,47 @@ def test_partial_low_retrieval_backstop_uses_refusal_fallback(caplog):
                              validate=lambda *_: [False])
     assert result['answerability'] == '不能答'
     assert result['confidence']['level'] == 'low'
-    assert result['markdown'].startswith('未找到带有效原文引用支持的答案')
-    assert result['evidence_status'] == 'missing'
+    assert result['markdown'].startswith(ANSWERABILITY_NOTE)
+    assert '连接池耗尽' in result['markdown']
     assert 'partial_unanswerable_backstop' in caplog.text
     assert 'job-3' in caplog.text and '0.31' in caplog.text
+
+
+def test_rrf_scale_skips_backstop_and_high_threshold(caplog):
+    # RRF 融合分（约 0.03）和精排阈值不在一个量纲：不兜底、不比高置信线、不记冲突。
+    def partial(*args):
+        return {'markdown': '检查连接池 [0:2-2]',
+                'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
+                'missing_information': [], 'answerability': '部分能答'}
+    def answerable(*args):
+        return dict(partial(), answerability='能答')
+    with caplog.at_level(logging.WARNING, logger='wen_ai_workspace.ai.evidence'):
+        p = process_job(base_job(), infer=partial,
+                        retrieve=lambda *_: _evidence_with_score(0.03, 'rrf'), validate=lambda *_: [False])
+        a = process_job(base_job(), infer=answerable,
+                        retrieve=lambda *_: _evidence_with_score(0.03, 'rrf'), validate=lambda *_: [False])
+    assert p['answerability'] == '部分能答' and p['confidence']['level'] == 'medium'
+    assert not p['markdown'].startswith(ANSWERABILITY_NOTE)
+    assert a['answerability'] == '能答' and a['confidence']['level'] == 'medium'
+    assert not a['confidence']['conflict']
+    assert 'partial_unanswerable_backstop' not in caplog.text
+    assert 'answerability_conflict' not in caplog.text
+    # 即使 RRF 分很高（不可能达到但做防御），也不给高置信。
+    assert confidence([], [{}], [], False, answerability='能答', top1_score=0.9,
+                      top1_score_kind='rrf')['level'] == 'medium'
+    # 缺少量纲信息时按不可比处理。
+    assert confidence([], [{}], [], False, answerability='部分能答', top1_score=0.1)['level'] == 'medium'
+
+
+def test_rerank_scale_keeps_threshold_behaviour():
+    # 精排分量纲：能答且达到 0.60 给高置信，部分能答高于兜底线不受影响。
+    def answerable(*args):
+        return {'markdown': '检查连接池 [0:2-2]',
+                'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
+                'missing_information': [], 'answerability': '能答'}
+    result = process_job(base_job(), infer=answerable,
+                         retrieve=lambda *_: _evidence_with_score(0.76), validate=lambda *_: [False])
+    assert result['confidence']['level'] == 'high'
 
 
 def test_partial_high_retrieval_is_not_forced_unanswerable():
@@ -293,3 +352,27 @@ def test_partial_high_retrieval_is_not_forced_unanswerable():
     assert result['confidence']['level'] == 'medium'
     assert not result['markdown'].startswith('未找到带有效原文引用支持的答案')
     assert result['evidence_status'] == 'cited_sources'
+
+
+def test_retrieve_context_reports_top1_score_kind():
+    # context.py 要告诉下游 top-1 分数是哪种量纲，阈值只在精排分上生效。
+    import hashlib
+    from wen_ai_workspace.knowledge.context import retrieve_context
+    raw = '# 连接池\n检查连接池是否耗尽。\n'.encode()
+
+    class FakeKb:
+        def __init__(self, mode, match):
+            self.mode, self.match = mode, match
+        def search(self, query, limit, config):
+            return {'matches': [self.match] if self.match else [], 'retrieval_mode': self.mode,
+                    'retrieval': {'mode': self.mode}}
+        def raw(self, path):
+            return raw
+    hit = {'path': 'a.md', 'sha256': hashlib.sha256(raw).hexdigest(), 'start_line': 1, 'end_line': 2,
+           'score': 0.03}
+    cfg = {'qa_evidence_chunks': 8}
+    assert retrieve_context(FakeKb('hybrid', dict(hit, score_kind='rrf')), 'q', cfg)['retrieval']['top1_score_kind'] == 'rrf'
+    assert retrieve_context(FakeKb('hybrid_rerank', dict(hit, score_kind='rerank')), 'q', cfg)['retrieval']['top1_score_kind'] == 'rerank'
+    assert retrieve_context(FakeKb('lexical', hit), 'q', cfg)['retrieval']['top1_score_kind'] == 'lexical'
+    empty = retrieve_context(FakeKb('hybrid', None), 'q', cfg)['retrieval']
+    assert empty['top1_score'] is None and empty['top1_score_kind'] is None
