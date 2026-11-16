@@ -13,9 +13,22 @@ HIGH_RETRIEVAL_SCORE = 0.60
 # 兜住低分不能答（含 L4 漏拒的 QA-027），避免误伤能答/部分能答。
 PARTIAL_UNANSWERABLE_SCORE = 0.35
 
+# 上面两个阈值都是在「混合检索 + rerank 精排」的分数上标定的（精排分 0~1）。
+# 关掉 rerank 时 top-1 是 RRF 融合分（约 0.03~0.05），量纲完全不同：
+# 拿 0.60 去比，永远给不出高置信；拿 0.35 去比，每个「部分能答」都会被兜底成不能答。
+# 所以只有分数量纲是 rerank 时才用阈值；其他量纲只看模型的可答性标签。
+CALIBRATED_SCORE_KIND = 'rerank'
 
-def apply_partial_unanswerable_backstop(answerability, top1_score, job_id=''):
-    score = top1_score if isinstance(top1_score, (int, float)) else None
+
+def _comparable_score(top1_score, score_kind):
+    """只返回能和阈值比较的分数；量纲不是精排分时返回 None。"""
+    if score_kind != CALIBRATED_SCORE_KIND:
+        return None
+    return top1_score if isinstance(top1_score, (int, float)) else None
+
+
+def apply_partial_unanswerable_backstop(answerability, top1_score, job_id='', score_kind=None):
+    score = _comparable_score(top1_score, score_kind)
     if answerability == '部分能答' and score is not None and score < PARTIAL_UNANSWERABLE_SCORE:
         # 只记录任务号和检索分，不写问句、原文、密钥或证据正文。
         logging.getLogger(__name__).warning(
@@ -25,7 +38,7 @@ def apply_partial_unanswerable_backstop(answerability, top1_score, job_id=''):
 
 
 def confidence(sources, citations, missing, bounded, user_records=False,
-               answerability=None, top1_score=None, job_id='', query=''):
+               answerability=None, top1_score=None, job_id='', query='', top1_score_kind=None):
     reasons = []
     conflict = False
     if citations:
@@ -40,10 +53,11 @@ def confidence(sources, citations, missing, bounded, user_records=False,
         reasons.append('包含用户提供的工作记录，未经独立核实')
     # 未传入 answerability 时沿用旧规则：有引用为中，无引用为低（日报周报等）。
     original = answerability
-    answerability = apply_partial_unanswerable_backstop(answerability, top1_score, job_id)
+    answerability = apply_partial_unanswerable_backstop(answerability, top1_score, job_id, top1_score_kind)
+    # 量纲不是精排分时 score 为 None：不比阈值，不兜底，也不记冲突日志。
+    score = _comparable_score(top1_score, top1_score_kind)
     if answerability == '不能答':
         level = 'low'
-        score = top1_score if isinstance(top1_score, (int, float)) else None
         if original == '部分能答' and score is not None:
             reasons.insert(0, f'模型标为部分能答，但检索第一名分数 {score:.2f} 低于不能答兜底阈值，按不能答处理')
         else:
@@ -52,10 +66,13 @@ def confidence(sources, citations, missing, bounded, user_records=False,
         level = 'medium'
         reasons.insert(0, '模型判定只能部分回答')
     elif answerability == '能答':
-        score = top1_score if isinstance(top1_score, (int, float)) else None
         if score is not None and score >= HIGH_RETRIEVAL_SCORE:
             level = 'high'
             reasons.insert(0, f'模型判定能答，且检索第一名分数 {score:.2f} 达到阈值')
+        elif score is None and top1_score_kind != CALIBRATED_SCORE_KIND:
+            # 没有可比的精排分：只有一个信号，没法交叉验证，所以最多给中，也不算冲突。
+            level = 'medium'
+            reasons.insert(0, '模型判定能答；当前检索未启用精排，没有可比的分数做交叉验证，不给高置信')
         else:
             level = 'medium'
             shown = '无' if score is None else f'{score:.2f}'
