@@ -123,3 +123,55 @@ Magpie 网关 Key 是所有公司共用的全局凭据（网关默认 Key 为 `m
 原数据库、参考图文件及版本资料已停止提供服务，并归档到 root 私有备份 `/var/backups/wen-persona-retired-20261102-170737/data`；代码和代理配置也保存在同一备份中。没有删除 Bot 共享磁盘上的文件。
 
 验证：本地相关 Python 回归 21 项通过、Node 回归 3 项通过；服务器下线专项验证通过，其他相关回归 31 项通过；公网模块入口/API/脚本 404，后台和健康检查 200。发布中曾因配置文件组权限未保留导致 HTTPS 短暂不可用，已恢复为 root:kb-https 0640，并验证三个服务 active；后续替换配置必须同时保留 uid/gid、mode 和 ACL。
+
+## 索引任务队列（2026-12 设计，只写不执行）
+
+向量索引改为「SQLite 任务队列 + kb-mcp 进程内常驻消费者」。Milvus Lite 同库只允许一个进程打开，因此不建独立 worker 服务；消费者是 `knowledge/index_worker.py` 在 ASGI lifespan 里启动的线程，与检索请求路径无关。export（agentops）把可见清单的期望状态写入 `expected_state` 并按 revision 生成任务；消费者领取、校验、发布，过期任务记 superseded。以下命令均为部署手册，本仓库内不执行。
+
+### 目录与权限
+
+```bash
+install -d -m 2770 -o agentops -g kb-mcp /var/lib/kb-mcp-status/indexing
+setfacl -m u:agentops:rwX,u:kb-mcp:rwX -m d:u:agentops:rwX -m d:u:kb-mcp:rwX /var/lib/kb-mcp-status/indexing
+```
+
+agentops 的 UMask=0027、kb-mcp 的 UMask=0077，必须默认 ACL 兜底，否则一方创建的 `-wal`/`-shm` 另一方写不动。任务库路径由 `KB_INDEX_TASK_DB` 配置，双端必须一致（默认 `/var/lib/kb-mcp-status/indexing/index-tasks.sqlite3`）。
+
+### 配置面
+
+- kb-mcp：安装 `/etc/systemd/system/kb-mcp.service.d/60-indexing.conf`（发布包 `kb-mcp-indexing.conf`），含 `KB_INDEX_TASK_DB`、`KB_INDEX_POLL_S=10`、`KB_INDEX_LEASE_S=600`、`KB_INDEX_CONSUMER=0`、`ReadWritePaths=/var/lib/kb-mcp-status/indexing`。出厂 `CONSUMER=0` 是刻意设计：seed/入队完成前不消费。
+- agentops 用户 unit `kb-status-snapshot.service`：追加 `Environment=KB_INDEX_TASK_DB=/var/lib/kb-mcp-status/indexing/index-tasks.sqlite3`（`systemctl --user edit kb-status-snapshot.service` 写 drop-in）。export 端不配置则每次导出失败（入队失败显式非 0）。
+- uvicorn 必须单 worker、不 reload：多进程会违反 Milvus 单写者约束。
+
+### 上线顺序
+
+1. `runuser -u agentops -- systemctl --user stop kb-status-snapshot.timer`：停导出节拍。
+2. `systemctl stop kb-mcp.service`：释放 Milvus 数据目录。**账本惰性迁移在新代码首次启动后才发生，备份必须先做。**
+3. 同一停写窗口成套备份：`vectors-meta.sqlite3` 用 SQLite backup API、任务库（若已存在）、`tar -C /var/lib/kb-mcp -czf backup/vectors.tar.gz vectors/`。索引侧三件套必须成组备份、成组恢复，严禁只还账本留下已清理过的向量库。
+4. 升级代码与 systemd：发布包装 `60-indexing.conf`（`CONSUMER=0`），agentops unit 加上述 Environment，`systemctl --user daemon-reload`。
+5. `systemctl start kb-mcp.service`：新代码启动，账本 `user_version` 加法迁移（chunks 复合主键 + skipped_sha 副表，BEGIN IMMEDIATE 事务内）。
+6. 初始化与核对（root 或 agentops 执行，`init` 一律用 `runuser -u agentops`，保证 db/-wal/-shm 属主正确）：
+   - `runuser -u agentops -- env KB_INDEX_TASK_DB=... python3 /opt/kb-mcp/index_tasks.py init`
+   - `python3 /opt/kb-mcp/index_tasks.py seed-expected --company 中国旅游集团`（root 只读打开账本）
+   - `python3 /opt/kb-mcp/index_tasks.py enqueue-missing --company 中国旅游集团`（dry-run；首次上线应正好列出 `Net8接口登录鉴权补齐-20261111`、`tmcapi-net8-迁移prod行为差分修复`、`INV-20261124-Net8-WebApi全量功能一致性差分` 三篇）
+   - 核对后 `enqueue-missing --company 中国旅游集团 --apply`，再 `index_tasks.py status` 确认 pending 计数。
+7. `systemctl edit kb-mcp.service` 把 `KB_INDEX_CONSUMER` 改为 `1`，`systemctl restart kb-mcp.service`。
+8. `index_tasks.py status` 观察收敛（pending 归零、无 dead），对三篇文档抽检索验证命中。
+9. `runuser -u agentops -- systemctl --user start kb-status-snapshot.timer` 恢复节拍。
+
+### 属主与 ACL 验证清单（init/seed 后必做）
+
+- `ls -l`/`getfacl` 核对 `index-tasks.sqlite3`、`-wal`、`-shm` 属主与默认 ACL。
+- `runuser -u agentops -- python3 -c "import sqlite3;sqlite3.connect('...').execute('PRAGMA wal_checkpoint')"` 与 `runuser -u kb-mcp --` 各做一次「打开+写入+关闭+重开」探针，覆盖 WAL 双方轮流创建的情形；探针失败即阻断上线。
+- 清理旧机制残留：`rm -f /var/lib/kb-mcp/vectors/dirty-*`（root）。
+
+### 观测与处置
+
+- `index_tasks.py status`：按公司分状态计数、最老 pending/已到期等待时长、running 的 worker 与租约/心跳年龄、最近失败原因、消费者 last_poll/last_ok。pending 长期不动查 `KB_INDEX_CONSUMER` 与服务日志；dead 排查后 `index_tasks.py retry-dead --company X` 或 `--id N` 复活。
+- `index_tasks.py reconcile --company X`：只读三方对账（镜像可见清单 vs expected_state vs 向量账本），不改数据、不打开 Milvus。
+- 环境变量面：`KB_INDEX_TASK_DB`、`KB_INDEX_POLL_S`（默认 10s）、`KB_INDEX_LEASE_S`（默认 600s，按 heartbeat_at 回收）、`KB_INDEX_CONSUMER`（默认 1，置 0 停消费）。
+
+### 回滚
+
+- 停消费：`KB_INDEX_CONSUMER=0` + restart。队列与 expected_state 保留，索引停更但不丢数据；旧代码不认识队列，脏标记机制已删除，此状态下旧版索引不再自动更新。
+- 完整回滚：回退代码后，若索引侧已有任何数据变化，必须成组恢复 `vectors-meta.sqlite3` 与 `vectors/` 目录（或两者都不动）。账本迁移是加法式（同列序、旧 positional INSERT 仍合法，有测试钉死），但回滚仍以备份为准而非依赖兼容。

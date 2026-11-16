@@ -6,11 +6,25 @@ from pathlib import Path
 import secrets
 import shutil
 import stat
+import sys
 import time
 import hashlib
 import re
 
 from wen_ai_workspace.knowledge.core import Knowledge, parts
+
+
+def index_manifest(company_info, exported):
+    """检索可见口径（与登记 retrieval scope 一致）：
+    00-知识库首页.md + 共享知识/** + 项目/<登记项目>/**；MCP收件箱等不索引。"""
+    projects = set((company_info or {}).get('projects', {}).values())
+    manifest = {}
+    for path, sha in exported:
+        p = path.split('/')
+        if (path == '00-知识库首页.md' or p[0] == '共享知识'
+                or (len(p) >= 2 and p[0] == '项目' and p[1] in projects)):
+            manifest[path] = sha
+    return manifest
 
 
 def quarantine(store, path, destination):
@@ -160,6 +174,7 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                 imported += 1
         # The public service reads only this filtered mirror; it cannot reach the source repository.
         seen, copied, read_errors = set(), 0, 0
+        exported = []
         scan_state = {}
         for path in source._notes(scan_state=scan_state):
             try:
@@ -185,6 +200,7 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                         pass
             seen.add(path)
             copied += 1
+            exported.append((path, hashlib.sha256(raw).hexdigest()))
         complete = not scan_state.get('incomplete', False) and read_errors == 0
         if complete:
             cleanup_scan={}
@@ -196,6 +212,24 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                     with library.directory(p[:-1]) as fd:
                         os.unlink(p[-1], dir_fd=fd)
             if complete:prune_empty(library)
+        # 期望状态与任务入队必须显式成功；失败/不完整都要让外层返回非 0。
+        task_stats, enqueue_error = None, None
+        if company_info is not None:
+            task_db = os.environ.get('KB_INDEX_TASK_DB', '')
+            if not task_db:
+                enqueue_error = '未配置 KB_INDEX_TASK_DB，无法写入索引任务'
+            else:
+                try:
+                    from wen_ai_workspace.knowledge import index_tasks
+                    manifest = index_manifest(company_info, exported)
+                    tdb = index_tasks.connect(task_db)
+                    try:
+                        task_stats = index_tasks.apply_manifest(
+                            tdb, company_info['name'], manifest, allow_deletes=complete)
+                    finally:
+                        tdb.close()
+                except Exception as exc:
+                    enqueue_error = str(exc)[:200]
         status = {'observed_at': time.time(), 'exported_notes': copied, 'imported_notes': imported,
                   'conflict_drafts': conflicts, 'rejected_queue_entries': rejected,
                   'windows_case_conflicts': case_conflicts,
@@ -203,12 +237,17 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                   'complete': complete, 'read_errors': read_errors,
                   'quarantined_queue_entries': queue_report['quarantined'],
                   'queue_scan_incomplete': queue_report['queue_scan_incomplete'],
+                  'index_tasks': task_stats,
                   'note': 'Only Markdown mirror is exposed; originals are never overwritten by MCP.'}
+        if enqueue_error:
+            status['index_enqueue_error'] = enqueue_error
         target = Path(status_file)
         temp = target.with_suffix('.tmp')
         temp.write_text(json.dumps(status))
         temp.chmod(0o640)
         os.replace(temp, target)
+        if enqueue_error:
+            raise RuntimeError('索引任务入队失败: ' + enqueue_error)
         return status
 
 
@@ -237,6 +276,7 @@ def main():
     if roster_path.is_symlink() or roster_path.stat().st_size>65536:raise ValueError('Invalid company manifest')
     roster=json.loads(roster_path.read_text())
     if not isinstance(roster,list) or len(roster)>20:raise ValueError('Invalid company roster')
+    failures=[]
     for row in roster:
         name=segment(row['name'])
         if name not in registered:continue
@@ -255,12 +295,11 @@ def main():
         with (sync_state/(repo_id+'.lock')).open('a+b') as sync_lock:
             try:fcntl.flock(sync_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             except BlockingIOError:continue
-            run(repo/name,mirror/name,inbox/name,'/var/lib/kb-mcp-export'+suffix,'/var/lib/kb-mcp-status/library'+suffix+'.json',row)
             try:
-                from wen_ai_workspace.knowledge.vectors import mark_dirty
-                mark_dirty(name)
-            except Exception:
-                pass
+                status=run(repo/name,mirror/name,inbox/name,'/var/lib/kb-mcp-export'+suffix,'/var/lib/kb-mcp-status/library'+suffix+'.json',row)
+                if not status.get('complete',True):failures.append(name+': 导出扫描不完整')
+            except Exception as exc:failures.append(name+': '+str(exc)[:200])
+    if failures:sys.exit('导出失败: '+'；'.join(failures))
 
 
 if __name__ == '__main__':main()
