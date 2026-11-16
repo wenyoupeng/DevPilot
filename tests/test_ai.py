@@ -6,7 +6,7 @@ import pytest
 import httpx
 from wen_ai_workspace.ai.jobs import Jobs
 from wen_ai_workspace.ai.worker import process_job, MODEL
-from wen_ai_workspace.ai.evidence import confidence, HIGH_RETRIEVAL_SCORE
+from wen_ai_workspace.ai.evidence import confidence, HIGH_RETRIEVAL_SCORE, PARTIAL_UNANSWERABLE_SCORE
 import logging
 from wen_ai_workspace.knowledge.core import Knowledge
 from test_admin import accounts, login, ORIGIN
@@ -215,6 +215,19 @@ def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
     assert confidence([], [], [], False)['level'] == 'low'
     assert confidence([], [{}], [], False)['level'] == 'medium'
 
+    # 部分能答但检索分低于兜底阈值，按不能答处理为低置信。
+    with caplog.at_level(logging.WARNING, logger='wen_ai_workspace.ai.evidence'):
+        backed = confidence([], [{}], [], False, answerability='部分能答',
+                            top1_score=0.31, job_id='job-2')
+    assert backed['level'] == 'low' and '低于不能答兜底阈值' in backed['reasons'][0]
+    assert 'partial_unanswerable_backstop' in caplog.text
+    assert 'job-2' in caplog.text and '0.31' in caplog.text
+    assert confidence([], [{}], [], False, answerability='部分能答',
+                      top1_score=PARTIAL_UNANSWERABLE_SCORE)['level'] == 'medium'
+    assert confidence([], [{}], [], False, answerability='部分能答',
+                      top1_score=0.42)['level'] == 'medium'
+    assert confidence([], [{}], [], False, answerability='部分能答')['level'] == 'medium'
+
 
 def test_unanswerable_label_uses_refusal_fallback(knowledge):
     def fake(prompt, *args):
@@ -238,3 +251,45 @@ def test_ask_prompt_requires_factual_answerability(knowledge):
     process_job(base_job(), infer=fake)
     assert '基于事实说话' in seen[0]
     assert '不要用部分能答留余地' in seen[0]
+
+
+def _evidence_with_score(score):
+    return {
+        'sources': [{'source_id': 0, 'path': '数据库连接.md', 'sha256': 'abc',
+                     'start_line': 1, 'end_line': 3, 'total_lines': 3, 'included_lines': 3,
+                     'truncated': False,
+                     'text': '1: # 数据库连接\n2: 检查连接池是否耗尽。\n3: 不要盲目扩大池大小。'}],
+        'bounded': False, 'skipped_sources': [], 'scanned_notes': 1,
+        'retrieval_mode': 'hybrid_rerank', 'retrieval': {'top1_score': score},
+    }
+
+
+def test_partial_low_retrieval_backstop_uses_refusal_fallback(caplog):
+    def fake(*args):
+        return {'markdown': '根据资料，原因是连接池耗尽 [0:2-2]',
+                'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
+                'missing_information': [], 'answerability': '部分能答'}
+    with caplog.at_level(logging.WARNING, logger='wen_ai_workspace.ai.evidence'):
+        result = process_job(dict(base_job(), id='job-3'), infer=fake,
+                             retrieve=lambda *_: _evidence_with_score(0.31),
+                             validate=lambda *_: [False])
+    assert result['answerability'] == '不能答'
+    assert result['confidence']['level'] == 'low'
+    assert result['markdown'].startswith('未找到带有效原文引用支持的答案')
+    assert result['evidence_status'] == 'missing'
+    assert 'partial_unanswerable_backstop' in caplog.text
+    assert 'job-3' in caplog.text and '0.31' in caplog.text
+
+
+def test_partial_high_retrieval_is_not_forced_unanswerable():
+    def fake(*args):
+        return {'markdown': '检查连接池 [0:2-2]',
+                'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
+                'missing_information': [], 'answerability': '部分能答'}
+    result = process_job(base_job(), infer=fake,
+                         retrieve=lambda *_: _evidence_with_score(0.42),
+                         validate=lambda *_: [False])
+    assert result['answerability'] == '部分能答'
+    assert result['confidence']['level'] == 'medium'
+    assert not result['markdown'].startswith('未找到带有效原文引用支持的答案')
+    assert result['evidence_status'] == 'cited_sources'

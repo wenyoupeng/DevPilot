@@ -121,6 +121,12 @@ def process_job(job, infer, retrieve=None, validate=None):
         answer['missing_information'].append('部分来源在生成期间已变化，引用对应读取时版本，请重新核对')
     if evidence.get('skipped_sources'):
         answer['missing_information'].append('部分检索来源已变化或不可读，本轮未使用，请重新查询')
+    # 问答题：模型标「部分能答」但检索第一名过低时，按不能答处理，走同一条拒答兜底。
+    if kind == 'ask':
+        from wen_ai_workspace.ai.evidence import apply_partial_unanswerable_backstop
+        answerability = apply_partial_unanswerable_backstop(
+            answerability, evidence.get('retrieval', {}).get('top1_score'),
+            job_id=job.get('id') or '')
     # 问答题：没有有效引用，或模型判定「不能答」，都走同一条拒答兜底。
     if kind == 'ask' and (not verified or answerability == '不能答'):
         answer['markdown'] = '未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。'
