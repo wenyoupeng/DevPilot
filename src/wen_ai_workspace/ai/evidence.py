@@ -5,6 +5,24 @@ import logging
 # 取 0.60，略高于不能答最高分，避免模型误标「能答」时给出高置信；能答且检索够稳才进 high。
 HIGH_RETRIEVAL_SCORE = 0.60
 
+# L4 端到端里，模型把 5 道不能答题都标成了「部分能答」。
+# 不能答 top-1：0.19/0.24/0.31/0.52/0.57；真正的部分能答最低 0.42，
+# 能答被标成部分能答的最低 0.39。0.52/0.57 与部分能答（0.42/0.56）重叠，
+# 若取 0.57 会误拒 QA-017（能答 0.39）、QA-021（部分 0.42）、QA-025（部分 0.56）。
+# 取 0.35，卡在不能答第三高 0.31 与能答误标最低 0.39 的间隙：
+# 兜住低分不能答（含 L4 漏拒的 QA-027），避免误伤能答/部分能答。
+PARTIAL_UNANSWERABLE_SCORE = 0.35
+
+
+def apply_partial_unanswerable_backstop(answerability, top1_score, job_id=''):
+    score = top1_score if isinstance(top1_score, (int, float)) else None
+    if answerability == '部分能答' and score is not None and score < PARTIAL_UNANSWERABLE_SCORE:
+        # 只记录任务号和检索分，不写问句、原文、密钥或证据正文。
+        logging.getLogger(__name__).warning(
+            'partial_unanswerable_backstop job=%s top1=%s', job_id, score)
+        return '不能答'
+    return answerability
+
 
 def confidence(sources, citations, missing, bounded, user_records=False,
                answerability=None, top1_score=None, job_id='', query=''):
@@ -21,9 +39,15 @@ def confidence(sources, citations, missing, bounded, user_records=False,
     if user_records:
         reasons.append('包含用户提供的工作记录，未经独立核实')
     # 未传入 answerability 时沿用旧规则：有引用为中，无引用为低（日报周报等）。
+    original = answerability
+    answerability = apply_partial_unanswerable_backstop(answerability, top1_score, job_id)
     if answerability == '不能答':
         level = 'low'
-        reasons.insert(0, '模型判定证据不能直接回答')
+        score = top1_score if isinstance(top1_score, (int, float)) else None
+        if original == '部分能答' and score is not None:
+            reasons.insert(0, f'模型标为部分能答，但检索第一名分数 {score:.2f} 低于不能答兜底阈值，按不能答处理')
+        else:
+            reasons.insert(0, '模型判定证据不能直接回答')
     elif answerability == '部分能答':
         level = 'medium'
         reasons.insert(0, '模型判定只能部分回答')
