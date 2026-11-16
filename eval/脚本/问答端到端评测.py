@@ -99,11 +99,15 @@ def run(it):
     raw = stats.get('raw_answer') or {}
     if res is None:
         row['raw_markdown'] = raw.get('markdown', '')[:3000]; row['raw_citations'] = raw.get('citations')
+        row['answerability'] = raw.get('answerability'); row['top1_score'] = ev.get('retrieval', {}).get('top1_score')
         return row
     md = res['markdown']
     row.update(markdown=md, confidence=res['confidence']['level'], evidence_status=res['evidence_status'],
                n_citations=len(res['citations']), missing_information=res['missing_information'],
-               fallback=md.startswith(FALLBACK))
+               fallback=md.startswith(FALLBACK),
+               answerability=res.get('answerability') or raw.get('answerability'),
+               top1_score=(res.get('retrieval') or {}).get('top1_score'),
+               confidence_conflict=bool((res.get('confidence') or {}).get('conflict')))
     if row['fallback']:
         row['refused'] = True; row['raw_markdown'] = raw.get('markdown', '')[:3000]
         return row
@@ -153,6 +157,18 @@ print(f'不能答({len(U)})：正确拒答 {sum(bool(r.get("refused")) for r in 
 ans = [r for r in rows if r['status'] == 'ok' and not r.get('refused')]
 print(f'作答中编造 {sum(bool(r.get("hallucination")) for r in ans)}/{len(ans)}')
 print(f'延迟中位 {med([r["latency_s"] for r in rows])}s（检索 {med([r["retrieve_s"] for r in rows if r.get("retrieve_s")])}s），最慢 {max(r["latency_s"] for r in rows)}s')
+# 第 4 课：可答性标签与置信度分布（不打印问句或证据正文以外的已有逐题行）
+gold_map = {'answerable': '能答', 'partial': '部分能答', 'unanswerable': '不能答'}
+labeled = [r for r in rows if r.get('answerability') in gold_map.values()]
+if labeled:
+    acc = sum(r.get('answerability') == gold_map.get(r['label']) for r in labeled)
+    print(f'可答性标签准确 {acc}/{len(labeled)}')
+    for name, grp in (('能答', A), ('部分', P), ('不能答', U)):
+        lvl = {}
+        for r in grp:
+            lvl[r.get('confidence') or '无'] = lvl.get(r.get('confidence') or '无', 0) + 1
+        print(f'  置信度[{name}]：' + ', '.join(f'{k} {v}' for k, v in sorted(lvl.items())))
+    print(f'answerability_conflict {sum(bool(r.get("confidence_conflict")) for r in rows)} 题')
 print(f'上下文字数中位 {med([r["ctx_chars"] for r in rows])}，最大 {max(r["ctx_chars"] for r in rows)}；提示词字数中位 {med([r["prompt_chars"] or 0 for r in rows])}；'
       f'来源数中位 {med([r["n_sources"] for r in rows])}；检索模式 {sorted(set(str(r["retrieval_mode"]) for r in rows))}')
 print('\n逐题：')
