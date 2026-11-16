@@ -45,6 +45,9 @@ def connect(path=None, readonly=False):
         return db
     db = sqlite3.connect(path, timeout=10, isolation_level=None)
     db.row_factory = sqlite3.Row
+    # WAL：agentops 与 kb-mcp 两个进程并发读写；-wal/-shm 依赖目录默认 ACL。
+    db.execute('PRAGMA journal_mode=WAL')
+    db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=5000')
     _migrate(db)
     return db
