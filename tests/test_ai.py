@@ -226,3 +226,15 @@ def test_unanswerable_label_uses_refusal_fallback(knowledge):
     assert result['confidence']['level'] == 'low'
     assert result['markdown'].startswith('未找到带有效原文引用支持的答案')
     assert result['evidence_status'] == 'missing'
+
+
+def test_ask_prompt_requires_factual_answerability(knowledge):
+    seen = []
+    def fake(prompt, *args):
+        seen.append(prompt)
+        return {'markdown': '检查连接池 [0:2-2]',
+                'citations': [{'source_id': 0, 'start_line': 2, 'end_line': 2}],
+                'missing_information': [], 'answerability': '能答'}
+    process_job(base_job(), infer=fake)
+    assert '基于事实说话' in seen[0]
+    assert '不要用部分能答留余地' in seen[0]
