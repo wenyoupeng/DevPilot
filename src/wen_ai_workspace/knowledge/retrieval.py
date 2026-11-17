@@ -183,9 +183,15 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
             'ident': store.search_leg('sparse_ident', [query], expr, cfg['bm25_candidates'])}
     timings['legs_ms'] = round((time.time() - t0) * 1000, 1)
 
-    # 严格新鲜度：账本缺失路径的命中直接丢弃；账本读取异常向上抛出走降级。
+    # 严格新鲜度：命中必须属于账本已发布的 chunk_id 集合（账本提交点即发布点）。
+    # 仅核对 doc_sha 不够：指纹换代后同 sha 旧块在清理完成前仍留在 Milvus；
+    # 账本读取异常向上抛出走降级。
     fresh = vectors.fresh_doc_shas(company)
-    legs = {k: [h for h in hits if fresh.get(h['path']) == h['doc_sha']]
+    published = vectors.published_chunks(
+        company, {h['path'] for hits in legs.values() for h in hits})
+    legs = {k: [h for h in hits
+                if fresh.get(h['path']) == h['doc_sha']
+                and h.get('chunk_id') in published.get(h['path'], ())]
             for k, hits in legs.items()}
     fused = _rrf_merge(legs, cfg['rrf_k'])
 
