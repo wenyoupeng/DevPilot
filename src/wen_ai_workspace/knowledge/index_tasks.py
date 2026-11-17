@@ -43,14 +43,36 @@ def connect(path=None, readonly=False):
             db.close()
             raise ValueError('索引任务库 schema 版本过新，请先升级客户端')
         return db
+    # 上次连接可能崩在 chmod 前：先补救自己拥有的残留文件，再让 SQLite 打开。
+    _share_files(path)
     db = sqlite3.connect(path, timeout=10, isolation_level=None)
     db.row_factory = sqlite3.Row
-    # WAL：agentops 与 kb-mcp 两个进程并发读写；-wal/-shm 依赖目录默认 ACL。
+    # WAL：agentops 与 kb-mcp 两个进程并发读写；SQLite 恒以 0644 建库/-wal/-shm，
+    # 目录默认 ACL 的 mask 随组类落成 r--，命名条目被剪成只读，须由创建者补 chmod。
     db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=5000')
-    _migrate(db)
+    try:
+        _migrate(db)
+    finally:
+        _share_files(path)
     return db
+
+
+def _share_files(path):
+    """把自己拥有的 db/-wal/-shm 补为 0660：mask 转 rw 后目录默认 ACL 的
+    u:agentops 与 u:kb-mcp 条目才同时生效。非属主或无 POSIX 权限时忽略。"""
+    geteuid = getattr(os, 'geteuid', None)
+    if geteuid is None:
+        return
+    me = geteuid()
+    for suffix in ('', '-wal', '-shm'):
+        try:
+            f = path + suffix
+            if os.path.isfile(f) and os.stat(f).st_uid == me:
+                os.chmod(f, 0o660)
+        except OSError:
+            pass
 
 
 def _migrate(db):
