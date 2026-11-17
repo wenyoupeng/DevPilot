@@ -366,6 +366,23 @@ def stats(db, now=None):
             'worker': dict(worker) if worker else None, 'now': now}
 
 
+def manifest_of(kb):
+    """遍历可见文档产出 path→sha256 与完整标记。
+
+    读取失败与扫描截断同等处理：清单不完整就不能据它产生 delete，
+    与 export 的 read_errors→complete=False 口径保持一致。
+    """
+    manifest, scan_state, read_errors = {}, {}, 0
+    for path in kb._notes(scan_state=scan_state):
+        try:
+            raw = kb.raw(path)
+        except (OSError, ValueError):
+            read_errors += 1
+            continue
+        manifest[path] = hashlib.sha256(raw).hexdigest()
+    return manifest, bool(scan_state.get('incomplete')) or read_errors > 0
+
+
 def visible_manifest(company, roster_path, mirror_root):
     """按登记口径列出镜像中检索可见文档的 path→sha256；需要 POSIX dir_fd。"""
     roster = json.loads(Path(roster_path).read_text(encoding='utf-8'))
@@ -375,17 +392,11 @@ def visible_manifest(company, roster_path, mirror_root):
     projects = set(row.get('projects', {}).values())
     root = Path(mirror_root) / company
     from wen_ai_workspace.knowledge.core import Knowledge
-    state = Path(tempfile.mkdtemp(prefix='kb-manifest-'))
-    kb = Knowledge(root, state, enforce_quota=False,
-                   allowed_projects=projects, shared_read=True)
-    manifest, scan_state = {}, {}
-    for path in kb._notes(scan_state=scan_state):
-        try:
-            raw = kb.raw(path)
-        except (OSError, ValueError):
-            continue
-        manifest[path] = hashlib.sha256(raw).hexdigest()
-    return manifest, bool(scan_state.get('incomplete')), projects
+    with tempfile.TemporaryDirectory(prefix='kb-manifest-') as state:
+        kb = Knowledge(root, Path(state), enforce_quota=False,
+                       allowed_projects=projects, shared_read=True)
+        manifest, incomplete = manifest_of(kb)
+    return manifest, incomplete, projects
 
 
 def diff_report(db_ro, company, manifest):

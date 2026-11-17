@@ -611,6 +611,26 @@ def fresh_doc_shas(company):
         db.close()
 
 
+def published_chunks(company, paths):
+    """账本已发布的 chunk_id 集合：path -> {chunk_id,...}，按命中路径限定。
+
+    账本 chunks 清单与 docs.doc_sha 在同一事务提交（发布点）；指纹换代后
+    同 doc_sha 的旧块在清理完成前仍短暂留在 Milvus，读侧只放行清单内块。"""
+    if not paths:
+        return {}
+    db = _meta_db()
+    try:
+        out = {}
+        marks = ','.join('?' * len(paths))
+        for r in db.execute(
+                f'SELECT path,chunk_id FROM chunks WHERE company=? AND path IN ({marks})',
+                (company, *paths)):
+            out.setdefault(r[0], set()).add(r[1])
+        return out
+    finally:
+        db.close()
+
+
 def reconcile(company):
     """Compare sidecar metadata with the collection; repair drift both ways."""
     store = VectorStore.get(company)
