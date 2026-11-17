@@ -109,6 +109,10 @@ PY
     [[ ! -f "$backup/eval-acl.txt" ]] || setfacl --restore="$backup/eval-acl.txt"
     if [[ -f "$backup/eval_archive.py" ]]; then cp -a "$backup/eval_archive.py" "$eval_root/bin/eval_archive.py"; fi
     if [[ -d "$backup/inbox" ]]; then mv /var/lib/kb-mcp-inbox "$backup/failed-inbox"; cp -a "$backup/inbox" /var/lib/kb-mcp-inbox; fi
+    # Root 侧 SQLite 备份/恢复会在 DELETE 日志模式下清掉 pinned journal，kb-mcp 启动前必须补回。
+    if [[ -f /var/lib/kb-skills-outbox/outbox.sqlite3 && ! -e /var/lib/kb-skills-outbox/outbox.sqlite3-journal ]]; then
+        install -o root -g kb-skills -m 660 /dev/null /var/lib/kb-skills-outbox/outbox.sqlite3-journal
+    fi
     if [[ -f "$backup/company-storage.json" ]]; then cp -a "$backup/company-storage.json" /etc/wen-knowledge-storage.json; else rm -f /etc/wen-knowledge-storage.json; fi
     crontab -u agentops "$backup/agentops.cron" || true
     # Never delete retained state; remove only an empty directory created by this upgrade.
@@ -189,6 +193,10 @@ source=sqlite3.connect(sys.argv[1]);target=sqlite3.connect(sys.argv[2]);source.b
 PY
     fi
 done
+# 同上：备份 skills-outbox 源库后补回 pinned journal，缺失会导致 kb-mcp 启动失败。
+if [[ -f /var/lib/kb-skills-outbox/outbox.sqlite3 && ! -e /var/lib/kb-skills-outbox/outbox.sqlite3-journal ]]; then
+    install -o root -g kb-skills -m 660 /dev/null /var/lib/kb-skills-outbox/outbox.sqlite3-journal
+fi
 python3 - "$backup/admin.sqlite3" <<'PY'
 import sqlite3,sys
 source=sqlite3.connect('/var/lib/kb-mcp/admin.sqlite3');target=sqlite3.connect(sys.argv[1]);source.backup(target);target.close();source.close()
