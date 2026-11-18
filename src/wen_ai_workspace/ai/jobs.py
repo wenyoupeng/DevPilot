@@ -163,14 +163,14 @@ class Jobs:
             raise ValueError('无效模型配置版本')
         if not isinstance(owner, str) or not re.fullmatch('[a-z0-9_.-]{3,48}', owner):
             raise ValueError('需要有效的登录账号')
-        if kind not in {'ask', 'daily', 'weekly', 'skill_factory'}:
+        if kind not in {'ask', 'ask_agent', 'daily', 'weekly', 'skill_factory'}:
             raise ValueError('不支持的任务类型')
         if (kind == 'skill_factory') != (source == 'skill_factory'):
             raise ValueError('工厂任务必须使用独立来源')
         if not all(isinstance(x, str) for x in [question, start_date, end_date, work_notes]):
             raise ValueError('任务参数必须是文字')
         question, work_notes = question.strip(), work_notes.strip()
-        if len(question) > 2000 or len(work_notes) > (120000 if kind == 'skill_factory' else 12000) or (kind in ('ask', 'skill_factory') and not question):
+        if len(question) > 2000 or len(work_notes) > (120000 if kind == 'skill_factory' else 12000) or (kind in ('ask', 'ask_agent', 'skill_factory') and not question):
             raise ValueError('问题限 2,000 字，工作记录限 12,000 字')
         if kind in ('daily', 'weekly'):
             try:

@@ -160,8 +160,9 @@ def markdown_prefix(text):
 
 class Router:
     """Retry the configured HTTP engine. Diagnostics are data, never executable repair instructions."""
-    def __init__(self, jobs, job, run_root, policy, call=None, sleep=time.sleep):
+    def __init__(self, jobs, job, run_root, policy, call=None, sleep=time.sleep, turn_call=None):
         self.jobs, self.job, self.root, self.policy, self.call, self.sleep = jobs, job, run_root, policy, call, sleep
+        self.turn_call = turn_call
         if not isinstance(job.get('config', '{}'), str) or len(job.get('config', '{}')) > 2048:
             raise ValueError('无效模型配置快照')
         snapshot = json.loads(job.get('config') or '{}')
@@ -184,8 +185,7 @@ class Router:
     def emit(self, kind, payload):
         self.jobs.event(self.job['id'], kind, payload)
 
-    def __call__(self, prompt, schema, *_):
-        stage = 'select' if {'files', 'query'} & schema.get('properties', {}).keys() else 'answer'
+    def _candidates(self):
         provider = self.provider
         models = [self.config[provider + '_model']]
         default = self.config.get('magpie_default_model')
@@ -193,6 +193,18 @@ class Router:
         if (provider == 'magpie' and self.config['fallback_enabled']
                 and isinstance(default, str) and default and default != models[0]):
             models.append(default)
+        return models
+
+    def _call_kwargs(self, provider):
+        kwargs = {'api_key': self.jobs.api_key(self.credential_revision, self.job.get('company', '中国旅游集团'), provider=provider)}
+        if provider == 'custom': kwargs['base_url'] = self.config['custom_base_url']
+        if provider == 'magpie':
+            kwargs['base_url'] = self.config['magpie_base_url']
+            kwargs['api_style'] = self.config['magpie_api_style']
+        return kwargs
+
+    def _run(self, models, stage, invoke):
+        provider = self.provider
         for index, model in enumerate(models):
             advance = False
             for attempt in range(1, self.config['retries'] + 2):
@@ -202,20 +214,10 @@ class Router:
                 self.emit('stage', {'stage': stage, 'provider': provider, 'model': model, 'attempt': attempt})
                 stamp = time.time()
                 try:
-                    kwargs = {'timeout': min(180, remaining)}
-                    call = self.call
-                    if call is None:
-                        from wen_ai_workspace.ai.chat_completions import invoke_api
-                        call = invoke_api
-                    kwargs['api_key'] = self.jobs.api_key(self.credential_revision, self.job.get('company', '中国旅游集团'), provider=provider)
-                    if provider == 'custom': kwargs['base_url'] = self.config['custom_base_url']
-                    if provider == 'magpie':
-                        kwargs['base_url'] = self.config['magpie_base_url']
-                        kwargs['api_style'] = self.config['magpie_api_style']
-                    result = call(provider, model, self.policy + '\n' + prompt, schema,
-                                  self.cancelled, self.emit if stage == 'answer' else lambda *_: None, **kwargs)
+                    result = invoke(model, min(180, remaining))
                     self.model_used = model
-                    self.attempts.append({'provider': provider, 'model': model, 'stage': stage, 'attempt': attempt, 'at': stamp, 'status': 'done'})
+                    usage = result.pop('_usage', None) if isinstance(result, dict) else None
+                    self.attempts.append({'provider': provider, 'model': model, 'stage': stage, 'attempt': attempt, 'at': stamp, 'status': 'done', 'usage': usage})
                     self.emit('attempt', self.attempts[-1])
                     return result
                 except (InferenceError, OSError) as caught:
@@ -240,3 +242,33 @@ class Router:
         failure.code = self.last_error['code']; failure.retryable = self.last_error['retryable']
         failure.provider_code = self.last_error.get('provider_code'); failure.retry_after = self.last_error.get('retry_after')
         raise failure
+
+    def __call__(self, prompt, schema, *_):
+        stage = 'select' if {'files', 'query'} & schema.get('properties', {}).keys() else 'answer'
+        provider = self.provider
+        def invoke(model, timeout):
+            call = self.call
+            if call is None:
+                from wen_ai_workspace.ai.chat_completions import invoke_api
+                call = invoke_api
+            return call(provider, model, self.policy + '\n' + prompt, schema,
+                        self.cancelled, self.emit if stage == 'answer' else lambda *_: None,
+                        timeout=timeout, **self._call_kwargs(provider))
+        return self._run(self._candidates(), stage, invoke)
+
+    def turn(self, messages, tools=None, response_format=None, stage='agent'):
+        """One native function-calling round through the configured HTTP engine."""
+        provider = self.provider
+        system = [{'role': 'system', 'content': self.policy}] if self.policy else []
+        def invoke(model, timeout):
+            call = self.turn_call
+            if call is None:
+                from wen_ai_workspace.ai.chat_completions import invoke_turn
+                call = invoke_turn
+            return call(provider, model, system + list(messages), tools, self.cancelled,
+                        timeout=timeout, response_format=response_format, **self._call_kwargs(provider))
+        result = self._run(self._candidates(), stage, invoke)
+        # _run 会把 _usage 摘到 attempts；工具循环仍需要按轮累加，这里补回。
+        if isinstance(result, dict):
+            result['_usage'] = self.attempts[-1].get('usage')
+        return result

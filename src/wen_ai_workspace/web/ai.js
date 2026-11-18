@@ -3,7 +3,7 @@ let disposeAI=()=>{};
 
 async function renderAI(root){
  disposeAI();
- const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor+'-'+currentCompany,modelKey='wen-model-'+actor+'-'+currentCompany;
+ const actor=session.user.username,isAdmin=session.user.role==='admin',storageKey='wen-chat-'+actor+'-'+currentCompany,modelKey='wen-model-'+actor+'-'+currentCompany,schemeKey='wen-scheme-'+actor+'-'+currentCompany;
  let alive=true,stream=null,conversation='',activeJob=null,pending=null,revision=0,following=true,submitting=false;
  let modelChoice='',enabledModels=[];
  let conversations=[],kind='ask';const dialogs=new Set();
@@ -30,7 +30,12 @@ async function renderAI(root){
  const composer=el('section','chat-composer'),form=el('form'),error=el('p','error');error.setAttribute('role','alert');
  const composerBox=el('div','composer-box'),composerTop=el('div','composer-top'),tabs=el('div','composer-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','任务类型');
  const tabButtons={};for(const [value,label] of [['ask','问答'],['daily','日报'],['weekly','周报']]){const b=button(label,()=>setKind(value));b.setAttribute('aria-pressed',String(value==='ask'));if(value==='ask')b.classList.add('active');tabs.append(b);tabButtons[value]=b;}
- composerTop.append(tabs,el('span','composer-label','从原文出发，保留每一处依据'));
+ const schemePicker=el('select','scheme-picker');schemePicker.setAttribute('aria-label','问答方案');
+ for(const [v,t] of [['ask','旧方案'],['ask_agent','Agent 方案']]){const o=el('option','',t);o.value=v;schemePicker.append(o);}
+ const savedScheme=sessionStorage.getItem(schemeKey);schemePicker.value=['ask','ask_agent'].includes(savedScheme)?savedScheme:'ask';
+ schemePicker.onchange=()=>sessionStorage.setItem(schemeKey,schemePicker.value);
+ schemePicker.title='旧方案：一次检索后直接回答。Agent 方案：模型自行调用 kb_search / kb_read 逐步取证，过程可见';
+ composerTop.append(tabs,schemePicker,el('span','composer-label','从原文出发，保留每一处依据'));
  const question=el('textarea');question.maxLength=2000;question.rows=2;question.placeholder='向知识库提问，或继续上一轮思考…';question.required=true;question.setAttribute('aria-label','问题');
  const dates=el('div','form-grid'),start=el('input'),end=el('input');start.type=end.type='date';start.required=end.required=false;
  const today=dayKey(Date.now()/1000);start.value=end.value=today;
@@ -71,7 +76,7 @@ async function renderAI(root){
  }
  function setKind(value){
   kind=value;Object.entries(tabButtons).forEach(([name,b])=>{b.classList.toggle('active',name===value);b.setAttribute('aria-pressed',String(name===value));});
-  const report=value!=='ask';question.hidden=report;question.required=!report;dates.hidden=notes.hidden=!report;start.required=end.required=report;
+  const report=value!=='ask';question.hidden=report;question.required=!report;dates.hidden=notes.hidden=!report;start.required=end.required=report;schemePicker.hidden=report;
   if(value==='daily')start.value=end.value=today;
   if(value==='weekly'){const monday=new Date(today+'T00:00:00Z');monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7));start.value=monday.toISOString().slice(0,10);end.value=today;}
   submit.firstChild.textContent=report?'生成草稿':'发送';(report?notes:question).focus();scrollBottom();
@@ -119,7 +124,7 @@ async function renderAI(root){
  function friendlyError(value){try{const x=JSON.parse(value);return (x.code||'错误')+'：'+x.message+'\n追踪编号：'+(x.job_id||'')+'\n'+(x.attempts||[]).map(a=>a.provider+' / '+a.stage+' / 第'+a.attempt+'次：'+(a.message||a.status)).join('\n');}catch{return value;}}
  function answerLabel(box,text='文序'){const label=el('div','answer-label');label.append(el('span','answer-mark','文'),el('span','',text));box.append(label);}
  function renderAnswer(box,job){
-  box.replaceChildren();answerLabel(box,job.kind==='ask'?'文序':job.kind==='daily'?'日报草稿':'周报草稿');
+  box.replaceChildren();answerLabel(box,job.kind==='ask'?'文序':job.kind==='ask_agent'?'文序 · Agent':job.kind==='daily'?'日报草稿':'周报草稿');
   if(job.status!=='done'){
    box.append(el('pre',job.status==='failed'?'error note':'note',job.status==='failed'?friendlyError(job.error||'任务失败，请重试'):statusText(job.status)));
    if(job.status==='failed'){
@@ -132,6 +137,8 @@ async function renderAI(root){
   }
   const a=job.result;box.append(markdown(a.markdown));
   const meta=el('div','answer-meta');meta.append(el('span','',(a.provider||'magpie')+' / '+a.model));
+  meta.append(el('span','',a.usage?'token '+(a.usage.prompt_tokens??'?')+'+'+(a.usage.completion_tokens??'?')+'='+(a.usage.total_tokens??'?'):'token 用量未返回'));
+  if(a.agent)meta.append(el('span','','Agent '+a.agent.rounds+' 轮 · 工具 '+a.agent.tool_calls+' 次 · '+({completed:'正常结束',max_rounds:'轮数用尽',max_tool_calls:'调用数用尽',timeout:'超时收尾'}[a.agent.stop_reason]||a.agent.stop_reason)));
   if(a.confidence){const chip=button('证据：'+a.confidence.label,()=>evidence.open=!evidence.open,'evidence-chip'+(a.confidence.level==='low'?' low':''));chip.prepend(icon('shield',12));meta.append(chip);}
   box.append(meta);
   const evidence=el('details','answer-details');const evidenceSummary=el('summary','',a.citations?.length?'参考资料 '+a.citations.length+' 处':'证据与待补充信息');evidence.append(evidenceSummary);
@@ -142,22 +149,32 @@ async function renderAI(root){
    const item=el('details','source-detail');item.append(el('summary','',c.path+'，第'+c.start_line+'–'+c.end_line+'行'),el('pre','note',c.excerpt||'旧记录未保存摘录'),el('small','muted','版本 SHA256：'+c.sha256));
    if(!isAdmin)item.append(button('核对当前原文',async()=>{const r=await callTool('kb_read',{path:c.path,start_line:c.start_line,line_count:Math.min(200,c.end_line-c.start_line+1)});if(!valid())return;$('.current-source',item)?.remove();item.append(el('pre','note current-source',(r.sha256===c.sha256?'版本一致':'原文已更新，请复核')+'\n'+r.content));},'text-button'));evidence.append(item);
   }box.append(evidence);
-  if(a.attempts?.length){const attempts=el('details','answer-details');attempts.append(el('summary','','执行记录'),el('pre','note',a.attempts.map(x=>x.provider+' / '+x.model+' / '+x.stage+' / 第'+x.attempt+'次：'+(x.message||x.status)).join('\n')));box.append(attempts);}
+  if(a.agent?.timeline?.length){const steps=el('details','answer-details');steps.open=true;steps.append(el('summary','','Agent 执行时间线（'+a.agent.tool_calls+' 次调用 · '+a.agent.rounds+' 轮）'));steps.append(timelineTable(a.agent.timeline));box.append(steps);}
+  if(a.attempts?.length){const attempts=el('details','answer-details');attempts.append(el('summary','','执行记录'),el('pre','note',a.attempts.map(x=>x.provider+' / '+x.model+' / '+x.stage+' / 第'+x.attempt+'次：'+(x.message||x.status)+(x.usage?' · token '+x.usage.total_tokens:'')).join('\n')));box.append(attempts);}
   const actions=el('div','answer-actions');actions.append(iconButton('copy','复制回答',async()=>{await navigator.clipboard.writeText(a.markdown);toast('回答已复制');}));if(!isAdmin)actions.append(button('预览保存',()=>saveAnswer(job,box),'text-button'));box.append(actions);
  }
  async function saveAnswer(job,box){
   const d=dialog('整理为知识后预览'),form=el('form'),path=el('input'),content=el('textarea'),message=el('p','error');path.placeholder='项目/项目名/故障案例/BUG-日期-编号-标题.md';path.setAttribute('aria-label','目标知识路径');path.required=true;content.value=job.result.markdown;content.rows=12;content.setAttribute('aria-label','待审核知识正文');content.required=true;const preview=el('button','primary','校验并预览');preview.type='submit';form.append(el('p','guide','AI回答与报告不能直接当作已验证故障案例。请按客户端接入中的格式补齐元数据、确认根因与实际验证证据；不会自动保存。'),path,content,message,preview);d.append(form);form.onsubmit=async e=>{e.preventDefault();preview.disabled=true;try{const target=path.value,text=content.value,result=await callTool('kb_preview_save',{path:target,content:text});if(!valid())return;d.close();const section=el('div','save-preview');section.append(el('h4','','保存预览'),el('pre','note',result.diff),button('确认保存此预览',async()=>{await api('tool',{name:'kb_save',arguments:{path:target,content:text,preview_id:result.preview_id},confirmed:true});section.remove();toast('已提交收件箱，尚未推送Git');},'primary'));box.append(section);scrollBottom(true);}catch(err){message.textContent=err.message;}finally{preview.disabled=false;}};d.showModal();path.focus();
  }
- function appendQuestion(job){const row=el('div','chat-question'),bubble=el('div','question-bubble');if(job.kind!=='ask')bubble.append(el('span','question-caption',(job.kind==='daily'?'日报':'周报')+' / '+job.start_date+' 至 '+job.end_date));bubble.append(document.createTextNode(job.question||job.work_notes||'整理本期工作记录'));row.append(bubble);transcript.append(row);}
+ function timelineTable(steps){
+ const table=el('table','timeline-table'),head=el('tr');for(const t of ['#','轮次','工具','参数','结果','耗时','摘要'])head.append(el('th','',t));table.append(head);
+ for(const s of steps){const tr=el('tr',s.status!=='ok'?'bad':'');tr.append(el('td','',String(s.seq)),el('td','','第'+s.round+'轮'),el('td','',s.tool),el('td','args',JSON.stringify(s.args||{})),el('td','',{ok:'成功',error:'失败',rejected:'已拒绝'}[s.status]||s.status),el('td','',s.ms+' ms'),el('td','',s.detail||''));table.append(tr);}
+ return table;
+}
+function appendQuestion(job){const row=el('div','chat-question'),bubble=el('div','question-bubble');if(job.kind==='daily'||job.kind==='weekly')bubble.append(el('span','question-caption',(job.kind==='daily'?'日报':'周报')+' / '+job.start_date+' 至 '+job.end_date));else if(job.kind==='ask_agent')bubble.append(el('span','question-caption','Agent 方案 · 自主调用 kb_search / kb_read'));bubble.append(document.createTextNode(job.question||job.work_notes||'整理本期工作记录'));row.append(bubble);transcript.append(row);}
  function watch(job,box){
   if(!valid())return;stream?.close();let reconnectFailures=0,probing=false;activeJob=job.job_id;setBusy();let text='';box.replaceChildren();answerLabel(box);const progress=el('div','stream-progress'),label=el('span','','正在连接');label.setAttribute('role','status');progress.append(el('span','dot'),label);const draft=el('pre','draft-text');box.append(progress,draft,el('p','stream-caption','生成中的草稿，引用待校验。'));
+  const agentSteps=el('details','answer-details agent-timeline');agentSteps.open=true;agentSteps.hidden=true;const agentTable=timelineTable([]);agentSteps.append(el('summary','','Agent 执行时间线'),agentTable);box.append(agentSteps);
   const source=new EventSource('/api/admin/ai/events?id='+encodeURIComponent(job.job_id)+'&knowledge_path='+encodeURIComponent(currentCompany));stream=source;
   source.onopen=()=>{reconnectFailures=0;};
   const on=(name,fn)=>source.addEventListener(name,event=>{if(valid()&&stream===source)fn(event);});
   on('snapshot',event=>{const x=JSON.parse(event.data);reconnectFailures=0;text=x.text||'';draft.textContent=text;label.textContent=statusText(x.status);scrollBottom();});
   on('delta',event=>{text+=JSON.parse(event.data).text;draft.textContent=text;scrollBottom();});
   on('reset',()=>{text='';draft.textContent='';});
-  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=({magpie:'Magpie',deepseek:'DeepSeek',zhipu:'智谱',custom:'自定义 API'}[x.provider]||x.provider)+' 正在'+(x.stage==='select'?'查阅资料':'整理回答');});
+  on('stage',event=>{const x=JSON.parse(event.data);label.textContent=({magpie:'Magpie',deepseek:'DeepSeek',zhipu:'智谱',custom:'自定义 API'}[x.provider]||x.provider)+' 正在'+({select:'查阅资料',answer:'整理回答',agent:'自主检索取证',agent_finalize:'按已有证据收尾'}[x.stage]||x.stage);});
+  on('agent_stage',event=>{const x=JSON.parse(event.data);label.textContent=x.exhausted?'工具预算已用尽，正在收尾':'Agent 第 '+x.round+' 轮 · 已调用工具 '+x.tool_calls+' 次';});
+  on('agent_step',event=>{const x=JSON.parse(event.data);agentSteps.hidden=false;agentTable.append(timelineTable([x]).lastChild);label.textContent='调用 '+x.tool+'：'+(x.status==='ok'?'成功':'失败');scrollBottom();});
+  on('agent_done',event=>{const x=JSON.parse(event.data);label.textContent='取证结束：'+({completed:'正常结束',max_rounds:'达到轮数上限',max_tool_calls:'达到调用上限',timeout:'达到时间上限'}[x.stop_reason]||x.stop_reason)+'，正在整理回答';});
   on('attempt',event=>{const x=JSON.parse(event.data);if(x.status==='failed')label.textContent=x.provider+' 未完成本次调用，正在处理';});
   on('retry',event=>{const x=JSON.parse(event.data);label.textContent=x.wait_seconds+'秒后重试';});
   on('expired',()=>{source.close();activeJob=null;setBusy();label.textContent='登录已失效，请刷新并重新登录';});
@@ -192,7 +209,7 @@ async function renderAI(root){
   }catch(e){if(valid())error.textContent=e.message+'。如因网络中断，再次发送同样内容会复用请求编号。';}
   finally{submitting=false;if(valid())setBusy();}
  }
- form.onsubmit=event=>{event.preventDefault();const payload={kind,question:kind==='ask'?question.value:'',start_date:kind==='ask'?'':start.value,end_date:kind==='ask'?'':end.value,work_notes:kind==='ask'?'':notes.value};if(modelChoice)payload.model=modelChoice;send(payload);};
+ form.onsubmit=event=>{event.preventDefault();const payload={kind:kind==='ask'?schemePicker.value:kind,question:kind==='ask'?question.value:'',start_date:kind==='ask'?'':start.value,end_date:kind==='ask'?'':end.value,work_notes:kind==='ask'?'':notes.value};if(modelChoice)payload.model=modelChoice;send(payload);};
  try{renderModelPicker(await api('ai/enabled-models'));}catch{}if(!valid())return;
  try{await refreshList();if(!valid())return;const status=await api('ai/jobs');if(!valid())return;service.lastChild.textContent=status.worker.online?'服务在线':'服务未就绪';service.title=status.worker.online?'AI 任务服务运行正常':'请稍后重试或联系管理员';const saved=sessionStorage.getItem(storageKey)||'';await openConversation(conversations.some(c=>c.id===saved)?saved:'');}catch(e){if(valid())error.textContent=e.message;}
 }
