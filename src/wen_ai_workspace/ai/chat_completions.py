@@ -100,14 +100,15 @@ def invoke_api(provider, model, prompt, schema, cancelled, emit,
     deadline=time.monotonic()+timeout
     payload={'model':model, 'messages':[{'role':'user','content':prompt+'\n只输出 JSON，遵循以下 JSON Schema：\n'+json.dumps(schema,ensure_ascii=False)}],
              'response_format':{'type':'json_object'}, 'thinking':{'type':'disabled'},
-             'max_tokens':8192, 'stream':True}
+             'max_tokens':8192, 'stream':True, 'stream_options':{'include_usage':True}}
     if provider=='custom':
-        payload.pop('thinking');payload.pop('response_format')
+        # 自定义端点能力未知：可选字段一律不发，保证旧方案路径行为不变。
+        payload.pop('thinking');payload.pop('response_format');payload.pop('stream_options')
     if provider=='magpie':
         payload.pop('thinking')
 
     def request(body):
-        text=emitted='';buffer=b'';total=0;completed=False;reason=None
+        text=emitted='';buffer=b'';total=0;completed=False;reason=None;usage=None
         try:
             with httpx.Client(trust_env=False, follow_redirects=False, transport=transport,
                               timeout=httpx.Timeout(min(10,timeout),connect=min(10,timeout))) as client:
@@ -135,6 +136,7 @@ def invoke_api(provider, model, prompt, schema, cancelled, emit,
                             value=json.loads(data)
                             if not isinstance(value,dict):raise ValueError('Invalid SSE frame')
                             if value.get('error'):raise response_error(provider,200,data,api_key)
+                            if isinstance(value.get('usage'),dict):usage=value['usage']
                             choices=value.get('choices') or []
                             if not choices:continue
                             if not isinstance(choices,list) or not isinstance(choices[0],dict):raise ValueError('Invalid choices')
@@ -150,7 +152,9 @@ def invoke_api(provider, model, prompt, schema, cancelled, emit,
                         if completed:break
                         if len(buffer)>65536:raise InferenceError(label+' SSE line limit exceeded',provider)
             if not completed or reason!='stop':raise InferenceError(label+' response incomplete: '+str(reason).replace(api_key,'[Key已隐藏]'),provider)
-            result=json.loads(text);validate(result,schema);return result
+            result=json.loads(text);validate(result,schema)
+            if isinstance(usage,dict):result['_usage']=usage
+            return result
         except (httpx.TimeoutException,):
             raise InferenceError(label+' request timeout',provider) from None
         except httpx.HTTPError:
@@ -162,10 +166,15 @@ def invoke_api(provider, model, prompt, schema, cancelled, emit,
     try:
         return request(payload)
     except InferenceError as error:
-        # Some gateways/upstreams reject response_format; retry once without it. The
-        # Schema stays embedded in the prompt and the local validation is unchanged.
-        if provider=='magpie' and 'response_format' in payload and 'response_format' in error.message.lower():
-            degraded=dict(payload);degraded.pop('response_format')
+        # Some gateways/upstreams reject optional request fields; degrade once per
+        # named field. The Schema stays embedded in the prompt and local validation
+        # is unchanged, usage capture stays best-effort.
+        degraded=dict(payload)
+        if 'stream_options' in degraded and 'stream_options' in error.message.lower():
+            degraded.pop('stream_options')
+        if provider=='magpie' and 'response_format' in degraded and 'response_format' in error.message.lower():
+            degraded.pop('response_format')
+        if degraded!=payload:
             return request(degraded)
         raise
 
@@ -179,7 +188,7 @@ def invoke_anthropic(provider, model, prompt, schema, cancelled, emit,
     payload={'model':model,'max_tokens':8192,'stream':True,
              'messages':[{'role':'user','content':prompt+'\n只输出 JSON，遵循以下 JSON Schema：\n'+json.dumps(schema,ensure_ascii=False)}]}
     headers={'x-api-key':api_key,'anthropic-version':'2023-06-01','content-type':'application/json'}
-    text=emitted='';buffer=b'';total=0;completed=False;reason=None
+    text=emitted='';buffer=b'';total=0;completed=False;reason=None;usage=None
     try:
         with httpx.Client(trust_env=False, follow_redirects=False, transport=transport,
                           timeout=httpx.Timeout(min(10,timeout),connect=min(10,timeout))) as client:
@@ -216,13 +225,22 @@ def invoke_anthropic(provider, model, prompt, schema, cancelled, emit,
                         elif kind=='message_delta':
                             stop=(value.get('delta') or {}).get('stop_reason')
                             if stop:reason=stop
+                            delta_usage=value.get('usage') or {}
+                            if isinstance(usage,dict) and isinstance(delta_usage,dict):usage.update(delta_usage)
                         elif kind=='message_stop':
                             completed=True;break
-                        elif kind in ('message_start','content_block_start','content_block_stop','ping'):pass
+                        elif kind=='message_start':
+                            raw_usage=(value.get('message') or {}).get('usage')
+                            if isinstance(raw_usage,dict):usage=dict(raw_usage)
+                        elif kind in ('content_block_start','content_block_stop','ping'):pass
                     if completed:break
                     if len(buffer)>65536:raise InferenceError(label+' SSE line limit exceeded',provider)
         if not completed or reason!='end_turn':raise InferenceError(label+' response incomplete: '+str(reason).replace(api_key,'[Key已隐藏]'),provider)
-        result=json.loads(text);validate(result,schema);return result
+        result=json.loads(text);validate(result,schema)
+        if isinstance(usage,dict):
+            result['_usage']={'prompt_tokens':usage.get('input_tokens'),'completion_tokens':usage.get('output_tokens'),
+                              'total_tokens':(usage.get('input_tokens') or 0)+(usage.get('output_tokens') or 0)}
+        return result
     except (httpx.TimeoutException,):
         raise InferenceError(label+' request timeout',provider) from None
     except httpx.HTTPError:
@@ -230,3 +248,114 @@ def invoke_anthropic(provider, model, prompt, schema, cancelled, emit,
     except (ValueError,KeyError,TypeError,UnicodeError,ValidationError) as error:
         if isinstance(error,InferenceError):raise
         raise InferenceError(label+' JSON Schema 校验失败',provider) from None
+
+
+def _valid_tool_call(item):
+    """Structural check of one tool_call entry; the caller enforces the whitelist."""
+    if not isinstance(item, dict) or item.get('type') != 'function':
+        return False
+    function = item.get('function')
+    return (isinstance(item.get('id'), str) and 1 <= len(item['id']) <= 128
+            and re.fullmatch(r'[A-Za-z0-9_.-]+', item['id']) is not None
+            and isinstance(function, dict)
+            and isinstance(function.get('name'), str) and 1 <= len(function['name']) <= 64
+            and re.fullmatch(r'[A-Za-z0-9_-]+', function['name']) is not None
+            and (isinstance(function.get('arguments'), str) and len(function['arguments'].encode()) <= 65536
+                 or isinstance(function.get('arguments'), dict) and len(json.dumps(function['arguments']).encode()) <= 65536))
+
+
+def invoke_turn(provider, model, messages, tools, cancelled,
+                timeout=180, api_key=None, transport=None, base_url=None,
+                response_format=None, api_style='openai'):
+    """One non-streaming chat.completions round with optional native tool calling.
+
+    Returns {'content', 'tool_calls', 'finish_reason', '_usage'} where
+    tool_calls entries are {'id', 'name', 'arguments'} (arguments stays a JSON
+    string for the whitelist dispatcher to validate). Raises InferenceError.
+    """
+    if provider not in ENDPOINTS:
+        raise ValueError('无效 API 引擎')
+    if api_style == 'anthropic':
+        # Anthropic tool_use/tool_result 消息结构与 OpenAI 不同；如实报不支持，不伪造。
+        error = InferenceError('该引擎的 Anthropic 风格接口暂未支持 Agent 工具轮次', provider)
+        error.code = 'invalid_result'
+        error.retryable = False
+        raise error
+    if not api_key:
+        raise InferenceError('API Key 未配置', provider)
+    url, label = ENDPOINTS[provider]
+    extra_headers = {}
+    extensions = {}
+    if provider == 'custom':
+        from wen_ai_workspace.ai.custom_endpoint import pinned_endpoint
+        try:
+            url, host, sni = pinned_endpoint(base_url, 'chat/completions')
+        except ValueError as error:
+            raise InferenceError(str(error), provider) from None
+        extra_headers = {'Host': host}
+        extensions = {'sni_hostname': sni}
+    if provider == 'magpie':
+        from wen_ai_workspace.ai.magpie import normalize_base
+        try:
+            url = normalize_base(base_url) + '/v1/chat/completions'
+        except ValueError as error:
+            raise InferenceError(str(error), provider) from None
+    if not isinstance(messages, list) or not messages or len(messages) > 200:
+        raise ValueError('无效消息列表')
+    body = {'model': model, 'messages': messages, 'max_tokens': 8192, 'stream': False}
+    if tools:
+        if not isinstance(tools, list) or len(tools) > 20:
+            raise ValueError('无效工具定义')
+        body['tools'] = tools
+        body['tool_choice'] = 'auto'
+    if response_format:
+        body['response_format'] = response_format
+    deadline = time.monotonic() + timeout
+    try:
+        with httpx.Client(trust_env=False, follow_redirects=False, transport=transport,
+                          timeout=httpx.Timeout(timeout, connect=min(10, timeout))) as client:
+            if cancelled():
+                raise InferenceError('任务已取消', provider)
+            response = client.post(url, headers={'Authorization': 'Bearer ' + api_key, **extra_headers},
+                                   json=body, extensions=extensions)
+            if response.status_code != 200:
+                raise response_error(provider, response.status_code, response.content[:8192], api_key,
+                                     response.headers.get('retry-after', ''))
+            if len(response.content) > 1024 * 1024:
+                raise InferenceError(label + ' response limit exceeded', provider)
+            if cancelled():
+                raise InferenceError('任务已取消', provider)
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError('Invalid response')
+            if data.get('error'):
+                raise response_error(provider, 200, response.content[:8192], api_key)
+            choices = data.get('choices')
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise ValueError('Invalid choices')
+            choice = choices[0]
+            message = choice.get('message')
+            if not isinstance(message, dict):
+                raise ValueError('Invalid message')
+            content = message.get('content')
+            if content is not None and (not isinstance(content, str) or len(content.encode()) > 180000):
+                raise ValueError('Invalid content')
+            calls = message.get('tool_calls') or []
+            if not isinstance(calls, list) or len(calls) > 20 or not all(_valid_tool_call(c) for c in calls):
+                raise ValueError('Invalid tool_calls')
+            parsed = [{'id': c['id'], 'name': c['function']['name'],
+                       'arguments': (c['function']['arguments'] if isinstance(c['function']['arguments'], str)
+                                     else json.dumps(c['function']['arguments'], ensure_ascii=False))}
+                      for c in calls]
+            usage = data.get('usage')
+            return {'content': content, 'tool_calls': parsed,
+                    'finish_reason': choice.get('finish_reason'),
+                    '_usage': usage if isinstance(usage, dict) else None}
+    except httpx.TimeoutException:
+        raise InferenceError(label + ' request timeout', provider) from None
+    except httpx.HTTPError:
+        raise InferenceError(label + ' network error', provider) from None
+    except (ValueError, KeyError, TypeError, UnicodeError) as error:
+        if isinstance(error, InferenceError):
+            raise
+        raise InferenceError(label + ' 响应格式无效', provider) from None

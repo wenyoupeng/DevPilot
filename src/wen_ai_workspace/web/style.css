@@ -364,6 +364,13 @@ summary{cursor:pointer;font-size:11px;color:#5A5546;padding:5px 0;letter-spacing
 .model-picker{display:inline-flex;align-items:center;min-height:32px;max-width:200px}
 .model-picker-select{height:32px;min-height:32px;margin:0;padding:4px 22px 4px 10px;font-size:11px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);max-width:200px;letter-spacing:.3px}
 .model-picker-label{display:inline-flex;align-items:center;height:32px;font-size:11px;color:var(--muted);padding:5px 10px;border:1px dashed var(--line);border-radius:5px;letter-spacing:.5px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scheme-picker{height:28px;min-height:28px;margin:0;padding:3px 20px 3px 9px;font-size:11px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink);letter-spacing:.5px}
+.timeline-table{border-collapse:collapse;width:100%;font-size:11px;margin-top:8px}
+.timeline-table th,.timeline-table td{border:1px solid var(--line-soft);padding:4px 7px;text-align:left;vertical-align:top}
+.timeline-table th{font-weight:600;color:var(--muted);letter-spacing:.5px}
+.timeline-table td.args{max-width:200px;overflow-wrap:anywhere;color:var(--muted);font-family:var(--mono,monospace);font-size:10px}
+.timeline-table tr.bad td{color:#A2403A;background:#FBF3F1}
+.agent-timeline{margin-top:12px}
 .send-button{height:32px;min-height:32px;padding:7px 14px;gap:7px;font-size:11px;border-radius:5px;letter-spacing:1px}
 .send-button svg{height:15px;width:15px}
 .stop-button{height:32px;min-height:32px;padding:6px 10px;font-size:11px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}

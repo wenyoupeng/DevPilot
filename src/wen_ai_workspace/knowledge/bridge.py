@@ -21,7 +21,8 @@ TIMEOUT = 45
 def job_context(jobs, store, tenants, request):
     """Resolve company and scope from a live queue lease, never from client input."""
     if not isinstance(request, dict) or set(request) not in (
-            {'job_id', 'claim_token', 'query'}, {'job_id', 'claim_token', 'sources'}):
+            {'job_id', 'claim_token', 'query'}, {'job_id', 'claim_token', 'sources'},
+            {'job_id', 'claim_token', 'search'}, {'job_id', 'claim_token', 'read'}):
         raise ValueError('无效检索请求')
     for key in ('job_id', 'claim_token'):
         if not isinstance(request[key], str) or not re.fullmatch('[a-f0-9]{32}', request[key]):
@@ -30,16 +31,41 @@ def job_context(jobs, store, tenants, request):
         query = request['query']
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
             raise ValueError('检索问题限1–500字')
-    else:
+    elif 'sources' in request:
         sources = request['sources']
         if not isinstance(sources, list) or len(sources) > 20:
             raise ValueError('来源版本复核参数无效')
         for source in sources:
             if not isinstance(source, dict) or set(source) != {'path', 'sha256'} or not isinstance(source['path'], str) or len(source['path']) > 500 or not isinstance(source['sha256'], str) or not re.fullmatch('[a-f0-9]{64}', source['sha256']):
                 raise ValueError('来源版本复核参数无效')
+    elif 'search' in request:
+        args = request['search']
+        if not isinstance(args, dict) or set(args) - {'query', 'limit', 'project', 'doc_type'}:
+            raise ValueError('检索参数无效')
+        query = args.get('query')
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
+            raise ValueError('检索问题限1–500字')
+        limit = args.get('limit')
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30):
+            raise ValueError('返回数量限1–30')
+        project = args.get('project', '')
+        if not isinstance(project, str) or len(project) > 60:
+            raise ValueError('项目参数无效')
+        if args.get('doc_type', '') not in {'', 'case', 'project', 'requirement', 'shared'}:
+            raise ValueError('无效文档类型')
+    else:
+        args = request['read']
+        if not isinstance(args, dict) or set(args) - {'path', 'start_line', 'line_count'}:
+            raise ValueError('读取参数无效')
+        if not isinstance(args.get('path'), str) or not args['path'] or len(args['path']) > 500:
+            raise ValueError('读取路径无效')
+        for field in ('start_line', 'line_count'):
+            value = args.get(field)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError('读取行范围无效')
     with jobs.db() as db:
         row = db.execute('SELECT * FROM jobs WHERE id=?', (request['job_id'],)).fetchone()
-    if not row or row['status'] != 'running' or row['kind'] not in {'ask', 'daily', 'weekly'} or not hmac.compare_digest(
+    if not row or row['status'] != 'running' or row['kind'] not in {'ask', 'ask_agent', 'daily', 'weekly'} or not hmac.compare_digest(
             row['claim_token'] or '', request['claim_token']):
         raise ValueError('检索任务已失效，请重新提交')
     _, info, kb = tenants.retrieval_scope(row['owner'], row['company'])
@@ -50,8 +76,18 @@ def job_context(jobs, store, tenants, request):
     if 'sources' in request:
         from wen_ai_workspace.knowledge.context import source_versions
         return source_versions(kb, sources)
-    from wen_ai_workspace.knowledge.context import retrieve_context
     from wen_ai_workspace.knowledge.retrieval import company_config
+    if 'search' in request:
+        project = args.get('project', '')
+        if project and project not in info['projects'].values():
+            raise ValueError('Unknown project')
+        return dict(kb.search(query.strip(), args.get('limit'), project,
+                              args.get('doc_type', ''), config=company_config(row['company'])),
+                    knowledge_path=row['company'])
+    if 'read' in request:
+        return dict(kb.read(args['path'], args.get('start_line', 1), args.get('line_count', 120)),
+                    knowledge_path=row['company'])
+    from wen_ai_workspace.knowledge.context import retrieve_context
     return retrieve_context(kb, query.strip(), company_config(row['company']))
 
 
@@ -209,4 +245,31 @@ def request_versions(job, sources):
     result = _exchange(job, {'sources': [{'path': s['path'], 'sha256': s['sha256']} for s in sources]})
     if not isinstance(result, list) or len(result) != len(sources) or any(type(item) is not bool for item in result):
         raise ValueError('统一检索服务返回无效版本复核')
+    return result
+
+
+def request_search(job, query, limit=None, project='', doc_type=''):
+    """Agent loop kb_search backend; scope still comes from the job lease."""
+    args = {'query': query}
+    if limit is not None:
+        args['limit'] = limit
+    if project:
+        args['project'] = project
+    if doc_type:
+        args['doc_type'] = doc_type
+    result = _exchange(job, {'search': args})
+    if not isinstance(result, dict) or not isinstance(result.get('matches'), list) \
+            or len(result['matches']) > 30 or not isinstance(result.get('scanned_notes'), int):
+        raise ValueError('统一检索服务返回无效检索结果')
+    return result
+
+
+def request_read(job, path, start_line=1, line_count=120):
+    """Agent loop kb_read backend; path validation happens in the kb-mcp process."""
+    result = _exchange(job, {'read': {'path': path, 'start_line': start_line, 'line_count': line_count}})
+    if not isinstance(result, dict) or not isinstance(result.get('path'), str) \
+            or not isinstance(result.get('sha256'), str) or not re.fullmatch('[a-f0-9]{64}', result['sha256']) \
+            or not isinstance(result.get('content'), str) or not isinstance(result.get('total_lines'), int) \
+            or result['path'] != path:
+        raise ValueError('统一检索服务返回无效文档')
     return result
