@@ -711,11 +711,27 @@ class RdStore:
         with self._db() as db:
             return self._settings_dict(self._settings_row(db, company))
 
-    def save_settings(self, company: str, body: dict[str, Any]) -> dict[str, Any]:
-        config = self._platform_config(body)
+    def save_settings(self, company: str, body: dict[str, Any], *, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
+        return self._save_settings(company, body, defaults=defaults)
+
+    def ensure_settings(self, company: str, defaults: dict[str, Any]) -> dict[str, Any]:
+        """Fill unset fields while preserving even explicitly empty allowlists."""
+        return self._save_settings(company, {}, defaults=defaults, missing_only=True)
+
+    def _save_settings(self, company, body, *, defaults=None, missing_only=False):
         now = _now()
         with self._tx() as db:
             previous = db.execute("SELECT * FROM rd_platform_settings WHERE company=?", (company,)).fetchone()
+            saved = self._settings_dict(previous) if previous else {}
+            if defaults is None:
+                config = self._platform_config(body)
+            else:
+                values_by_name = {**defaults, **{key: value for key, value in saved.items() if value is not None}}
+                if not missing_only:
+                    values_by_name.update(body)
+                config = self._platform_config(values_by_name)
+                if previous and all(saved[key] == config[key] for key in PLATFORM_FIELDS):
+                    return saved
             version = int(previous["config_version"]) + 1 if previous else 1
             values = (
                 company, config["global_concurrency"], config["idle_timeout_seconds"], config["retry_limit"], config["retention_days"],

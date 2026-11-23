@@ -133,34 +133,20 @@ async def test_complete_collection_uses_fresh_list_credentials_and_deduplicates(
 
 @posix
 @pytest.mark.asyncio
-async def test_employee_api_company_role_owner_and_csrf(accounts,tmp_path,monkeypatch):
-    s,a,b=accounts;monkeypatch.setenv('KB_EMPLOYEE_QUEUE',str(tmp_path/'employees'))
-    s.store.configure_company('qa_platform','个人项目',{})
-    s.store.create_user('qa_personal','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1))
+async def test_boss_employee_routes_are_retired(accounts):
+    server, _, _ = accounts
+    server.store.configure_company('qa_platform', '个人项目', {})
+    server.store.create_user('qa_personal', 'Synthetic-QA-password-2026', 'owner', '个人项目', server.store.identity(1))
     from urllib.parse import quote
-    company={'X-Knowledge-Path':quote('个人项目')}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
-        assert (await c.get('/api/admin/employees/catalog',headers=company)).status_code==401
-        response=await login(c,'qa_personal');csrf={'Origin':ORIGIN,'X-CSRF-Token':response.json()['csrf'],**company}
-        assert (await c.get('/api/admin/employees/catalog',headers={'X-Knowledge-Path':quote('中国旅游集团')})).status_code==403
-        assert len((await c.get('/api/admin/employees/catalog',headers=company)).json()['employees'])==1
-        body={'keyword':'test','request_id':'synthetic-1234'}
-        assert (await c.post('/api/admin/employees/tasks',headers=company,json=body)).status_code==403
-        response=await c.post('/api/admin/employees/tasks',headers=csrf,json=body);assert response.status_code==200,response.text
-        ident=response.json()['id']
-        tasks=Tasks(tmp_path/'employees');row=tasks.row(ident)
-        tasks.take();tasks.update(ident,'completed','done',result=build([clean_row({'jobName':'<script>','brandName':'test'},'原文',1)],params()))
-        result=await c.get('/api/admin/employees/tasks/'+ident+'/markdown',headers=company)
-        assert result.status_code==200 and 'attachment;' in result.headers['content-disposition'] and '<script>' not in result.text
-        detail=(await c.get('/api/admin/employees/tasks/'+ident,headers=company)).json()
-        unchanged=(await c.get('/api/admin/employees/tasks/'+ident+'?after='+str(detail['updated']),headers=company)).json()
-        assert detail['result'] and unchanged['result'] is None and unchanged['has_result']
-        s.store.create_user('qa_other','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1))
-        await login(c,'qa_other')
-        assert not (await c.get('/api/admin/employees/catalog',headers=company)).json()['tasks']
-        assert (await c.get('/api/admin/employees/tasks/'+ident,headers=company)).status_code==400
-        await login(c,'qa_viewer')
-        assert (await c.get('/api/admin/employees/catalog',headers=company)).status_code in (400,403)
+    company = {'X-Knowledge-Path': quote('个人项目')}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as browser:
+        assert (await browser.get('/api/admin/employees/catalog', headers=company)).status_code == 401
+        response = await login(browser, 'qa_personal')
+        csrf = {'Origin': ORIGIN, 'X-CSRF-Token': response.json()['csrf'], **company}
+        assert (await browser.get('/api/admin/employees/catalog', headers=company)).status_code == 410
+        for action in ('run', 'config', 'tasks', 'session'):
+            assert (await browser.post('/api/admin/employees/'+action, headers=csrf, json={})).status_code == 410
+        assert (await browser.get('/admin/employees.js')).status_code == 404
 
 
 def test_recovery_does_not_leave_active_qr(tmp_path):
@@ -267,31 +253,6 @@ def test_schedule_enqueues_each_keyword_once_per_day(tmp_path):
     assert all(r['parameters']['employee']=='boss_jobs' for r in rows)
     worker.schedule(t,now)
     assert len(t.listing('个人项目','alice')['tasks'])==2
-
-
-@posix
-@pytest.mark.asyncio
-async def test_employee_config_and_manual_run_api(accounts,tmp_path,monkeypatch):
-    s,a,b=accounts;monkeypatch.setenv('KB_EMPLOYEE_QUEUE',str(tmp_path/'employees'))
-    s.store.configure_company('qa_platform','个人项目',{})
-    s.store.create_user('qa_personal','Synthetic-QA-password-2026','owner','个人项目',s.store.identity(1))
-    from urllib.parse import quote
-    company={'X-Knowledge-Path':quote('个人项目')}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app),base_url=ORIGIN) as c:
-        response=await login(c,'qa_personal');csrf={'Origin':ORIGIN,'X-CSRF-Token':response.json()['csrf'],**company}
-        saved=await c.post('/api/admin/employees/config',headers=csrf,json={'employee':'boss_jobs','keywords':['A','B'],'time':'18:00','enabled':True})
-        assert saved.status_code==200,saved.text
-        assert saved.json()['config']['keywords']==['A','B'] and saved.json()['config']['time']=='18:00'
-        catalog=(await c.get('/api/admin/employees/catalog',headers=company)).json()
-        assert catalog['employees'][0]['config']['time']=='18:00' and catalog['employees'][0]['config']['enabled']
-        bad=await c.post('/api/admin/employees/config',headers=csrf,json={'employee':'boss_jobs','keywords':[]})
-        assert bad.status_code in (400,403,422)
-        run=await c.post('/api/admin/employees/run',headers=csrf,json={'employee':'boss_jobs'})
-        assert run.status_code==200,run.text
-        assert len(run.json()['submitted'])==2 and not run.json()['skipped']
-        again=await c.post('/api/admin/employees/run',headers=csrf,json={'employee':'boss_jobs'})
-        assert len(again.json()['submitted'])==2 and {r['id'] for r in again.json()['submitted']}=={r['id'] for r in run.json()['submitted']}
-        assert (await c.post('/api/admin/employees/run',headers=csrf,json={'employee':'ghost'})).status_code in (400,403)
 
 
 @pytest.mark.asyncio

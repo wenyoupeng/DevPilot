@@ -73,6 +73,12 @@
 .rd-section-head .secondary{min-height:30px;font-size:11px;padding:5px 9px}
 .rd-settings-form{max-width:1000px}
 .rd-settings-form .guide{margin-bottom:14px}
+.rd-choice-field{min-width:0;border:0;padding:0;margin:0 0 18px}
+.rd-choice-field legend{font-size:12px;font-weight:600;margin-bottom:9px}
+.rd-choice-list{display:flex;flex-wrap:wrap;gap:8px}
+.rd-form .rd-choice{display:flex;align-items:center;gap:7px;margin:0;padding:8px 11px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:12px;cursor:pointer}
+.rd-choice input{width:auto;margin:0;accent-color:var(--board)}
+.rd-choice-empty{font-size:12px;margin:0}
 .rd-studio-entry-body{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
 .rd-studio-entry-body p{margin:0;font-size:12px;max-width:70ch}
 
