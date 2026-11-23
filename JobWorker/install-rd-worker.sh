@@ -80,6 +80,24 @@ if [[ ! -d "$rd_root/cli-enrollment/devin" ]]; then
     printf '请手动放置 0600 属主 kb-mcp 的 credentials.toml：%s\n' "$rd_root/cli-enrollment/devin/.local/share/devin/credentials.toml" >&2
 fi
 
+# 交付远端推送使用 kb-mcp 专用 deploy key；公钥由管理员登记到 Gitee 仓库部署公钥。
+deploy_dir="$rd_root/deploy-key"
+$install -d -o kb-mcp -g kb-mcp -m 700 "$deploy_dir"
+if [[ ! -f "$deploy_dir/id_ed25519" ]]; then
+    sudo -u kb-mcp ssh-keygen -q -t ed25519 -N '' -C 'kb-rd-worker delivery' -f "$deploy_dir/id_ed25519"
+    $chmod 600 "$deploy_dir/id_ed25519"
+    $chmod 644 "$deploy_dir/id_ed25519.pub"
+fi
+if [[ ! -f "$deploy_dir/known_hosts" ]]; then
+    scan=$(mktemp)
+    if ssh-keyscan -t ed25519,ecdsa,rsa gitee.com 2>/dev/null | sort -u > "$scan" && [[ -s "$scan" ]]; then
+        $install -o kb-mcp -g kb-mcp -m 644 "$scan" "$deploy_dir/known_hosts"
+    else
+        printf '无法获取 gitee.com 主机密钥，请手动写入：%s\n' "$deploy_dir/known_hosts" >&2
+    fi
+    rm -f "$scan"
+fi
+
 $install -o root -g root -m 644 "$src/kb-rd-proxy.service" /etc/systemd/system/kb-rd-proxy.service
 $install -o root -g root -m 644 "$src/kb-rd-worker.service" /etc/systemd/system/kb-rd-worker.service
 $systemctl daemon-reload
@@ -88,3 +106,4 @@ $systemctl is-active --quiet kb-rd-proxy.service
 $systemctl is-active --quiet kb-rd-worker.service
 $systemctl --no-pager status kb-rd-worker.service
 printf '%s\n' '研发组 Worker 已启用。'
+printf '%s\n%s\n' '交付 deploy key 公钥（登记到 Gitee 仓库 部署公钥 并允许写权限）：' "$(cat "$deploy_dir/id_ed25519.pub")"
