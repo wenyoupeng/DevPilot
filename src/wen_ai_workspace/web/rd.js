@@ -595,8 +595,21 @@ function rdEmployeeForm(employee,epoch){
   projectGroup.append(toggle,registerBox);
  }
  const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支。');discoveryNote.hidden=true;
+ const pullBox=el('div','rd-pull-project');pullBox.hidden=true;
+ const pullMsg=el('p','guide');
+ const pullBtn=button('拉取仓库',async()=>{
+  const pid=projectId(),catalog=rdProjectCatalog(pid);
+  pullBtn.disabled=true;pullMsg.textContent='正在拉取仓库，大仓库需要一点时间…';
+  try{
+   await api('rd/projects',{name:rdValue(catalog.name||'')});
+   await rdLoadOptions(epoch);if(!rdAlive(epoch))return;
+   pullMsg.textContent='仓库已拉取。';updateProject(false);
+  }catch(err){pullMsg.textContent=err.message||'拉取失败，请核对交付公钥是否已登记到该仓库平台。';}
+  finally{if(rdAlive(epoch))pullBtn.disabled=false;}
+ },'text-button');
+ pullBox.append(pullBtn,pullMsg);
  const branchPick=rdPick('从哪个分支开工','baseline_branch',[],'');
- projectGroup.append(branchPick.wrapper,discoveryNote);
+ projectGroup.append(branchPick.wrapper,discoveryNote,pullBox);
  form.append(projectGroup);
  const workGroup=rdFormGroup('用什么干活','执行器与模型决定在哪个环境里、用哪个引擎完成任务。');
  const execPick=rdPick('默认执行器','executor',rdExecutorOptions(value.executor),value.executor||'');
@@ -631,6 +644,7 @@ function rdEmployeeForm(employee,epoch){
  function updateProject(initial=false){
   const pid=projectId(),info=rdProjectCatalog(pid),branches=Array.isArray(info.branches)?info.branches:[];
   discoveryNote.hidden=!(pid&&info.repository_status!=='available');
+  pullBox.hidden=!(pid&&info.repository_status!=='available'&&!editing);pullMsg.textContent='';
   branchPick.setOptions(branches.map(item=>({value:rdValue(item.id??item),label:rdValue(item.label??item.id??item)})),
    initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'');
   checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];

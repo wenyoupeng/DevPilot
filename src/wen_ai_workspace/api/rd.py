@@ -98,24 +98,28 @@ def _register_project(auth, store, company, actor, body):
     if not isinstance(name, str) or not 0 < len(name.strip()) <= 60 or '\x00' in name:
         raise ValueError('项目名称无效')
     name = name.strip()
-    if not isinstance(url, str) or url.startswith('-') or not url.strip().startswith(('git@', 'ssh://')):
-        raise ValueError('请填写 SSH 形式的 Git 地址，例如 git@gitee.com:org/repo.git')
-    url = url.strip()
-    normalize_git_remote(url)
-    if shutil.which('git') is None:
-        raise ValueError('服务器缺少 git 客户端')
     registered = {item['name']: item for item in auth.registered_git_projects(actor, company)}
+    aliases = auth.git_project_aliases(company)
     if name in registered:
         known = set()
-        for item in auth.git_project_aliases(company).get(name, []):
+        for item in aliases.get(name, []):
             try:
                 known.add(normalize_git_remote(item))
             except ValueError:
                 continue
-        if normalize_git_remote(url) not in known:
-            raise ConflictError('项目已登记在其他 Git 地址下')
+        if url is not None:
+            if not isinstance(url, str):
+                raise ValueError('Git 地址无效')
+            if normalize_git_remote(url.strip()) not in known:
+                raise ConflictError('项目已登记在其他 Git 地址下')
+        if not aliases.get(name):
+            raise ValueError('项目没有可用的 Git 地址')
+        url = aliases[name][0]
     else:
-        aliases = auth.git_project_aliases(company)
+        if not isinstance(url, str) or url.startswith('-') or not url.strip().startswith(('git@', 'ssh://')):
+            raise ValueError('请填写 SSH 形式的 Git 地址，例如 git@gitee.com:org/repo.git')
+        url = url.strip()
+        normalize_git_remote(url)
         if name in aliases and url not in aliases[name]:
             raise ConflictError('项目名称已登记在其他 Git 地址下')
         projects = dict(auth.company(actor, company)['projects'])
@@ -126,6 +130,8 @@ def _register_project(auth, store, company, actor, body):
             aliases[name].append(url)
         auth.configure_git_aliases(actor, company, aliases)
         registered = {item['name']: item for item in auth.registered_git_projects(actor, company)}
+    if shutil.which('git') is None:
+        raise ValueError('服务器缺少 git 客户端')
     project = registered.get(name)
     if project is None:
         raise ValueError('项目登记未生效')
