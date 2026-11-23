@@ -70,7 +70,8 @@ DIRS={
  'src/wen_ai_workspace/sync':'独立 Git 知识库协作同步。','src/wen_ai_workspace/web':'随包分发的静态前端。',
  'tests':'隔离临时数据的自动化测试。','scripts':'开发、打包与验证入口。','ops':'部署与本地环境工具。',
  'ops/linux':'Linux 当前部署和运维模板。','ops/linux/legacy':'历史一次性引导脚本，仅供追溯，禁止直接用于当前发布。',
- 'ops/windows':'本机 SSH、CLI 登录与知识库计划任务工具。','config':'不包含真实凭据的设置示例。','docs':'架构、运维、安全及验证说明。'}
+ 'ops/windows':'本机 SSH、CLI 登录与知识库计划任务工具。','config':'不包含真实凭据的设置示例。','docs':'架构、运维、安全及验证说明。',
+ 'JobWorker':'研发组常驻 Worker 的部署资产。'}
 
 
 def purpose(name):

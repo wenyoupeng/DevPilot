@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Run only from a root-owned, SHA256-verified release snapshot.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+id=/usr/bin/id
+stat=/usr/bin/stat
+install=/usr/bin/install
+chown=/usr/bin/chown
+getent=/usr/bin/getent
+git=/usr/bin/git
+docker=/usr/bin/docker
+systemctl=/usr/bin/systemctl
+[[ $($id -u) == 0 ]] || exit 1
+src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+release_root=$(dirname -- "$src")
+# 发布快照根目录是 root 私有的 700 目录；JobWorker 子目录本身为快照默认权限。
+[[ -d "$src" && ! -L "$src" && $($stat -c %u "$src") == 0 ]] || exit 1
+[[ ! -L "$release_root" && $($stat -c %u "$release_root") == 0 && $($stat -c %a "$release_root") == 700 ]] || exit 1
+[[ -f /opt/kb-mcp/.kb-mcp-managed && ! -L /opt/kb-mcp ]] || exit 1
+$getent passwd kb-mcp >/dev/null || exit 1
+$getent group docker >/dev/null || exit 1
+
+# 容器只允许进入 internal 网络 rd-egress；模型流量经 kb-rd-proxy 的 socat 转发器出网。
+if ! $docker network inspect rd-egress >/dev/null 2>&1; then
+    $docker network create --internal --subnet=10.213.0.0/24 rd-egress
+fi
+
+rd_root=/var/lib/kb-rd
+$install -d -o kb-mcp -g kb-mcp -m 700 "$rd_root" "$rd_root/cli-enrollment"
+$install -o root -g root -m 644 "$src/runtime-config.json" "$rd_root/runtime-config.json"
+
+context="$rd_root/image-context"
+$install -d -o kb-mcp -g kb-mcp -m 700 "$context" "$context/bin" "$context/etc" "$context/usr" "$context/usr/bin"
+$install -o kb-mcp -g kb-mcp -m 600 "$src/image-context/Dockerfile" "$context/Dockerfile"
+$install -o kb-mcp -g kb-mcp -m 600 "$src/image-context/etc/passwd" "$context/etc/passwd"
+$install -o kb-mcp -g kb-mcp -m 600 "$src/image-context/etc/group" "$context/etc/group"
+
+# 执行器与 busybox 是静态二进制，从宿主机已核实位置复制；缺源文件即失败。
+devin_src=/home/agentops/.local/share/devin/cli/_versions/current/bin/devin
+devin_dst="$context/usr/bin/devin"
+if [[ -f "$devin_src" && ( ! -f "$devin_dst" || "$devin_src" -nt "$devin_dst" ) ]]; then
+    $install -o kb-mcp -g kb-mcp -m 700 "$devin_src" "$devin_dst"
+fi
+if [[ ! -f "$devin_dst" ]]; then
+    printf '缺少 devin 静态二进制：%s\n' "$devin_src" >&2
+    exit 1
+fi
+busybox_src=/bin/busybox
+busybox_dst="$context/bin/busybox"
+if [[ ! -f "$busybox_src" ]]; then
+    printf '缺少 /bin/busybox，请先安装：apt install busybox-static\n' >&2
+    exit 1
+fi
+if [[ ! -f "$busybox_dst" || "$busybox_src" -nt "$busybox_dst" ]]; then
+    $install -o kb-mcp -g kb-mcp -m 700 "$busybox_src" "$busybox_dst"
+fi
+
+# clone 源用 kb-mcp 可读的 /opt/agent-kb 副本；已存在的 origin 由管理员手动 fetch 刷新。
+rd_dir=/var/lib/kb-mcp/rd
+origin="$rd_dir/origin"
+$install -d -o kb-mcp -g kb-mcp -m 700 "$rd_dir"
+if [[ ! -d "$origin" ]]; then
+    $git -c safe.directory=/opt/agent-kb/wen-ai-workspace clone --no-local --single-branch --branch main /opt/agent-kb/wen-ai-workspace "$origin"
+    $chown -R kb-mcp:kb-mcp "$origin"
+fi
+
+# 凭据不随安装脚本复制；Worker 运行前由管理员手工放置。
+if [[ ! -d "$rd_root/cli-enrollment/devin" ]]; then
+    printf '请手动放置 0600 属主 kb-mcp 的 credentials.toml：%s\n' "$rd_root/cli-enrollment/devin/.local/share/devin/credentials.toml" >&2
+fi
+
+$install -o root -g root -m 644 "$src/kb-rd-proxy.service" /etc/systemd/system/kb-rd-proxy.service
+$install -o root -g root -m 644 "$src/kb-rd-worker.service" /etc/systemd/system/kb-rd-worker.service
+$systemctl daemon-reload
+$systemctl enable --now kb-rd-proxy.service kb-rd-worker.service
+$systemctl is-active --quiet kb-rd-proxy.service
+$systemctl is-active --quiet kb-rd-worker.service
+$systemctl --no-pager status kb-rd-worker.service
+printf '%s\n' '研发组 Worker 已启用。'
