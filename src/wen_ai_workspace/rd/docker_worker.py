@@ -270,6 +270,7 @@ class DockerExecution:
                                                            'node': context.attempt['node'], 'name': name, 'argv': list(argv),
                                                            'container': transport.handle.id, 'image': image.digest})
         try:
+            lines = []
             if stdin is not None:
                 transport.write(stdin)
             transport.close_input()

@@ -207,8 +207,9 @@ class Worker:
         except Exception as error:
             infrastructure_failure = True
             LOG.warning('研发节点执行异常 task=%s node=%s error_type=%s',
-                        task_id, node, type(error).__name__)
-            result = NodeResult(status='failed', outcome='infrastructure_failure', error='节点执行异常，已保留现场')
+                        task_id, node, type(error).__name__, exc_info=True)
+            result = NodeResult(status='failed', outcome='infrastructure_failure',
+                                error=f'节点执行异常（{type(error).__name__}），已保留现场')
         expired = timed_out()
         deadline[0] = None
         if lost.is_set():
