@@ -81,9 +81,10 @@ async def test_detected_options_and_defaults_work_without_saving_platform_first(
     web, _, _, project_id = rd_app
     checks = ['python -m pytest']
 
-    def catalog(projects, *, skills):
+    def catalog(projects, *, skills, project_paths=None):
         assert projects == [{'id': project_id, 'name': '演示项目',
                              'remotes': ['https://example.invalid/example/sample.git']}]
+        assert project_paths == {}
         return {'executors': [{'id': 'codex', 'models': [{'id': 'default'}]}],
                 'tools': [], 'skills': list(skills), 'projects': [
                     {'id': project_id, 'default_branch': 'main', 'checks': [{'commands': checks}]}]}

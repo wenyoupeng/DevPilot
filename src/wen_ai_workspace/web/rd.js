@@ -572,13 +572,27 @@ function rdEmployeeForm(employee,epoch){
   projectGroup.append(box);
   if(value.project_authorized===false)projectGroup.append(el('p','guide','该项目的执行授权已撤销。'));
  }else{
-  const options=[{value:'',label:'选择已登记项目'}];
-  for(const project of rdState.projects){const pid=rdProjectId(project);if(!pid)continue;const used=usedProjects.has(pid);
-   options.push({value:pid,label:rdProjectName(project),disabled:used,note:used?'已有同事':undefined});}
-  if(value.project_authorized===false&&currentProject&&!options.some(item=>item.value===currentProject))
-   options.splice(1,0,{value:currentProject,label:rdValue(value.project_name||currentProject)+'（授权已撤销）'});
-  projectPick=rdPick('所属 Git 项目','project_id',options,currentProject,{required:true});
+  const options=()=>{const list=[{value:'',label:'选择已登记项目'}];
+   for(const project of rdState.projects){const pid=rdProjectId(project);if(!pid)continue;const used=usedProjects.has(pid);
+    list.push({value:pid,label:rdProjectName(project),disabled:used,note:used?'已有同事':undefined});}
+   if(value.project_authorized===false&&currentProject&&!list.some(item=>item.value===currentProject))
+    list.splice(1,0,{value:currentProject,label:rdValue(value.project_name||currentProject)+'（授权已撤销）'});
+   return list;};
+  projectPick=rdPick('所属 Git 项目','project_id',options(),currentProject,{required:true});
   projectGroup.append(projectPick.wrapper);
+  const registerBox=el('div','rd-register-project');registerBox.hidden=true;
+  const nameInput=el('input'),urlInput=el('input'),registerMsg=el('p','guide');
+  nameInput.placeholder='项目名称（例如 DevPilot）';urlInput.placeholder='Git SSH 地址（例如 git@gitee.com:org/repo.git）';
+  const submit=button('登记并拉取',async()=>{
+   registerMsg.textContent='正在登记并拉取仓库，大仓库需要一点时间…';
+   const result=await api('rd/projects',{name:nameInput.value.trim(),url:urlInput.value.trim()});
+   await Promise.all([rdLoadOptions(epoch),rdLoadEmployees(epoch)]);if(!rdAlive(epoch))return;
+   const created=result.project||{};projectPick.setOptions(options(),rdValue(created.id||''));
+   registerMsg.textContent='项目已登记并拉取完成。';updateProject(false);
+  },'text-button');
+  registerBox.append(nameInput,urlInput,submit,registerMsg);
+  const toggle=button('＋ 登记新项目',()=>{registerBox.hidden=!registerBox.hidden;},'text-button');
+  projectGroup.append(toggle,registerBox);
  }
  const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支。');discoveryNote.hidden=true;
  const branchPick=rdPick('从哪个分支开工','baseline_branch',[],'');
