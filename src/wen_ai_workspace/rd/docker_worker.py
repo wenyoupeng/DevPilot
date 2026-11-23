@@ -282,7 +282,7 @@ class DockerExecution:
             return NodeResult(pause_kind='execution_unavailable', evidence={'message': '检查环境发生变化，需重新执行并核对会话'})
         result = run_fixed_checks(
             context.attempt['config'], identity=lambda: self._identity(context, image),
-            execute=lambda command: self._command(context, image, ('/bin/sh',), stdin=(command + '\n').encode()),
+            execute=lambda command: self._command(context, image, ('/bin/busybox', 'sh'), stdin=(command + '\n').encode()),
             authorize=lambda: self._current(context))
         report = self._publish(context, 'test_report', asdict(result))
         return NodeResult(status='succeeded' if result.passed else 'failed',
