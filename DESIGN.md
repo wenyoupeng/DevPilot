@@ -34,6 +34,7 @@
 - **问答工作台**：会话面板为"往期班次"列表（左侧时间轴、选中行站点圆点）；提问气泡为白色票根；回答区保留引用、置信度、草稿状态；输入框为票据式 `.composer-box`（虚线分隔页签区）。
 - **对话框**：白底细边框，标题宽字距；破坏性操作保持 `danger-button` 红色。
 - **徽标**：`badge` / `warn` / `bad` / `board` / `gray`，等宽小号宽字距。
+- **数字工作室**：研发组渲染成一间办公室（`.studio-floor` 网格工位），每位员工是坐在桌后的扁平 SVG 小人；`data-state`（away/asking/working/queued/idle）由任务快照推导，决定姿势、气泡短句与桌上信号灯颜色。页面无后台轮询，工具条显示「状态读取于 HH:MM:SS」+ 手动「重新读取」；动画只表现上次快照。取色走 CSP 允许的 CSSOM：工位节点写 `--shirt/--hair/--skin/--delay`，SVG 元素以 `fill:var(--shirt)` 等 class 取色。派活、任务、配置收进右侧 `.studio-drawer`（`aside[role=dialog]` + 遮罩，z-index 低于 `#toast`）。
 
 ## 硬性约束（保持）
 
