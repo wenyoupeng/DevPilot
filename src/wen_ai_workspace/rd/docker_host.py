@@ -459,7 +459,8 @@ class DockerHost:
         if mount_system_ca:
             if not _SYSTEM_CA_BUNDLE.is_file():
                 raise DockerHostError('系统证书文件不可用')
-            options.extend(['--mount', f'type=bind,src={_SYSTEM_CA_BUNDLE},target={_SYSTEM_CA_BUNDLE},readonly'])
+            options.extend(['--mount', f'type=bind,src={_SYSTEM_CA_BUNDLE},target={_SYSTEM_CA_BUNDLE},readonly',
+                            '--mount', f'type=bind,src={_SYSTEM_CA_BUNDLE.parent},target={_SYSTEM_CA_BUNDLE.parent},readonly'])
         if credential is not None:
             source, target = credential
             info = source.lstat()
