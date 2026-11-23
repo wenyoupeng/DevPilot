@@ -1,0 +1,16 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        args: ["--check"]
+  - repo: local
+    hooks:
+      - id: ast-grep-scan
+        name: ast-grep custom rules
+        entry: sg scan
+        language: python
+        additional_dependencies: ["ast-grep-cli==0.51.3"]
+        pass_filenames: false
+        always_run: true
