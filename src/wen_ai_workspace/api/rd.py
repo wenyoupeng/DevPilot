@@ -11,6 +11,7 @@ from wen_ai_workspace.rd import ConflictError, RdStore
 from wen_ai_workspace.rd.artifacts import (
     ArtifactConflict, ArtifactError, ArtifactForbidden, ArtifactNotFound, ArtifactStore, PUBLIC_ARTIFACT_KINDS,
 )
+from wen_ai_workspace.rd.catalog import discover_catalog
 
 
 PERSONAL_COMPANY = '个人项目'
@@ -52,14 +53,14 @@ def authorize_rd_project(auth, company, actor, project_id):
     )
 
 
-def rd_api(auth, request, company, user, action, body, post):
+def rd_api(auth, request, company, user, action, body, post, skills=None):
     if company != PERSONAL_COMPANY or user['company'] != PERSONAL_COMPANY or user['role'] != 'owner':
         return JSONResponse({'error': '研发组目前仅对「个人项目」负责人开放'}, 403)
     actor = user['username']
     try:
         root = os.environ.get('KB_RD_ROOT') or auth.path.parent / 'rd'
         store = RdStore(Path(root))
-        result = _dispatch(auth, store, request, company, actor, action.split('/')[1:], body, post)
+        result = _dispatch(auth, store, request, company, actor, action.split('/')[1:], body, post, skills)
         if post and result.status_code < 300:
             parts = action.split('/')
             audit = parts[1] if len(parts) == 2 else parts[3]
@@ -80,7 +81,44 @@ def _with_project(employee, projects):
     return {**employee, 'project_name': projects.get(project_id, ''), 'project_authorized': project_id in projects}
 
 
-def _dispatch(auth, store, request, company, actor, path, body, post):
+def _options(auth, company, actor, skills=None, store=None):
+    aliases = auth.git_project_aliases(company)
+    projects = [{**project, 'remotes': aliases.get(project['name'], [])}
+                for project in auth.registered_git_projects(actor, company)]
+    published = skills.listing(company, actor, scope='published', kind='skill')['items'] if skills else ()
+    options = discover_catalog(projects, skills=published)
+    executors = options['executors']
+    models = ['default'] if executors else []
+    options['defaults'] = {
+        'settings': {'global_concurrency': 1, 'idle_timeout_seconds': 300, 'retry_limit': 1, 'retention_days': 7,
+                     'lease_duration_seconds': 60, 'lease_grace_seconds': 15, 'node_retry_limits': {},
+                     'allowed_executors': [item['id'] for item in executors], 'allowed_models': models,
+                     'allowed_tools': [], 'allowed_skills': []},
+        'employee': {'memory': '', 'prompt': '', 'executor': executors[0]['id'] if executors else None,
+                     'model': executors[0]['models'][0]['id'] if executors else None, 'tools': [], 'skills': [],
+                     'rework_limit': 1, 'concurrency_limit': 1},
+    }
+    if store is not None:
+        settings = _effective_settings(store, company, options['defaults']['settings'])
+        options['settings'] = settings
+        permitted = next(((item, model) for item in executors if item['id'] in settings['allowed_executors']
+                          for model in item['models'] if model['id'] in settings['allowed_models']), None)
+        options['defaults']['employee'].update(
+            executor=permitted[0]['id'] if permitted else None,
+            model=permitted[1]['id'] if permitted else None)
+    return options
+
+
+def _effective_settings(store, company, defaults):
+    try:
+        return defaults | {key: value for key, value in store.settings(company).items() if value is not None}
+    except KeyError:
+        return dict(defaults)
+
+
+def _dispatch(auth, store, request, company, actor, path, body, post, skills):
+    if path == ['options'] and not post:
+        return JSONResponse(_options(auth, company, actor, skills, store))
     if path == ['employees']:
         registered = auth.registered_git_projects(actor, company)
         projects = {project['id']: project['name'] for project in registered}
@@ -92,16 +130,22 @@ def _dispatch(auth, store, request, company, actor, path, body, post):
             raise ValueError('请选择登记的 Git 项目')
         if project_id not in projects:
             return JSONResponse({'error': '该 Git 项目未登记或当前无执行授权'}, 403)
-        employee = store.save_employee(company, project_id, actor, body)
+        options = _options(auth, company, actor, store=store)
+        project = next((item for item in options['projects'] if item['id'] == project_id), None)
+        if project is None:
+            return JSONResponse({'error': '该 Git 项目的执行授权已失效'}, 403)
+        defaults = dict(options['defaults']['employee'], baseline_branch=project['default_branch'])
+        if project['checks']:
+            defaults['check_commands'] = project['checks'][0]['commands']
+        employee = store.save_employee(company, project_id, actor, {**defaults, **body})
+        store.ensure_settings(company, options['defaults']['settings'])
         return JSONResponse({'employee': _with_project(employee, projects)})
     if path == ['settings']:
+        defaults = _options(auth, company, actor)['defaults']['settings']
         if post:
-            settings = store.save_settings(company, body)
+            settings = store.save_settings(company, body, defaults=defaults)
         else:
-            try:
-                settings = store.settings(company)
-            except KeyError:
-                settings = {}
+            settings = _effective_settings(store, company, defaults)
         return JSONResponse({'settings': settings})
     if len(path) >= 2 and path[0] == 'employees':
         employee_id = path[1]

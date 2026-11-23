@@ -106,7 +106,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'employees.js', 'rd.js', 'rd.css', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'rd.js', 'rd.css', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name, media_type='text/javascript' if name.endswith('.js') else 'text/css')
 
@@ -249,92 +249,9 @@ class AdminWeb:
                 return await run_in_threadpool(web_api,self,request,company,user,action,body,post)
             if action.startswith('rd/'):
                 from wen_ai_workspace.api.rd import rd_api
-                return await run_in_threadpool(rd_api, self.store, request, company, user, action, body, post)
+                return await run_in_threadpool(rd_api, self.store, request, company, user, action, body, post, self.skills)
             if action.startswith('employees/'):
-                from wen_ai_workspace.employees.store import Tasks, COMPANY, EMPLOYEES
-                if company!=COMPANY:
-                    if action=='employees/catalog' and not post:return JSONResponse({'employees':[]})
-                    return JSONResponse({'error':'当前公司未启用这位员工'},403)
-                if not admin:
-                    return JSONResponse({'error':'该员工仅对当前公司有完整授权的管理员开放'},403)
-                tasks=Tasks();owner=user['username']
-                if action=='employees/catalog' and not post:
-                    descriptions={'boss_jobs':'按关键词筛选、去重并汇总职位；遇到访问限制或安全验证时暂停。'}
-                    employees=[{'id':ident,'name':name,'read_only':True,'description':descriptions.get(ident,''),
-                        'config':tasks.config(company,owner,ident)} for ident,name in EMPLOYEES.items()]
-                    return JSONResponse({'employees':employees,**tasks.listing(company,owner)})
-                if action=='employees/config' and post:
-                    saved=tasks.save_config(company,owner,body);self.store.audit(owner,'employee_configured',True)
-                    return JSONResponse({'config':saved})
-                if action=='employees/run' and post:
-                    cfg=tasks.config(company,owner,body.get('employee','boss_jobs'))
-                    import hashlib,datetime as dt
-                    stamp=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime('%Y%m%d%H')
-                    submitted=[];skipped=[]
-                    for word in cfg['keywords']:
-                        digest=hashlib.sha256((cfg['employee']+':'+word).encode()).hexdigest()[:8]
-                        item={'keyword':word,'employee':cfg['employee'],'request_id':f'manual-{stamp}-{digest}','city':cfg['city'],
-                            'degree':cfg['degree'],'experience':cfg['experience'],'limit':cfg['limit'],
-                            'salary_min':cfg['salary_min'],'salary_max':cfg['salary_max']}
-                        try:submitted.append(tasks.submit(company,owner,item))
-                        except ValueError as exc:skipped.append({'keyword':word,'error':str(exc)})
-                    if submitted:self.store.audit(owner,'employee_submitted',True)
-                    return JSONResponse({'submitted':submitted,'skipped':skipped})
-                if action=='employees/tasks' and post:
-                    result=tasks.submit(company,owner,body);self.store.audit(owner,'employee_submitted',True)
-                    return JSONResponse(result)
-                if action=='employees/session' and post:
-                    # 用户在自己浏览器里登录后导出的登录态。只接收 zhipin 域 cookies，
-                    # 交给员工进程应用一次；登录是否有效仍由站点接口确认，不盲信文件。
-                    cookies=body.get('cookies') if isinstance(body,dict) else body
-                    if not isinstance(cookies,list) or not cookies or len(cookies)>200:
-                        return JSONResponse({'error':'登录态文件格式不正确，需要 Playwright 导出的 cookies'},400)
-                    accepted=[]
-                    for c in cookies:
-                        if not isinstance(c,dict) or not isinstance(c.get('name'),str) or not isinstance(c.get('domain'),str):continue
-                        domain=c['domain']
-                        if not (domain.endswith('zhipin.com') or domain.endswith('bosszhipin.com')):continue
-                        clean={'name':c['name'][:256],'value':str(c.get('value',''))[:4096],'domain':domain[:253],'path':str(c.get('path','/'))[:512]}
-                        if isinstance(c.get('expires'),(int,float)):clean['expires']=float(c['expires'])
-                        for flag in ('httpOnly','secure'):
-                            if isinstance(c.get(flag),bool):clean[flag]=c[flag]
-                        if c.get('sameSite') in ('Strict','Lax','None'):clean['sameSite']=c['sameSite']
-                        accepted.append(clean)
-                    if not accepted:return JSONResponse({'error':'文件中没有 zhipin.com / bosszhipin.com 域的登录凭证'},400)
-                    import hashlib,os
-                    root=Path(os.environ.get('KB_EMPLOYEE_QUEUE','/var/lib/kb-employees'))
-                    if root.is_symlink():return JSONResponse({'error':'员工队列不可用'},500)
-                    folder=root/'session-import'
-                    try:
-                        folder.mkdir(mode=0o2770,exist_ok=True)
-                        if folder.is_symlink():return JSONResponse({'error':'员工队列不可用'},500)
-                        digest=hashlib.sha256((company+'\0'+owner).encode()).hexdigest()
-                        tmp=folder/(digest+'.tmp');target=folder/(digest+'.json')
-                        tmp.write_text(json.dumps({'cookies':accepted},ensure_ascii=False),encoding='utf-8')
-                        os.chmod(tmp,0o640);tmp.rename(target)
-                    except OSError:return JSONResponse({'error':'登录态保存失败'},500)
-                    self.store.audit(owner,'employee_session_imported',True)
-                    return JSONResponse({'imported':len(accepted)})
-                parts=action.split('/')
-                if len(parts)>=3 and parts[1]=='tasks':
-                    row=tasks.row(parts[2],company,owner)
-                    if len(parts)==3 and not post:
-                        changed=request.query_params.get('after')!=str(row['updated'])
-                        return JSONResponse({**tasks.public(row),'result':json.loads(row['result']) if row['result'] and changed else None})
-                    if len(parts)==4 and parts[3] in ('check','cancel') and post:
-                        return JSONResponse(tasks.action(parts[2],company,owner,parts[3]))
-                    if len(parts)==4 and parts[3]=='qr' and not post:
-                        if not row['qr'] or row['status']!='needs_login':return JSONResponse({'error':'二维码未就绪或已失效'},404)
-                        return Response(row['qr'],media_type='image/png')
-                    if len(parts)==4 and parts[3] in ('json','markdown') and not post:
-                        if not row['result']:return JSONResponse({'error':'尚无可下载结果'},404)
-                        data=json.loads(row['result']);is_json=parts[3]=='json'
-                        import datetime as dt
-                        date=dt.datetime.fromtimestamp(row['created'],dt.timezone(dt.timedelta(hours=8))).strftime('%Y-%m-%d')
-                        filename='jobs-'+date+('.json' if is_json else '.md')
-                        content=json.dumps({k:v for k,v in data.items() if k!='report'},ensure_ascii=False,indent=2) if is_json else data['report']
-                        return Response(content,media_type='application/json' if is_json else 'text/markdown',headers={'Content-Disposition':'attachment; filename="'+filename+'"'})
-                return JSONResponse({'error':'员工接口不存在'},404)
+                return JSONResponse({'error':'BOSS 直聘职位采集员已下线'},410)
             def authorized_job(ident='',conversation=''):
                 self.jobs().authorize_scope(user['username'],company,access,ident,conversation)
                 return True

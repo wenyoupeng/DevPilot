@@ -27,6 +27,7 @@ def rd_app(tmp_path, monkeypatch):
     monkeypatch.setenv('KB_RD_ROOT', str(tmp_path / 'rd'))
     monkeypatch.setenv('KB_SKILLS_OUTBOX', str(tmp_path / 'skills-outbox'))
     monkeypatch.delenv('KB_SKILLS_REQUIRE_PINNED', raising=False)
+    monkeypatch.setattr('wen_ai_workspace.rd.catalog._executor_options', lambda: [])
     auth = AuthStore(tmp_path / 'state', tmp_path / 'unused.json')
     platform = auth.create_user('rd_platform', PASSWORD, 'admin')
     actor = auth.identity(platform)
@@ -58,10 +59,12 @@ async def test_rd_routes_require_personal_owner_and_csrf(rd_app):
     web, _, _, project_id = rd_app
     async with client(web) as browser:
         assert (await browser.get(RD + 'employees')).status_code == 401
+        assert (await browser.get(RD + 'options')).status_code == 401
         for username, company in [('rd_member', PERSONAL), ('rd_other_owner', '中国旅游集团'),
                                   ('rd_platform', PERSONAL)]:
             headers = await login(browser, username, company)
             assert (await browser.get(RD + 'employees')).status_code == 403
+            assert (await browser.get(RD + 'options')).status_code == 403
             assert (await browser.post(RD + 'settings', headers=headers, json={})).status_code == 403
         headers = await login(browser, 'rd_owner')
         response = await browser.get(RD + 'employees')
@@ -72,6 +75,40 @@ async def test_rd_routes_require_personal_owner_and_csrf(rd_app):
                                    json={'project_id': project_id})).status_code == 403
         assert (await browser.post(RD + 'employees', headers=headers,
                                    json={'project_id': 'missing'})).status_code == 403
+
+
+async def test_detected_options_and_defaults_work_without_saving_platform_first(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    checks = ['python -m pytest']
+
+    def catalog(projects, *, skills):
+        assert projects == [{'id': project_id, 'name': '演示项目',
+                             'remotes': ['https://example.invalid/example/sample.git']}]
+        return {'executors': [{'id': 'codex', 'models': [{'id': 'default'}]}],
+                'tools': [], 'skills': list(skills), 'projects': [
+                    {'id': project_id, 'default_branch': 'main', 'checks': [{'commands': checks}]}]}
+
+    monkeypatch.setattr('wen_ai_workspace.api.rd.discover_catalog', catalog)
+    monkeypatch.setattr(web.skills, 'listing', lambda *args, **kw: {'items': [{'slug': 'review'}]})
+    async with client(web) as browser:
+        headers = await login(browser, 'rd_owner')
+        options = (await browser.get(RD + 'options')).json()
+        assert options['skills'] == [{'slug': 'review'}]
+        assert options['defaults']['employee']['model'] == 'default'
+        assert options['defaults']['settings']['global_concurrency'] == 1
+        with pytest.raises(KeyError):
+            RdStore().settings(PERSONAL)
+        response = await browser.post(RD + 'employees', headers=headers, json={'project_id': project_id})
+        assert response.status_code == 200, response.text
+        employee = response.json()['employee']
+        assert (employee['baseline_branch'], employee['executor'], employee['model']) == ('main', 'codex', 'default')
+        assert employee['check_commands'] == checks
+        response = await browser.post(RD + f"employees/{employee['id']}/tasks", headers=headers,
+                                      json={'requirements': '检查项目配置', 'acceptance': '检查通过'})
+        assert response.json()['task']['status'] == 'queued'
+        await browser.post(RD + 'settings', headers=headers, json={'allowed_executors': []})
+        assert (await browser.get(RD + 'options')).json()['defaults']['employee']['executor'] is None
+        assert RdStore().settings(PERSONAL)['allowed_executors'] == []
 
 
 async def test_rd_employee_task_timeline_and_project_revocation(rd_app):

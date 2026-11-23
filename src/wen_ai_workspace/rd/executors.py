@@ -55,9 +55,10 @@ class CodexProtocol:
     @staticmethod
     def arguments(binary: str, model: str, *, session_id: str | None = None) -> list[str]:
         model = _identifier(model)
+        model_args = [] if model == 'default' else ['--model', model]
         if session_id is None:
-            return [binary, 'exec', '--sandbox', 'workspace-write', '--json', '--model', model, '--ignore-user-config', '-']
-        return [binary, 'exec', '--sandbox', 'workspace-write', 'resume', '--json', '--model', model,
+            return [binary, 'exec', '--sandbox', 'workspace-write', '--json', *model_args, '--ignore-user-config', '-']
+        return [binary, 'exec', '--sandbox', 'workspace-write', 'resume', '--json', *model_args,
                 '--ignore-user-config', _identifier(session_id), '-']
 
     @staticmethod
@@ -80,7 +81,8 @@ class CodexProtocol:
 class DevinAcpProtocol:
     @staticmethod
     def arguments(binary: str, model: str) -> list[str]:
-        return [binary, 'acp', '--model', _identifier(model)]
+        model = _identifier(model)
+        return [binary, 'acp'] if model == 'default' else [binary, 'acp', '--model', model]
 
     @staticmethod
     def event(line) -> CliEvent | None:

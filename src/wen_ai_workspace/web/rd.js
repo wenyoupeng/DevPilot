@@ -153,7 +153,9 @@ function rdRenderEmployeeList(){
 }
 
 function rdRenderEmptyEmployee(){
- if(!rdState.detail)return;const empty=el('div','rd-empty-state');empty.append(el('h2','','选择一名员工'),el('p','muted','查看配置、创建任务，或从左侧新建研发员工。'));rdState.detail.replaceChildren(empty);
+ if(!rdState.detail)return;
+ if(!rdState.employees.length){rdState.detail.replaceChildren(rdNewEmployeePanel(rdEpoch));return;}
+ const empty=el('div','rd-empty-state');empty.append(el('h2','','选择一名员工'),el('p','muted','查看配置、创建任务，或从左侧新建研发员工。'));rdState.detail.replaceChildren(empty);
 }
 
 function rdProjectOptions(projects,current){
@@ -162,23 +164,95 @@ function rdProjectOptions(projects,current){
  const selected=options.some(x=>x.value===current)?current:'';return {options,selected};
 }
 
-const RD_EXECUTORS=[{value:'',label:'未选择执行器'},{value:'codex',label:'Codex'},{value:'devin',label:'Devin'}];
+function rdOptionItems(items,selected=[]){
+ const values=new Set(),options=[];
+ for(const item of items||[]){
+  const value=rdValue(typeof item==='string'?item:(item?.id||item?.value));
+  if(!value||values.has(value))continue;
+  values.add(value);options.push({value,label:rdValue(typeof item==='string'?item:(item.label||value))});
+ }
+ for(const value of selected||[])if(value&&!values.has(value)){values.add(value);options.push({value,label:value+'（已保存）'});}
+ return options;
+}
+
+function rdSelectOptions(control,items,selected,empty='请选择'){
+ const previous=rdValue(selected),options=rdOptionItems(items,previous?[previous]:[]);
+ control.replaceChildren();
+ const blank=el('option','',options.length?empty:'暂无可用选项');blank.value='';control.append(blank);
+ for(const item of options){const option=el('option','',item.label);option.value=item.value;control.append(option);}
+ control.value=previous||'';
+}
+
+function rdChoices(label,name,items,selected=[]){
+ const wrapper=el('fieldset','rd-choice-field'),legend=el('legend','',label),choices=el('div','rd-choice-list');
+ wrapper.append(legend,choices);
+ const options=rdOptionItems(items,selected),chosen=new Set(selected||[]);
+ if(!options.length)choices.append(el('p','muted rd-choice-empty','暂无可选项'));
+ for(const option of options){
+  const row=el('label','rd-choice'),input=el('input');input.type='checkbox';input.name=name;input.value=option.value;input.checked=chosen.has(option.value);
+  row.append(input,el('span','',option.label));choices.append(row);
+ }
+ return {wrapper,values:()=>Array.from(choices.querySelectorAll('input:checked'),input=>input.value)};
+}
+
+function rdAuthorized(field,items){
+ const allowed=rdState.options?.settings?.[field];
+ return Array.isArray(allowed)?(items||[]).filter(item=>allowed.includes(item.id)):(items||[]);
+}
+function rdExecutorOptions(selected){
+ return rdOptionItems(rdAuthorized('allowed_executors',rdState.options?.executors),selected?[selected]:[]);
+}
+function rdModels(executor,selected){
+ const available=rdState.options?.executors?.find(item=>item.id===executor)?.models||[];
+ return rdOptionItems(rdAuthorized('allowed_models',available),selected?[selected]:[]);
+}
+function rdProjectCatalog(projectId){
+ return (rdState.options?.projects||[]).find(item=>item.id===projectId)||{};
+}
+async function rdLoadOptions(epoch){
+ const data=await api('rd/options');if(!rdAlive(epoch))return;
+ rdState.options=data;
+}
 
 function rdEmployeeForm(employee,epoch){
- const value=employee||{},editingId=rdEmployeeId(value),selectionAtStart=rdState.selectedEmployee;const form=el('form','rd-form rd-employee-form');const fields=el('div','form-grid');
- const currentProject=rdValue(value.project_id||value.project?.id||value.project);const project=rdProjectOptions(rdState.projects,currentProject);
+ const editing=!!employee?.id,value=editing?employee:{...(rdState.options?.defaults?.employee||{}),...(employee||{})};
+ const editingId=rdEmployeeId(value),selectionAtStart=rdState.selectedEmployee;const form=el('form','rd-form rd-employee-form');const fields=el('div','form-grid');
+ const currentProject=rdValue(value.project_id||value.project?.id||value.project||(!editing&&rdState.projects.length===1?rdProjectId(rdState.projects[0]):''));const project=rdProjectOptions(rdState.projects,currentProject);
  if(value.project_authorized===false&&currentProject&&!project.options.some(item=>item.value===currentProject)){project.options.splice(1,0,{value:currentProject,label:rdValue(value.project_name||currentProject)+'（授权已撤销）'});project.selected=currentProject;}
  const projectField=rdControl('所属 Git 项目','project_id',project.selected,{select:true,options:project.options,required:true});fields.append(projectField.wrapper);
  const memoryField=rdControl('Memory','memory',value.memory,{multiline:true,rows:5});fields.append(memoryField.wrapper);
  const promptField=rdControl('Prompt','prompt',value.prompt,{multiline:true,rows:5});fields.append(promptField.wrapper);
- const branchField=rdControl('基线分支','baseline_branch',value.baseline_branch);fields.append(branchField.wrapper);
- const execField=rdControl('默认执行器','executor',rdValue(value.executor).toLowerCase(),{select:true,options:RD_EXECUTORS});fields.append(execField.wrapper);
- const modelField=rdControl('默认模型','model',value.model||value.default_model);fields.append(modelField.wrapper);
+ const branchField=rdControl('基线分支','baseline_branch','',{select:true});fields.append(branchField.wrapper);
+ const execField=rdControl('默认执行器','executor','',{select:true});fields.append(execField.wrapper);
+ const modelField=rdControl('默认模型','model','',{select:true});fields.append(modelField.wrapper);
  form.append(fields);
- const toolsField=rdControl('允许工具（每行一个）','tools',rdTextLines(value.tools),{multiline:true,rows:3});
- const skillsField=rdControl('允许 Skills（每行一个）','skills',rdTextLines(value.skills),{multiline:true,rows:3});
- const checksField=rdControl('固定检查命令（每行一条）','check_commands',rdTextLines(value.check_commands),{multiline:true,rows:4});
- form.append(toolsField.wrapper,skillsField.wrapper,checksField.wrapper);
+ const toolsField=rdChoices('允许工具','tools',rdAuthorized('allowed_tools',rdState.options?.tools),value.tools||[]);
+ const skillsField=rdChoices('允许 Skills','skills',rdAuthorized('allowed_skills',rdState.options?.skills),value.skills||[]);
+ const checksField=rdControl('固定检查','check_commands','',{select:true});
+ const discoveryNote=el('p','guide');
+ form.append(toolsField.wrapper,skillsField.wrapper,checksField.wrapper,discoveryNote);
+ if((rdState.options?.tools||[]).length||(rdState.options?.skills||[]).length){
+  form.append(rdGroup('div','guide',button('在平台配置中授权工具与 Skills',()=>navigate('rd-settings'),'text-button')));
+ }
+ let checkProfiles=[];
+ function updateProject(initial=false){
+  const info=rdProjectCatalog(projectField.control.value),branches=info.branches||[];
+  discoveryNote.textContent=projectField.control.value&&info.repository_status!=='available'
+   ?'服务器尚未找到该项目的工作目录，暂时无法列出分支。':'';
+  rdSelectOptions(branchField.control,branches,initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'','选择分支');
+  checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];
+  const saved=Array.isArray(value.check_commands)?value.check_commands:[];
+  if(initial&&saved.length&&!checkProfiles.some(item=>JSON.stringify(item.commands)===JSON.stringify(saved)))
+   checkProfiles.push({id:'saved',label:'已保存的检查命令',commands:saved});
+  const picked=initial&&saved.length?checkProfiles.find(item=>JSON.stringify(item.commands)===JSON.stringify(saved))?.id:checkProfiles[0]?.id;
+  rdSelectOptions(checksField.control,checkProfiles,picked||'','选择检查方式');
+ }
+ rdSelectOptions(execField.control,rdExecutorOptions(value.executor),value.executor||'','选择执行器');
+ const updateModels=(selected)=>rdSelectOptions(modelField.control,rdModels(execField.control.value,selected),selected||'','选择模型');
+ updateModels(value.model||value.default_model||'');
+ execField.control.onchange=()=>updateModels(rdModels(execField.control.value)[0]?.value||'');
+ projectField.control.onchange=()=>updateProject(false);
+ updateProject(true);
  const limits=el('div','form-grid');
  const reworkField=rdControl('默认代码返工次数','rework_limit',value.rework_limit,{type:'number',min:0,step:1});limits.append(reworkField.wrapper);
  const concurrencyField=rdControl('员工并发上限','concurrency_limit',value.concurrency_limit,{type:'number',min:1,step:1});limits.append(concurrencyField.wrapper);form.append(limits);
@@ -187,7 +261,7 @@ function rdEmployeeForm(employee,epoch){
   event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
   try{
    const body={project_id:projectField.control.value,memory:memoryField.control.value,prompt:promptField.control.value,
-    tools:rdItems(toolsField.control.value),skills:rdItems(skillsField.control.value),check_commands:rdLines(checksField.control.value)};
+    tools:toolsField.values(),skills:skillsField.values(),check_commands:checkProfiles.find(item=>item.id===checksField.control.value)?.commands||[]};
    if(branchField.control.value.trim())body.baseline_branch=branchField.control.value.trim();
    if(execField.control.value.trim())body.executor=execField.control.value.trim();
    if(modelField.control.value.trim())body.model=modelField.control.value.trim();
@@ -210,17 +284,18 @@ function rdTaskForm(employee,epoch){
  const acceptance=rdControl('验收条件','acceptance','',{multiline:true,rows:7,required:true});fields.append(acceptance.wrapper);form.append(fields);
  const overridesTitle=el('h3','rd-subheading','本次任务覆盖配置（可选）');form.append(overridesTitle);
  const overrides=el('div','form-grid');
- const exec=rdControl('执行器','override_executor','',{select:true,options:RD_EXECUTORS});overrides.append(exec.wrapper);
- const model=rdControl('模型','override_model','');overrides.append(model.wrapper);
- const tools=rdControl('工具（每行一个）','override_tools','',{multiline:true,rows:3});overrides.append(tools.wrapper);
- const skills=rdControl('Skills（每行一个）','override_skills','',{multiline:true,rows:3});overrides.append(skills.wrapper);
+ const exec=rdControl('执行器','override_executor','',{select:true});rdSelectOptions(exec.control,rdExecutorOptions(),'','沿用员工配置');overrides.append(exec.wrapper);
+ const model=rdControl('模型','override_model','',{select:true});rdSelectOptions(model.control,rdModels(employee.executor),'','沿用员工配置');overrides.append(model.wrapper);
+ exec.control.onchange=()=>rdSelectOptions(model.control,rdModels(exec.control.value||employee.executor),'','沿用员工配置');
+ const tools=rdChoices('工具','override_tools',rdAuthorized('allowed_tools',rdState.options?.tools),[]);overrides.append(tools.wrapper);
+ const skills=rdChoices('Skills','override_skills',rdAuthorized('allowed_skills',rdState.options?.skills),[]);overrides.append(skills.wrapper);
  const rework=rdControl('返工次数','override_rework_limit','',{type:'number',min:0,step:1});overrides.append(rework.wrapper);form.append(overrides);
  const {actions,save}=rdFormActions('创建任务');form.append(actions);
  form.onsubmit=async event=>{
   event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
   try{
    const overridesBody={};if(exec.control.value)overridesBody.executor=exec.control.value;if(model.control.value)overridesBody.model=model.control.value;
-   if(tools.control.value.trim())overridesBody.tools=rdItems(tools.control.value);if(skills.control.value.trim())overridesBody.skills=rdItems(skills.control.value);
+   if(tools.values().length)overridesBody.tools=tools.values();if(skills.values().length)overridesBody.skills=skills.values();
    const limit=rdNumber(rework.control.value);if(limit!==undefined)overridesBody.rework_limit=limit;
    const body={requirements:requirements.control.value,acceptance:acceptance.control.value,overrides:overridesBody};
    const fingerprint=JSON.stringify(body);
@@ -406,15 +481,21 @@ function rdSettingsForm(epoch){
  const controls={};
  for(const [name,label,min] of scalar){const field=rdControl(label,name,settings[name],{type:'number',min,step:1});controls[name]=field.control;fields.append(field.wrapper);}
  form.append(fields);
- const lists=el('div','form-grid');for(const [name,label] of [['allowed_executors','授权执行器'],['allowed_models','授权模型'],['allowed_tools','授权工具'],['allowed_skills','授权 Skills']]){const field=rdControl(label,name,rdTextLines(settings[name]),{multiline:true,rows:3});controls[name]=field.control;lists.append(field.wrapper);}form.append(lists);
+ const lists=el('div','form-grid'),catalog=rdState.options||{},allModels=(catalog.executors||[]).flatMap(item=>item.models||[]);
+ const choices={};
+ for(const [name,label,items] of [['allowed_executors','授权执行器',catalog.executors],['allowed_models','授权模型',allModels],['allowed_tools','授权工具',catalog.tools],['allowed_skills','授权 Skills',catalog.skills]]){
+  const field=rdChoices(label,name,items,settings[name]||[]);choices[name]=field;lists.append(field.wrapper);
+ }
+ form.append(lists);
  const retryFields=el('div','form-grid'),retryControls={};
  for(const [node,label] of Object.entries(RD_NODE_LABELS)){
   const field=rdControl(label,'retry_'+node,settings.node_retry_limits?.[node],{type:'number',min:0,step:1});
   retryControls[node]=field.control;retryFields.append(field.wrapper);
  }
  form.append(rdGroup('details','',el('summary','','节点级重试上限'),el('p','guide','留空的节点沿用平台故障重试上限。'),retryFields));
- const {actions,save}=rdFormActions('保存平台配置');form.append(el('p','guide','页面只保存配置，不会启动任务。未填写的字段继续显示为未配置，由服务端按规则阻塞。'),actions);
- form.onsubmit=async event=>{event.preventDefault();save.disabled=true;const error=rdFormError(form);try{const body={node_retry_limits:{}};for(const [name,control] of Object.entries(controls)){const text=control.value.trim();if(['allowed_executors','allowed_models','allowed_tools','allowed_skills'].includes(name))body[name]=rdItems(text);else {const number=rdNumber(text);if(number!==undefined)body[name]=number;}}
+ const {actions,save}=rdFormActions('保存平台配置');form.append(actions);
+ form.onsubmit=async event=>{event.preventDefault();save.disabled=true;const error=rdFormError(form);try{const body={node_retry_limits:{}};for(const [name,control] of Object.entries(controls)){const number=rdNumber(control.value.trim());if(number!==undefined)body[name]=number;}
+   for(const [name,field] of Object.entries(choices))body[name]=field.values();
    for(const [node,control] of Object.entries(retryControls)){const value=rdNumber(control.value);if(value!==undefined)body.node_retry_limits[node]=value;}
    const result=await api('rd/settings',body);if(!rdAlive(epoch))return;rdState.settings=result.settings||result;toast('平台配置已保存');rdRenderSettings(epoch);
   }catch(err){if(rdAlive(epoch))error.textContent=err.message||'平台配置保存失败';}finally{save.disabled=false;}};return form;
@@ -422,22 +503,36 @@ function rdSettingsForm(epoch){
 
 function rdRenderSettings(epoch){if(!rdState.settingsPanel)return;rdState.settingsPanel.replaceChildren();rdState.settingsPanel.append(el('h2','','平台配置'),rdSettingsForm(epoch));}
 
- function rdNewEmployeePanel(epoch){
- const form=rdEmployeeForm({},epoch);return rdPanel('新建研发员工',rdGroup('div','rd-create-wrap',el('p','guide','一个已登记 Git 项目对应一个持久员工。先填写项目和执行边界，再保存员工配置。'),form));
+function rdNewEmployeePanel(epoch){
+ return rdPanel('新建研发员工',rdEmployeeForm({},epoch));
 }
 
 function rdMountStudioEntry(root){
  const existing=$('.rd-studio-entry',root);if(existing)return;
- const body=el('div','rd-studio-entry-body');body.append(el('p','muted','研发组用于管理 Git 项目员工、任务执行和交付证据。当前页面保留职位采集员功能。'),button('进入研发组',()=>navigate('rd'),'primary'));
+ const body=el('div','rd-studio-entry-body');
+ const actions=rdGroup('div','actions',button('进入研发组',()=>navigate('rd'),'primary'),button('平台配置',()=>navigate('rd-settings'),'secondary'));
+ body.append(el('p','muted','管理 Git 项目员工、研发任务和交付结果。'),actions);
  const panel=rdPanel('研发组',body);panel.classList.add('rd-studio-entry');root.append(panel);
+}
+
+async function renderDigitalStudio(root){
+ if(allowedViews().includes('rd'))rdMountStudioEntry(root);
+ else root.append(el('p','empty','研发组目前对个人项目负责人开放。'));
 }
 
 async function renderRD(root){
  disposeRD();const epoch=rdEpoch;rdState={employees:[],projects:[],selectedEmployee:null,selectedTask:null,employeeTasks:[],settings:null,taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false};root.classList.add('rd-root');
- const intro=el('p','rd-intro muted','管理研发员工、任务状态与交付证据。页面按请求读取快照，执行器与容器状态以服务端记录为准。');
- const refresh=button('重新读取',()=>Promise.all([rdLoadEmployees(epoch),rdLoadSettings(epoch)]),'secondary');const actions=rdGroup('div','actions',button('返回数字工作室',()=>navigate('employees'),'secondary'),refresh);const head=rdGroup('div','rd-toolbar',rdGroup('div','',el('span','badge board','阶段 B'),el('span','muted','协议链路可见')),actions);root.append(intro,head);
+ const refresh=button('重新读取',async()=>{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);},'secondary');const actions=rdGroup('div','actions',button('返回数字工作室',()=>navigate('employees'),'secondary'),button('平台配置',()=>navigate('rd-settings'),'secondary'),refresh);const head=rdGroup('div','rd-toolbar',el('span','muted','按项目管理员工与任务'),actions);root.append(head);
  const layout=el('div','rd-layout');const side=el('div','rd-sidebar');const listCard=rdPanel('研发员工',null,button('新建员工',()=>{rdState.detail.replaceChildren(rdNewEmployeePanel(epoch));},'secondary'));rdState.employeeList=el('div','rd-employee-list');listCard.append(rdState.employeeList);side.append(listCard);layout.append(side);
  rdState.detail=el('div','rd-main');layout.append(rdState.detail);root.append(layout);
+ try{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);}catch(err){if(rdAlive(epoch))root.append(el('p','error',err.message||'研发组读取失败'));}
+}
+
+async function renderRDSettings(root){
+ disposeRD();const epoch=rdEpoch;rdState={settings:null,options:{}};
+ root.classList.add('rd-root');
+ const actions=rdGroup('div','actions',button('返回数字工作室',()=>navigate('employees'),'secondary'),button('进入研发组',()=>navigate('rd'),'secondary'));
+ root.append(rdGroup('div','rd-toolbar',el('span','muted','配置研发组可用能力'),actions));
  rdState.settingsPanel=rdPanel('平台配置',el('p','empty','正在读取平台配置…'));root.append(rdState.settingsPanel);
- try{await Promise.all([rdLoadEmployees(epoch),rdLoadSettings(epoch)]);}catch(err){if(rdAlive(epoch))root.append(el('p','error',err.message||'研发组读取失败'));}
+ try{await rdLoadOptions(epoch);await rdLoadSettings(epoch);}catch(err){if(rdAlive(epoch))rdRenderSettingsError(err.message||'平台配置读取失败');}
 }

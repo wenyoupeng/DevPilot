@@ -72,6 +72,8 @@ def test_cli_activity_drops_raw_commands_thoughts_and_sensitive_payloads():
     })) is None
     assert 'resume' in CodexProtocol.arguments('codex', 'model', session_id='opaque-session')
     assert DevinAcpProtocol.arguments('devin', 'model') == ['devin', 'acp', '--model', 'model']
+    assert '--model' not in CodexProtocol.arguments('codex', 'default', session_id='opaque-session')
+    assert DevinAcpProtocol.arguments('devin', 'default') == ['devin', 'acp']
 
 
 def test_container_arguments_use_only_the_task_workspace_and_require_explicit_policy(tmp_path):

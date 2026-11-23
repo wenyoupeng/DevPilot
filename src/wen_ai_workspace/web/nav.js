@@ -8,7 +8,7 @@ function navScope(){const u=session?.user;if(!u)return '';return 'wen-nav-v1:'+u
 function navLoad(){navStore=null;if(!session)return;try{const raw=JSON.parse(localStorage.getItem(navScope())||'null');if(raw&&typeof raw==='object')navStore=raw;}catch(e){}navStore=navStore||{};navStore.favorites=Array.isArray(navStore.favorites)?navStore.favorites.filter(x=>typeof x==='string'):[];navStore.recents=Array.isArray(navStore.recents)?navStore.recents.filter(x=>typeof x==='string'):[];navStore.collapsed=!!navStore.collapsed;navStore.cat=typeof navStore.cat==='string'?navStore.cat:'';}
 function navSave(){if(!navStore||!navScope())return;try{localStorage.setItem(navScope(),JSON.stringify(navStore));}catch(e){}}
 function navItems(){const allowed=allowedViews();return NAV_ITEMS.filter(i=>i.view?allowed.includes(i.view):(i.roles||[]).includes(session.user.role));}
-function navCatOf(view){if(view==='rd')return 'create';const item=navItems().find(i=>i.view===view);return item?item.cat:'';}
+function navCatOf(view){if(view==='rd'||view==='rd-settings')return 'create';const item=navItems().find(i=>i.view===view);return item?item.cat:'';}
 function navCatLabel(id){return NAV_CATEGORIES.find(c=>c.id===id)?.label||'';}
 function navItemUrl(item){return item.view?'':item.href(currentCompany);}
 function navGo(item){if(item.view)navigate(item.view);else location.assign(navItemUrl(item));}
