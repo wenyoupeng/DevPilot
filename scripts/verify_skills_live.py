@@ -1,4 +1,4 @@
-"""Explicit live acceptance: one real model task and one labelled private Gitee release.
+"""Explicit live acceptance: one labelled private Gitee release.
 
 Creates an ephemeral personal-company owner, and disables it in finally.
 No password, session cookie or Key is written to disk or printed.
@@ -59,7 +59,6 @@ def main():
     suffix=secrets.token_hex(4)
     username='skills_acceptance_'+suffix
     password=secrets.token_urlsafe(24)
-    active_job=None
     created=False
     client=httpx.Client(base_url=ORIGIN,timeout=40,trust_env=False)
     headers={'Origin':ORIGIN,'X-Knowledge-Path':quote(COMPANY,safe='')}
@@ -74,28 +73,15 @@ def main():
         login=api('login',{'username':username,'password':password})
         headers['X-CSRF-Token']=login['csrf']
         slug='skills-acceptance-20261027-'+suffix
-        draft=api('skills/create',{'kind':'workflow','slug':slug,'title':'验收样例：输入清单去重','description':'自动验收样例，用于确认 Skill Factory 与私有 Gitee 发布链路；不处理真实业务数据。',
-            'tags':['验收样例'],'dependencies':'本地 AI，无外部服务依赖','files':[{'path':'WORKFLOW.md','text':'# 输入清单去重（验收样例）\n\n## 输入\n多行纯文本\n\n## 步骤\n待生成\n\n## 输出\n去重列表\n\n## 验收\n核对输入输出对应关系\n'}]})
-        job=api('skill-factory/generate',{'id':draft['id'],'revision':draft['revision'],'request_id':'live-'+suffix,
-            'question':'请完整重写 WORKFLOW.md 为输入清单去重流程。使用者是本地AI；输入是用户提供的多行纯文本清单，无个人或机密信息。步骤：去除每行首尾空白、丢弃空行、按首次出现顺序对完全相同的行去重。输出Markdown列表及移除空行数、移除重复行数。请包括一个明确输入输出示例、异常输入处理和人工验收清单。仅修改WORKFLOW.md；不访问网络，不写本地文件，不运行脚本，不声称已执行验证。以上信息已完整，无需再提问。'})
-        active_job=job['job_id'];deadline=time.monotonic()+240;last_report=0
-        while True:
-            result=api('skill-factory/job?id='+active_job)
-            if result['status'] in ('done','failed','cancelled'):break
-            if time.monotonic()>deadline:raise RuntimeError('真实生成验收超时')
-            if time.monotonic()-last_report>15:print('真实模型任务：'+result['status'],flush=True);last_report=time.monotonic()
-            time.sleep(2)
-        if result['status']!='done':raise RuntimeError('真实模型任务未完成：'+str(result.get('error'))[:300])
-        if not result['result'].get('changes'):raise RuntimeError('模型未返回文件变更，需要人工核对生成问题')
-        api('skill-factory/apply',{'job_id':active_job});active_job=None
-        draft=api('skills/draft?id='+draft['id'])
-        if not draft['validation']['valid']:raise RuntimeError('真实生成文件未通过静态校验')
+        draft=api('skills/create',{'kind':'workflow','slug':slug,'title':'验收样例：输入清单去重','description':'自动验收样例，用于确认私有 Gitee 发布链路；不处理真实业务数据。',
+            'tags':['验收样例'],'dependencies':'本地 AI，无外部服务依赖','files':[{'path':'WORKFLOW.md','text':'# 输入清单去重（验收样例）\n\n## 输入\n多行纯文本\n\n## 步骤\n去除每行首尾空白、丢弃空行、按首次出现顺序对完全相同的行去重。\n\n## 输出\n去重后的 Markdown 列表，附移除空行数与移除重复行数。\n\n## 验收\n核对输入输出对应关系；不包含个人或机密信息。\n'}]})
+        if not draft['validation']['valid']:raise RuntimeError('验收草稿未通过静态校验')
         review=api('skills/submit',{'id':draft['id'],'revision':draft['revision']})
         preview=api('skills/review?id='+review['review_id'])
         # This is an explicitly labelled synthetic deployment acceptance, not a
         # business skill approved without a person reviewing its actual contents.
         published=api('skills/decide',{'id':review['review_id'],'decision':'approve','sha256':preview['sha256'],'note':'部署验收样例；仅合成输入，无业务数据。'})
-        print('真实生成、明确应用与审核通过；等待私有 Gitee 推送确认。',flush=True)
+        print('审核通过；等待私有 Gitee 推送确认。',flush=True)
         deadline=time.monotonic()+120
         while True:
             current=api('skills/draft?id='+draft['id']);release=current['releases'][0]
@@ -123,13 +109,10 @@ def main():
             install.skills(Namespace(skill_action='download',url=machine,id=None,version=None,company=COMPANY,output=str(destination)))
         report={'id':draft['id'],'slug':slug,'version':1,'git_commit':manifest['git_commit'],
                 'url':ORIGIN+'/admin/?'+urlencode({'view':'skills','company':COMPANY,'skill':draft['id'],'version':1}),
-                'machine_url':machine,'download':str(destination),'real_model':True,'gitee_pushed':True,'local_helper_verified':True}
+                'machine_url':machine,'download':str(destination),'gitee_pushed':True,'local_helper_verified':True}
         Path(args.output).write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         print(json.dumps(report,ensure_ascii=False),flush=True)
     finally:
-        if active_job:
-            try:client.post('/api/admin/skill-factory/cancel',headers=headers,json={'job_id':active_job})
-            except httpx.HTTPError:pass
         client.close()
         if created:
             remote(CLEANUP,{'username':username})

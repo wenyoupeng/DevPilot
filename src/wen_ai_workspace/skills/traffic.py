@@ -24,7 +24,7 @@ class SkillTraffic:
             object.__setattr__(self, name, value)
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or not scope['path'].startswith(('/api/admin/skills/', '/api/admin/skill-factory/', '/client/skills')):
+        if scope['type'] != 'http' or not scope['path'].startswith(('/api/admin/skills/', '/client/skills')):
             return await self.wrapped(scope, receive, send)
         company = 'isolated-test'
         if hasattr(self.wrapped, 'store'):

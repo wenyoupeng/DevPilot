@@ -244,7 +244,7 @@ class AdminWeb:
             else:
                 company_info=self.store.company(user['username'],company)
                 access=self.store.access_scope(user['username'],company)
-            if action.startswith(('skills/', 'skill-factory/')):
+            if action.startswith('skills/'):
                 from wen_ai_workspace.skills.http import web_api
                 return await run_in_threadpool(web_api,self,request,company,user,action,body,post)
             if action.startswith('employees/'):
@@ -391,7 +391,7 @@ class AdminWeb:
                 return JSONResponse({'jobs': [r for r in jobs.listing(user['username'], admin, company) if visible_job(r)], 'worker': jobs.worker_status()})
             if action == 'ai/jobs' and post:
                 if body.get('source', 'chat') not in ('chat', 'eval'):
-                    raise ValueError('请通过对应的工厂接口提交生成任务')
+                    raise ValueError('无效任务来源')
                 if body.get('source', 'chat') == 'eval' and not admin:
                     return JSONResponse({'error': '仅管理员可提交评测任务'}, 403)
                 result = self.jobs().submit(user['username'], body.get('kind'), body.get('question', ''),

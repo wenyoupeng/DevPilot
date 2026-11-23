@@ -268,7 +268,7 @@
 | [docs/prompt-square-and-todos.md](../docs/prompt-square-and-todos.md) | Prompt 广场与管理员待办。 |
 | [docs/retrieval-upgrade-plan.md](../docs/retrieval-upgrade-plan.md) | 检索升级实施方案（生产级混合检索）。 |
 | [docs/security.md](../docs/security.md) | 安全边界。 |
-| [docs/skills.md](../docs/skills.md) | Skills 与 Skill Factory。 |
+| [docs/skills.md](../docs/skills.md) | Skills。 |
 | [docs/unified-workflow.md](../docs/unified-workflow.md) | 统一知识库工作流与客户端接入。 |
 | [docs/verification.md](../docs/verification.md) | 验证记录。 |
 | [docs/检索名词速查.md](../docs/检索名词速查.md) | 检索系统名词速查。 |
@@ -423,7 +423,7 @@
 | [src/wen_ai_workspace/proxy/__init__.py](../src/wen_ai_workspace/proxy/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
 | [src/wen_ai_workspace/proxy/control.py](../src/wen_ai_workspace/proxy/control.py) | Privileged-by-identity local Mihomo bridge; the web service never reads proxy credentials. |
 | [src/wen_ai_workspace/skills/__init__.py](../src/wen_ai_workspace/skills/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/skills/factory.py](../src/wen_ai_workspace/skills/factory.py) | Data-only AI authoring: proposed text changes, never execution or publication. |
+| [src/wen_ai_workspace/skills/factory.py](../src/wen_ai_workspace/skills/factory.py) | Skill Factory 已下线的空模块占位，不再包含功能实现。 |
 | [src/wen_ai_workspace/skills/http.py](../src/wen_ai_workspace/skills/http.py) | HTTP adapters; callers must establish a current password session or company Key. |
 | [src/wen_ai_workspace/skills/maintenance.py](../src/wen_ai_workspace/skills/maintenance.py) | Archive obsolete review bodies, retaining decisions and hashes. Dry-run by default. |
 | [src/wen_ai_workspace/skills/packages.py](../src/wen_ai_workspace/skills/packages.py) | Bounded data-only skill packages. Nothing in a package is executed. |

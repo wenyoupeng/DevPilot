@@ -194,11 +194,10 @@ class Skills(Database):
         with self.db() as db:
             row = self._entry(db, company, ident, owner)
             reviews = [dict(r) for r in db.execute('SELECT id,revision,status,reviewer,note,created FROM reviews WHERE entry_id=? ORDER BY created DESC LIMIT 20', (ident,))]
-            factory = [dict(r) for r in db.execute('SELECT * FROM factory_jobs WHERE entry_id=? ORDER BY created DESC LIMIT 100', (ident,))]
         value = json.loads(row['snapshot'])
         from urllib.parse import urlencode
         return dict(value, id=ident, owner=owner, revision=row['revision'], files=packages.previews(value['files'], lambda p: '/api/admin/skills/draft-file?' + urlencode({'id': ident, 'path': p, 'knowledge_path': company})),
-                    validation=packages.validate(value), reviews=reviews, factory_jobs=factory, releases=self.releases(company, ident))
+                    validation=packages.validate(value), reviews=reviews, releases=self.releases(company, ident))
 
     def save(self, company, owner, ident, expected_revision, value):
         with self.db() as db:
@@ -433,13 +432,6 @@ class Skills(Database):
             raise ValueError('包内文件不存在')
         return raw
 
-    def deletion_jobs(self, company, owner, ident):
-        with self.db() as db:
-            self._entry(db, company, ident, owner)
-            if db.execute('SELECT 1 FROM releases WHERE entry_id=?', (ident,)).fetchone():
-                raise ValueError('已有发布记录的技能不能删除，请保留历史版本')
-            return [r['job_id'] for r in db.execute('SELECT job_id FROM factory_jobs WHERE entry_id=?', (ident,))]
-
     def delete_draft(self, company, owner, ident):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -449,6 +441,8 @@ class Skills(Database):
             # Owner deletion withdraws pending reviews in the same transaction;
             # concurrent approval either wins first (and prevents deletion) or
             # finds the withdrawn snapshot missing and cannot publish it.
+            # factory_jobs is a legacy Skill Factory table; kept so deleting
+            # drafts in pre-removal databases does not violate its foreign key.
             db.execute('DELETE FROM factory_jobs WHERE entry_id=?', (ident,))
             db.execute('DELETE FROM reviews WHERE entry_id=?', (ident,))
             db.execute('DELETE FROM entries WHERE id=?', (ident,))
@@ -472,49 +466,3 @@ class Skills(Database):
                     f['text'] = re.sub(r'(?m)^name:.*$', 'name: ' + content['slug'], f['text'], count=1)
             content['files'] = files
         return self.create(company, owner, content)
-
-    def bind_factory(self, company, owner, ident, revision, job_id):
-        with self.db() as db:
-            row = self._entry(db, company, ident, owner)
-            if row['revision'] != revision:
-                raise ValueError('草稿已变化，请重新生成')
-            db.execute('INSERT OR IGNORE INTO factory_jobs(job_id,entry_id,revision,created) VALUES(?,?,?,?)',
-                       (identifier(job_id), ident, revision, time.time()))
-
-    def factory_binding(self, company, owner, job_id):
-        with self.db() as db:
-            row = db.execute('SELECT f.*,e.company,e.owner FROM factory_jobs f JOIN entries e ON e.id=f.entry_id WHERE f.job_id=? AND e.company=? AND e.owner=?',
-                             (identifier(job_id), company, owner)).fetchone()
-        if not row:
-            raise ValueError('工厂任务不存在或无权访问')
-        return dict(row)
-
-    def apply_factory(self, company, owner, job_id, result):
-        from .factory import changes
-        with self.db() as db:
-            db.execute('BEGIN IMMEDIATE')
-            binding = db.execute('SELECT * FROM factory_jobs WHERE job_id=?', (identifier(job_id),)).fetchone()
-            if not binding:
-                raise ValueError('工厂任务不存在')
-            row = self._entry(db, company, binding['entry_id'], owner)
-            if result.get('draft_id') != row['id'] or result.get('base_revision') != binding['revision']:
-                raise ValueError('模型结果与工厂草稿快照不匹配')
-            if binding['applied_revision'] is not None:
-                return {'id': row['id'], 'revision': binding['applied_revision'], 'already_applied': True}
-            if row['revision'] != binding['revision']:
-                raise ValueError('生成期间草稿已变化，请重新生成；当前草稿已保留')
-            value = json.loads(row['snapshot'])
-            current = {f['path']: f for f in value['files']}
-            for change in changes(result):
-                if change['action'] == 'delete':
-                    current.pop(change['path'], None)
-                else:
-                    current[change['path']] = {'path': change['path'], 'text': change['text']}
-            value['files'] = list(current.values())
-            value = snapshot(value)
-            self.budget(db, company, owner, len(json.dumps(value, ensure_ascii=False).encode()) - len(row['snapshot'].encode()))
-            db.execute('UPDATE entries SET snapshot=?,revision=revision+1,updated=? WHERE id=?',
-                       (json.dumps(value, ensure_ascii=False), time.time(), row['id']))
-            db.execute('UPDATE factory_jobs SET applied_revision=? WHERE job_id=?', (row['revision'] + 1, job_id))
-            db.execute("UPDATE reviews SET status='superseded',updated=? WHERE entry_id=? AND status='pending'", (time.time(), row['id']))
-        return {'id': row['id'], 'revision': row['revision'] + 1}

@@ -1,13 +1,10 @@
 """HTTP adapters; callers must establish a current password session or company Key."""
 import base64
-import hashlib
-import json
 from urllib.parse import quote
 
 from starlette.responses import JSONResponse, Response
 
 from . import packages
-from .factory import context
 
 
 def version_number(value):
@@ -68,11 +65,6 @@ def web_api(web, request, company, user, action, body, post):
         raw = store.file(company, owner, query.get('id'), query.get('path'), action == 'skills/review-file', admin)
         return Response(raw, media_type='application/octet-stream', headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(query.get('path').split('/')[-1], safe=''), 'X-Content-Type-Options': 'nosniff'})
     if action == 'skills/delete' and post:
-        for job_id in store.deletion_jobs(company, owner, body.get('id')):
-            try:
-                web.jobs().cancel(owner, job_id, company)
-            except ValueError:
-                pass
         result = store.delete_draft(company, owner, body.get('id'))
         web.store.audit(owner, 'skill_draft_deleted', True)
         return JSONResponse(result)
@@ -103,45 +95,4 @@ def web_api(web, request, company, user, action, body, post):
         return published_response(store, company, query.get('id'), version_number(query.get('version')), 'download')
     if action == 'skills/clone' and post:
         return JSONResponse(store.clone(company, owner, body.get('id'), body.get('slug'), version_number(str(body['version'])) if body.get('version') else None))
-    if action == 'skill-factory/generate' and post:
-        draft = store.draft(company, owner, body.get('id'))
-        question = body.get('question', '')
-        if not isinstance(question, str):
-            raise ValueError('制作需求必须是文字')
-        problems = packages.credential_errors(draft, question)
-        if problems:
-            raise ValueError('；'.join(problems)[:180])
-        if body.get('revision') != draft['revision']:
-            raise ValueError('草稿已变化，请刷新后生成')
-        request_id = body.get('request_id')
-        if not isinstance(request_id, str) or not 8 <= len(request_id) <= 80:
-            raise ValueError('需要有效的请求编号')
-        request_id = hashlib.sha256((company + '\0' + draft['id'] + '\0' + request_id).encode()).hexdigest()
-        job = web.jobs().submit(owner, 'skill_factory', body.get('question', ''), work_notes=context(draft),
-                conversation_id=body.get('conversation_id', ''), request_id=request_id, company=company,
-                source='skill_factory', access_scope=web.store.access_scope(owner, company))
-        try:
-            store.bind_factory(company, owner, draft['id'], draft['revision'], job['job_id'])
-            web.jobs().activate_factory(owner, job['job_id'], company)
-        except (ValueError, OSError):
-            web.jobs().cancel(owner, job['job_id'], company)
-            raise
-        web.store.audit(owner, 'skill_factory_submitted', True)
-        return JSONResponse(job)
-    if action in ('skill-factory/job', 'skill-factory/apply', 'skill-factory/cancel'):
-        job_id = body.get('job_id') if post else query.get('id')
-        store.factory_binding(company, owner, job_id)
-        jobs = web.jobs()
-        jobs.authorize_scope(owner, company, web.store.access_scope(owner, company), job_id=job_id)
-        job = jobs.result(owner, job_id, company=company)
-        if job['source'] != 'skill_factory':
-            raise ValueError('不是工厂任务')
-        if action == 'skill-factory/job' and not post:
-            return JSONResponse({k: v for k, v in job.items() if k not in ('work_notes', 'access_scope')})
-        if action == 'skill-factory/cancel' and post:
-            return JSONResponse(jobs.cancel(owner, job_id, company))
-        if action == 'skill-factory/apply' and post:
-            if job['status'] != 'done' or not job['result']:
-                raise ValueError('生成尚未完成')
-            return JSONResponse(store.apply_factory(company, owner, job_id, job['result']))
     return JSONResponse({'error': '技能接口不存在或请求方法不支持'}, 404)

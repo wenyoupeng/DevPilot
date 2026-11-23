@@ -60,12 +60,6 @@ if __name__=='__main__':
                 if not job:
                     process_one(skills.outbox,publisher)
                     time.sleep(.3);continue
-                if job['kind']=='skill_factory':
-                    data=json.loads(job['work_notes'])
-                    jobs.finish(job['id'],result={'provider':'qa-synthetic','model':'fixture','markdown':'已整理一份待检查的回归清单。此为界面验证数据，尚未执行任何接口请求。',
-                        'changes':[{'path':'references/CHECKLIST.md','action':'write','text':'# 回归清单\n\n- 核对正常请求与异常输入。\n- 核对公司与账号权限。\n- 记录真实结果与未验证项。\n'}],
-                        'draft_id':data['id'],'base_revision':data['revision']},claim_token=job['claim_token'])
-                    continue
                 jobs.event(job['id'],'stage',{'stage':'answer','provider':'qa-synthetic','model':'fixture','attempt':1})
                 content='这是隔离的页面验证回答。\n资料不足，需要补充现场记录。\n'
                 for char in content:

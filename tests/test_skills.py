@@ -11,7 +11,6 @@ import zipfile
 import pytest
 
 from wen_ai_workspace.skills import packages
-from wen_ai_workspace.skills.factory import context, process
 from wen_ai_workspace.skills.store import Outbox, Skills
 from wen_ai_workspace.skills.sync import Publisher, SyncError, process_one, worker_lock
 
@@ -140,34 +139,6 @@ def test_format_validation_yaml_and_workflow():
     assert packages.validate(s)['valid']
     s['files'] = packages.normalize_files([{'path': 'WORKFLOW.md', 'text': '# only heading'}])
     assert not packages.validate(s)['valid']
-
-
-def test_factory_proposals_require_explicit_apply_and_preserve_concurrent_draft(skills):
-    draft = skills.create('甲公司', 'alice', content())
-    job_id = secrets.token_hex(16)
-    skills.bind_factory('甲公司', 'alice', draft['id'], 1, job_id)
-    result = {'markdown': '补充资料，尚未执行。', 'changes': [{'path': 'references/new.md', 'action': 'write', 'text': '新资料'}]}
-    called = []
-    output = process({'kind': 'skill_factory', 'source': 'skill_factory', 'question': '补齐资料', 'work_notes': context(draft)},
-                     lambda prompt, schema: called.append(prompt) or result)
-    assert called and output['base_revision'] == 1
-    assert skills.draft('甲公司', 'alice', draft['id'])['revision'] == 1
-    with pytest.raises(ValueError):
-        skills.apply_factory('甲公司', 'bob', job_id, output)
-    with pytest.raises(ValueError, match='快照不匹配'):
-        skills.apply_factory('甲公司', 'alice', job_id, dict(output, draft_id=secrets.token_hex(16)))
-    applied = skills.apply_factory('甲公司', 'alice', job_id, output)
-    assert applied['revision'] == 2
-    assert skills.apply_factory('甲公司', 'alice', job_id, output)['already_applied']
-    job2 = secrets.token_hex(16)
-    skills.bind_factory('甲公司', 'alice', draft['id'], 2, job2)
-    current = skills.draft('甲公司', 'alice', draft['id'])
-    skills.save('甲公司', 'alice', draft['id'], 2, dict(current, description='手动修改'))
-    with pytest.raises(ValueError, match='已变化'):
-        skills.apply_factory('甲公司', 'alice', job2, dict(output, base_revision=2))
-    assert skills.draft('甲公司', 'alice', draft['id'])['description'] == '手动修改'
-    with pytest.raises(ValueError):
-        process({'kind': 'ask', 'source': 'chat'}, lambda *_: result)
 
 
 def test_release_two_versions_and_remote_changes_do_not_overwrite(skills, tmp_path):
@@ -373,5 +344,4 @@ def test_pending_draft_delete_withdraws_review_but_published_history_is_protecte
     with pytest.raises(ValueError):skills.decide('甲公司','admin',rid,'approve',review['sha256'],admin=True)
     draft=skills.create('甲公司','alice',content())
     approve(skills,draft)
-    with pytest.raises(ValueError):skills.deletion_jobs('甲公司','alice',draft['id'])
     with pytest.raises(ValueError):skills.delete_draft('甲公司','alice',draft['id'])

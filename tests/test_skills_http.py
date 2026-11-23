@@ -90,29 +90,25 @@ async def test_web_drafts_review_csrf_and_version_download(skills_app, tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_factory_queue_isolation_and_explicit_application(skills_app):
-    web, auth, jobs = skills_app
+async def test_skill_factory_endpoints_removed(skills_app):
+    web, _, jobs = skills_app
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web), base_url=ORIGIN) as client:
         headers = await login(client, 'alice')
         draft = (await client.post('/api/admin/skills/create', headers=headers, json=content())).json()
-        body = {'id': draft['id'], 'revision': 1, 'question': '增加使用示例', 'request_id': 'synthetic-request-1'}
-        response = await client.post('/api/admin/skill-factory/generate', headers=headers, json=body)
-        assert response.status_code == 200, response.text
-        job = response.json()
-        repeated = await client.post('/api/admin/skill-factory/generate', headers=headers, json=body)
-        assert repeated.json()['job_id'] == job['job_id']
-        assert jobs.listing('alice') == [] and jobs.conversations('alice') == []
-        with pytest.raises(ValueError):
-            jobs.submit('alice', 'skill_factory', question='x', source='chat')
-        claimed = jobs.claim()
-        assert claimed['source'] == 'skill_factory'
-        assert jobs.finish(claimed['id'], {'draft_id': draft['id'], 'base_revision':1, 'markdown': '增加示例', 'changes': [{'path': 'references/new.md', 'action': 'write', 'text': 'example'}]}, claim_token=claimed['claim_token'])
-        result = await client.get('/api/admin/skill-factory/job?id=' + job['job_id'], headers=headers)
-        assert result.status_code == 200 and result.json()['status'] == 'done'
-        assert web.skills.draft('中国旅游集团', 'alice', draft['id'])['revision'] == 1
-        applied = await client.post('/api/admin/skill-factory/apply', headers=headers, json={'job_id': job['job_id']})
-        assert applied.status_code == 200, applied.text
-        assert web.skills.draft('中国旅游集团', 'alice', draft['id'])['revision'] == 2
+        for path, payload in [
+            ('/api/admin/skill-factory/generate', {'id': draft['id'], 'revision': 1, 'question': '增加使用示例', 'request_id': 'synthetic-request-1'}),
+            ('/api/admin/skill-factory/apply', {'job_id': 'a' * 32}),
+            ('/api/admin/skill-factory/cancel', {'job_id': 'a' * 32}),
+        ]:
+            response = await client.post(path, headers=headers, json=payload)
+            assert response.status_code == 403, (path, response.status_code, response.text)
+        response = await client.get('/api/admin/skill-factory/job?id=' + 'a' * 32, headers=headers)
+        assert response.status_code == 403, response.text
+    with pytest.raises(ValueError):
+        jobs.submit('alice', 'skill_factory', question='x', source='chat')
+    with pytest.raises(ValueError):
+        jobs.submit('alice', 'ask', question='x', source='skill_factory')
+    assert jobs.claim() is None
 
 
 @pytest.mark.asyncio
@@ -147,17 +143,6 @@ async def test_large_upload_rejected_before_receiving_unauthenticated_body(skill
 
 
 @pytest.mark.asyncio
-async def test_factory_rejects_credentials_before_enqueue(skills_app):
-    web,_,jobs=skills_app
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web),base_url=ORIGIN) as client:
-        h=await login(client,'alice')
-        draft=(await client.post('/api/admin/skills/create',headers=h,json=content())).json()
-        result=await client.post('/api/admin/skill-factory/generate',headers=h,json={'id':draft['id'],'revision':1,'request_id':'secret-check','question':'api_key='+'x'*20})
-        assert result.status_code==400 and '凭据' in result.json()['error']
-        with jobs.db() as db:assert db.execute('SELECT count(*) FROM jobs').fetchone()[0]==0
-
-
-@pytest.mark.asyncio
 async def test_invalid_draft_delete_does_not_require_validation(skills_app,monkeypatch):
     web,_,_=skills_app
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web),base_url=ORIGIN) as client:
@@ -170,15 +155,6 @@ async def test_invalid_draft_delete_does_not_require_validation(skills_app,monke
         monkeypatch.setattr(packages,'validate',lambda _:(_ for _ in ()).throw(ValueError('validation unavailable')))
         response=await client.post('/api/admin/skills/delete',headers=h,json={'id':draft['id']})
         assert response.status_code==200 and response.json()['deleted']
-
-
-def test_factory_unbound_jobs_are_never_executed(skills_app):
-    _,_,jobs=skills_app
-    result=jobs.submit('alice','skill_factory','测试',work_notes='{}',source='skill_factory')
-    assert jobs.claim() is None
-    with jobs.db() as db:db.execute('UPDATE jobs SET created=created-120 WHERE id=?',(result['job_id'],))
-    assert jobs.claim() is None
-    assert jobs.result('alice',result['job_id'])['status']=='failed'
 
 
 @pytest.mark.asyncio

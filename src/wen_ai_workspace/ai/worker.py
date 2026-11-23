@@ -250,14 +250,6 @@ def main():
             try:
                 router=None
                 from wen_ai_workspace.ai.providers import Router
-                if job.get('kind') == 'skill_factory':
-                    from wen_ai_workspace.skills.factory import process as process_factory, POLICY as factory_policy
-                    router=Router(jobs,job,run_root,factory_policy)
-                    result=process_factory(job,router)
-                    result.update(provider=router.provider,model=router.model_used or router.config[router.provider+'_model'],attempts=router.attempts,
-                                  conversation_id=job.get('conversation_id'))
-                    jobs.finish(job['id'],result=result,claim_token=job['claim_token'])
-                    continue
                 router=Router(jobs,job,run_root,POLICY)
                 result=process_job(job,infer=router)
                 result.update(provider=router.provider,model=router.model_used or router.config[router.provider+'_model'],attempts=router.attempts,

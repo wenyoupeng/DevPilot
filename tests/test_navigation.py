@@ -12,7 +12,7 @@ ADMIN_PY = ROOT / 'src' / 'wen_ai_workspace' / 'api' / 'admin.py'
 
 EXPECTED_VIEWS = {
     'ai', 'library', 'glossary', 'retrieval',
-    'prompts', 'skills', 'skill-factory', 'employees',
+    'prompts', 'skills', 'employees',
     'overview', 'eval', 'models', 'proxy', 'tools', 'connection',
     'events', 'todos', 'users', 'settings',
 }
@@ -48,10 +48,17 @@ def test_nav_registry_ids_unique_and_categorized():
     block = _nav_items_block()
     ids = re.findall(r"id:'([a-z-]+)'", block)
     assert len(ids) == len(set(ids)), 'duplicate NAV_ITEMS ids'
-    assert len(ids) == 19, 'expected 19 navigation entries, got %d' % len(ids)
+    assert len(ids) == 18, 'expected 18 navigation entries, got %d' % len(ids)
     cats = set(re.findall(r"id:'([a-z]+)',label", _app_source().split('const NAV_ITEMS')[0]))
     item_cats = set(re.findall(r"cat:'([a-z]+)'", block))
     assert item_cats <= cats | {'account'}, 'items reference unknown categories: %s' % (item_cats - cats - {'account'})
+
+
+def test_skill_factory_menu_and_view_removed():
+    """Skill Factory 已下线：导航、视图分发与草稿页不得再引用该视图。"""
+    for name in ('app.js', 'skills.js'):
+        src = (WEB / name).read_text(encoding='utf-8')
+        assert 'skill-factory' not in src and 'SkillFactory' not in src, name
 
 
 def test_nav_views_match_page_titles():

@@ -16,7 +16,6 @@ const NAV_ITEMS=[
  {id:'retrieval',view:'retrieval',cat:'knowledge',label:'检索配置',icon:'search',kw:['检索','索引','retrieval','打分'],fav:true},
  {id:'prompts',view:'prompts',cat:'create',label:'Prompt 广场',icon:'chat',kw:['提示词','prompt','广场'],fav:true},
  {id:'skills',view:'skills',cat:'create',label:'Skills',icon:'book',kw:['技能','skill','技能库','公司技能'],fav:true},
- {id:'skill-factory',view:'skill-factory',cat:'create',label:'Skill Factory',icon:'tools',kw:['技能工厂','factory','工厂','制作技能'],fav:true},
  {id:'employees',view:'employees',cat:'create',label:'数字员工',icon:'users',kw:['员工','数字员工','employee','boss'],fav:true},
  {id:'overview',view:'overview',cat:'service',label:'服务概览',icon:'grid',kw:['概览','状态','overview','运行'],fav:true},
  {id:'eval',view:'eval',cat:'service',label:'评测结果',icon:'check',kw:['评测','eval','指标','通过率'],fav:true},
@@ -32,7 +31,7 @@ const NAV_ITEMS=[
 const NAV_VIEWS=new Set(NAV_ITEMS.map(i=>i.view).filter(Boolean));
 let session=null, overview=null, currentView=NAV_VIEWS.has(new URLSearchParams(location.search).get('view'))?new URLSearchParams(location.search).get('view'):(NAV_VIEWS.has(sessionStorage.getItem('wen-view'))?sessionStorage.getItem('wen-view'):'overview'), busy=false, navigationEpoch=0;
 let navLastUrl=location.href||'';
-const labels={prompts:['Prompt 广场','公共、公司与私有提示词，直接修改、一键复制。'],todos:['我的待办','先记下想法，再逐步推进。'],skills:['Skills','把可复用的方法，发布为有版本的公司技能。'],'skill-factory':['Skill Factory','与 AI 制作技能，检查文件变化，再交付给本地执行。'],employees:['数字员工','将重复的资料整理，交给有明确边界的员工。'],models:['模型配置','统一选择知识问答与评测使用的引擎和模型。'],retrieval:['检索配置','调整各公司知识检索的模式与打分参数。'],proxy:['代理线路','查看服务器线路状态、延迟和订阅。'],eval:['评测结果','从指标变化，找到值得核对的每一道题。'],ai:['知识问答','让经验成为依据，让记录成为方法。'],overview:['服务概览','你的知识服务运行状态，一目了然。'],tools:['工具目录与测试','查看 MCP 能力，直接验证每个工具的返回结果。'],library:['知识库','浏览当前公司知识库中的经验与文档。'],glossary:['名词速查','检索与知识库术语的大白话对照，以及它们在项目里的落点。'],events:['调用记录','查看调用结果和本人的检索明细。'],users:['账号与公司','管理账号、公司访问和 MCP 专用 Key。'],connection:['客户端接入','将知识服务接入你的 Codex、Cursor 等客户端。'],settings:['账号设置','管理当前账号的登录密码。']};
+const labels={prompts:['Prompt 广场','公共、公司与私有提示词，直接修改、一键复制。'],todos:['我的待办','先记下想法，再逐步推进。'],skills:['Skills','把可复用的方法，发布为有版本的公司技能。'],employees:['数字员工','将重复的资料整理，交给有明确边界的员工。'],models:['模型配置','统一选择知识问答与评测使用的引擎和模型。'],retrieval:['检索配置','调整各公司知识检索的模式与打分参数。'],proxy:['代理线路','查看服务器线路状态、延迟和订阅。'],eval:['评测结果','从指标变化，找到值得核对的每一道题。'],ai:['知识问答','让经验成为依据，让记录成为方法。'],overview:['服务概览','你的知识服务运行状态，一目了然。'],tools:['工具目录与测试','查看 MCP 能力，直接验证每个工具的返回结果。'],library:['知识库','浏览当前公司知识库中的经验与文档。'],glossary:['名词速查','检索与知识库术语的大白话对照，以及它们在项目里的落点。'],events:['调用记录','查看调用结果和本人的检索明细。'],users:['账号与公司','管理账号、公司访问和 MCP 专用 Key。'],connection:['客户端接入','将知识服务接入你的 Codex、Cursor 等客户端。'],settings:['账号设置','管理当前账号的登录密码。']};
 const toolTitles={kb_list:'浏览知识库',kb_resolve_project:'定位项目',kb_search:'检索知识',kb_read:'读取文档',kb_preview_save:'预览知识记录',kb_confirm_save:'确认提交知识',kb_save:'提交新知识',kb_propose_update:'提交修改建议',kb_sync_status:'查看同步状态',kb_ai_ask:'知识问答',kb_ai_report:'生成报告',kb_ai_result:'查看问答结果'};
 const toolTitle=name=>toolTitles[name]||name;
 const descriptions={kb_ai_ask:'使用已配置的模型理解问题、选择资料并回答',kb_ai_report:'基于本期真实记录整理日报或周报草稿',kb_ai_result:'查看 AI 任务进度和结果',kb_list:'浏览 Markdown 文档与文件夹',kb_search:'按关键词检索文档和内容',kb_read:'读取文档片段与版本指纹',kb_preview_save:'预览文档内容，不执行写入',kb_save:'提交新文档到收件箱',kb_propose_update:'为已有文档提交独立修改建议',kb_sync_status:'查看知识库同步与镜像状态'};
@@ -65,7 +64,7 @@ async function loadOverview(){overview=await api('overview');$('#updated').textC
 async function navigate(view,opts={}){
  if(!allowedViews().includes(view))return false;
  if(!skillMayLeave())return false;
- const urlParams=new URLSearchParams(location.search);urlParams.set('view',view);if(!['skills','skill-factory'].includes(view)){urlParams.delete('skill');urlParams.delete('draft');urlParams.delete('version');}
+ const urlParams=new URLSearchParams(location.search);urlParams.set('view',view);if(view!=='skills'){urlParams.delete('skill');urlParams.delete('draft');urlParams.delete('version');}
  if(opts.mode==='pop'){}else if(opts.mode==='replace')history.replaceState(null,'','/admin/?'+urlParams);else history.pushState(null,'','/admin/?'+urlParams);
  navLastUrl=location.href;
  disposeAI();disposeEmployees();disposeSkills();disposeContent();const epoch=++navigationEpoch;currentView=view;$('#workspace-company').textContent=currentCompany;$('#company-icon').textContent=currentCompany.slice(0,1);$('#company-footer').textContent='文序 · '+currentCompany+'知识库';sessionStorage.setItem('wen-view',view);document.body.classList.remove('nav-open');$('#mobile-nav').setAttribute('aria-expanded','false');$('main').classList.toggle('chat-page',view==='ai');
@@ -76,7 +75,7 @@ async function navigate(view,opts={}){
  if(typeof navOnNavigate==='function')navOnNavigate(view);
  document.querySelectorAll('[data-view]').forEach(n=>{n.classList.toggle('active',n.dataset.view===view);if(n.dataset.view===view)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
  $('#global-error').textContent='';const content=$('#content');content.replaceChildren(el('div','empty','正在加载…'));
- try{await loadOverview();if(epoch!==navigationEpoch||!session)return;content.replaceChildren();await ({prompts:renderPrompts,todos:renderTodos,skills:renderSkills,'skill-factory':renderSkillFactory,employees:renderEmployees,models:renderModels,retrieval:renderRetrieval,glossary:renderGlossary,proxy:renderProxy,eval:renderEval,overview:renderOverview,ai:renderAI,tools:renderTools,library:renderLibrary,events:renderEvents,users:renderUsers,connection:renderConnection,settings:renderSettings}[view])(content);}
+ try{await loadOverview();if(epoch!==navigationEpoch||!session)return;content.replaceChildren();await ({prompts:renderPrompts,todos:renderTodos,skills:renderSkills,employees:renderEmployees,models:renderModels,retrieval:renderRetrieval,glossary:renderGlossary,proxy:renderProxy,eval:renderEval,overview:renderOverview,ai:renderAI,tools:renderTools,library:renderLibrary,events:renderEvents,users:renderUsers,connection:renderConnection,settings:renderSettings}[view])(content);}
  catch(e){if(epoch===navigationEpoch){disposeAI();disposeEmployees();disposeSkills();disposeContent();$('#global-error').textContent=e.message;content.replaceChildren();}}
 }
 function eventsTable(events){return table(['工具 / 操作','账号','结果','耗时','时间'],events.map(r=>[toolTitles[r.action]?toolTitle(r.action):({ai_submitted:'提交 AI 任务',login:'账号登录',password_changed:'修改密码',user_created:'创建账号',user_disabled:'停用账号',user_enabled:'启用账号',user_role_changed:'修改权限',user_password_reset:'重置账号密码'}[r.action]||r.action),r.actor,badge(r.ok?'成功':'失败',r.ok?'':'warn'),r.duration_ms+' ms',timeText(r.at)]),'departures');}
