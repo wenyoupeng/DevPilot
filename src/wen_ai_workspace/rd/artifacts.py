@@ -56,7 +56,8 @@ TERMINAL_TASK_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 
 # 公开下载必须经过显式类型白名单。session/workspace 等内部内容不在其中。
 PUBLIC_ARTIFACT_KINDS = frozenset(
-    {"diff", "patch", "report", "test_report", "checks", "delivery_manifest", "delivery_bundle", "log"}
+    {"diff", "patch", "report", "test_report", "checks", "delivery_manifest", "delivery_bundle", "log",
+     "cli_transcript", "check_transcript"}
 )
 
 _SHA256_RE = re.compile(r"[0-9a-fA-F]{64}\Z")

@@ -698,7 +698,7 @@ function rdRequestId(){
 /* ---------- 平台配置 ---------- */
 
 async function rdLoadSettings(epoch){
- try{const data=await api('rd/settings');if(!rdAlive(epoch))return;rdState.settings=data.settings||data;rdRenderSettings(epoch);}catch(err){if(rdAlive(epoch))rdRenderSettingsError(err.message||'平台配置尚不可读');}
+ try{const data=await api('rd/settings');if(!rdAlive(epoch))return;rdState.settings=data.settings||data;rdState.delivery=data.delivery||null;rdRenderSettings(epoch);}catch(err){if(rdAlive(epoch))rdRenderSettingsError(err.message||'平台配置尚不可读');}
 }
 
 function rdRenderSettingsError(message){if(rdState?.settingsPanel)rdState.settingsPanel.replaceChildren(el('p','error',message),el('p','guide','缺少配置时任务会安全阻塞。请确认当前账号具备研发组配置权限。'));}
@@ -717,6 +717,7 @@ function rdSettingsForm(epoch){
   const field=rdChoices(label,name,items,settings[name]||[]);choices[name]=field;lists.append(field.wrapper);
  }
  form.append(lists);
+ form.append(rdDeliveryBlock());
  const retryFields=el('div','rd-stepper-grid'),retryControls={};
  for(const [node,label] of Object.entries(RD_NODE_LABELS)){
   const field=rdStepper(label,'retry_'+node,settings.node_retry_limits?.[node],{min:0,step:1,unit:'次'});
@@ -729,6 +730,27 @@ function rdSettingsForm(epoch){
   for(const [node,control] of Object.entries(retryControls)){const value=rdNumber(control.value);if(value!==undefined)body.node_retry_limits[node]=value;}
   const result=await api('rd/settings',body);if(!rdAlive(epoch))return;rdState.settings=result.settings||result;toast('平台配置已保存');rdRenderSettings(epoch);
  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'平台配置保存失败';}finally{save.disabled=false;}};return form;
+}
+
+function rdDeliveryBlock(){
+ const delivery=rdState.delivery||{};
+ const tip=el('span','rd-tooltip','?');
+ const panel=el('span','rd-tooltip-panel');
+ panel.append(el('span','rd-tooltip-lead','把这把公钥登记到各平台的账号下（账号级通用，有写权限的仓库都能推）：'));
+ for(const [site,path] of [['Gitee','头像 → 设置 → SSH公钥'],['GitHub','Settings → SSH and GPG keys'],['GitLab','头像 → Preferences → SSH Keys']]){
+  const row=el('span','rd-tooltip-row');row.append(el('b','',site),el('span','','  '+path));panel.append(row);
+ }
+ tip.append(panel);
+ const head=rdGroup('div','rd-delivery-head',el('span','rd-delivery-label','交付公钥'),tip);
+ if(!delivery.configured)return rdGroup('div','rd-delivery',head,el('p','guide','服务器尚未生成交付密钥，任务交付节点会跳过。'));
+ const copy=button('复制',async()=>{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(delivery.public_key);}
+  else{const area=el('textarea');area.value=delivery.public_key;document.body.append(area);area.select();document.execCommand('copy');area.remove();}
+  toast('公钥已复制');
+ },'text-button');
+ return rdGroup('div','rd-delivery',head,
+  rdGroup('div','rd-delivery-row',el('code','rd-delivery-key',delivery.public_key||''),copy),
+  el('p','guide',`交付远端 ${delivery.url||'未配置'} · 指纹 ${delivery.fingerprint||'未知'}`));
 }
 
 function rdRenderSettings(epoch){if(!rdState?.settingsPanel)return;rdState.settingsPanel.replaceChildren(rdSettingsForm(epoch));}
