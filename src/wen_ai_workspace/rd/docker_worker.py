@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+import itertools
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import stat
 import subprocess
 import tempfile
+import time
 
 from .cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
 from .delivery import CheckEvidence, DeliveryResult, ExecutionIdentity, deliver_task_branch, knowledge_candidate, run_fixed_checks
@@ -16,6 +19,66 @@ from .docker_host import ContainerHandle, DockerHost, DockerPolicy
 from .images import ImageCatalog, ImageInputs
 from .storage import ConflictError
 from .worker import NodeResult, SavedExecution
+
+
+LOG = logging.getLogger(__name__)
+_TRACE_LIMIT = 32 * 1024 * 1024
+
+
+class _WireTap:
+    """Record every byte crossing the CLI transport into the task trace file."""
+
+    def __init__(self, transport, stream, meta):
+        self._inner, self._stream = transport, stream
+        self._recorded = 0
+        self._truncated = False
+        self._write({'dir': 'meta', **meta})
+
+    @property
+    def handle(self):
+        return self._inner.handle
+
+    def _write(self, record):
+        line = (json.dumps(record, ensure_ascii=False) + '\n').encode('utf-8')
+        self._stream.write(line)
+        self._stream.flush()
+        self._recorded += len(line)
+
+    def _record(self, direction, data):
+        if self._truncated:
+            return
+        if self._recorded >= _TRACE_LIMIT:
+            self._write({'dir': 'meta', 'truncated': True})
+            self._truncated = True
+            return
+        self._write({'t': time.time(), 'dir': direction,
+                     'data': bytes(data).decode('utf-8', errors='replace')})
+
+    def write(self, data):
+        self._record('out', data)
+        self._inner.write(data)
+
+    def readline(self, timeout):
+        line = self._inner.readline(timeout)
+        if line:
+            self._record('in', line)
+        return line
+
+    def close_input(self):
+        self._write({'t': time.time(), 'dir': 'ctrl', 'op': 'close_input'})
+        self._inner.close_input()
+
+    def wait(self, timeout):
+        try:
+            code = self._inner.wait(timeout)
+        except (TimeoutError, subprocess.TimeoutExpired):
+            raise
+        self._write({'t': time.time(), 'dir': 'ctrl', 'op': 'exit', 'code': code})
+        return code
+
+    def stop_and_confirm(self):
+        self._write({'t': time.time(), 'dir': 'ctrl', 'op': 'stop_and_confirm'})
+        self._inner.stop_and_confirm()
 
 
 class DockerExecution:
@@ -162,24 +225,48 @@ class DockerExecution:
             private.unlink(missing_ok=True)
         marker.unlink()
 
-    def _command(self, context, image, argv, *, version=False, stdin=None):
+    def _trace(self, context, name):
+        directory = self._workspace(context.task['id']).parent / 'traces'
+        directory.mkdir(mode=0o700, exist_ok=True)
+        path = directory / f"{context.attempt['id']}-{name}.jsonl"
+        return path, path.open('ab')
+
+    def _publish_trace(self, context, kind, path):
+        try:
+            self.local.artifacts.publish_file(context.task['company'], context.task['id'], kind, path,
+                                              lease_token=context.lease['fencing_token'])
+        except Exception:
+            LOG.warning('链路日志工件发布失败 task=%s kind=%s', context.task['id'], kind)
+
+    def _command(self, context, image, argv, *, version=False, stdin=None, trace=None):
         session = self._session_dir(context.task, 'checks-home')
         transport = self._start(context, image, argv, session=session,
                                 environment={'HOME': '/rd-session', 'PATH': '/usr/bin:/bin'},
                                 policy=replace(self.policy, network='none'))
-        lines = []
-        if stdin is not None:
-            transport.write(stdin)
-        transport.close_input()
-        while True:
-            self._current(context)
-            item = transport.readline(timeout=1)
-            if item == b'':
-                break
-            if version and item and len(lines) < 12:
-                lines.append(item.decode('utf-8', errors='replace').strip())
-        code = transport.wait(timeout=10)
-        self._remove(context.task, transport.handle)
+        trace_stream = None
+        if trace is not None:
+            name, kind = trace
+            trace_path, trace_stream = self._trace(context, name)
+            transport = _WireTap(transport, trace_stream, {'task': context.task['id'], 'attempt': context.attempt['id'],
+                                                           'node': context.attempt['node'], 'name': name, 'argv': list(argv),
+                                                           'container': transport.handle.id, 'image': image.digest})
+        try:
+            if stdin is not None:
+                transport.write(stdin)
+            transport.close_input()
+            while True:
+                self._current(context)
+                item = transport.readline(timeout=1)
+                if item == b'':
+                    break
+                if version and item and len(lines) < 12:
+                    lines.append(item.decode('utf-8', errors='replace').strip())
+            code = transport.wait(timeout=10)
+            self._remove(context.task, transport.handle)
+        finally:
+            if trace_stream is not None:
+                trace_stream.close()
+                self._publish_trace(context, kind, trace_path)
         if not version:
             return code
         versions = [line for line in lines if re.fullmatch(r'[A-Za-z][A-Za-z -]{1,25} [0-9][0-9A-Za-z.()+ _-]{1,110}', line)]
@@ -206,7 +293,8 @@ class DockerExecution:
         if receipt is not None and (receipt['provider'], receipt['model'], receipt['image']) != (provider, model, image.digest):
             return NodeResult(pause_kind='execution_unavailable', evidence={'message': '执行器、模型或镜像变化，请先核对旧会话'})
         try:
-            version = receipt['version'] if receipt else self._command(context, image, (provider, '--version'), version=True)
+            version = receipt['version'] if receipt else self._command(
+                context, image, (provider, '--version'), version=True, trace=('version', 'cli_transcript'))
             session = self._session_dir(task, 'cli-home')
             environment = {'HOME': '/rd-session', 'PATH': '/usr/bin:/bin'}
             login = None
@@ -219,11 +307,16 @@ class DockerExecution:
                 (session / target).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 login = (credentials, '/rd-session/' + target)
             transport = None
+            trace_path, trace_stream = self._trace(context, 'cli')
 
             def launch(argv):
                 nonlocal transport
-                transport = self._start(context, image, argv, session=session, environment=environment,
-                                        policy=self.policy, mount_system_ca=not self.offline_fixture, login=login)
+                inner = self._start(context, image, argv, session=session, environment=environment,
+                                    policy=self.policy, mount_system_ca=not self.offline_fixture, login=login)
+                transport = _WireTap(inner, trace_stream, {'task': task['id'], 'attempt': context.attempt['id'],
+                                                           'node': 'execute', 'name': 'cli', 'argv': list(argv),
+                                                           'container': inner.handle.id, 'image': image.digest,
+                                                           'provider': provider, 'model': model})
                 return transport
 
             def save_session(session_id):
@@ -239,10 +332,15 @@ class DockerExecution:
                 prompt += f"\n负责人反馈：{review['feedback']}"
             if task.get('rework_used'):
                 prompt += '\n固定检查未通过。请检查之前的改动与验收条件并修复。'
-            CliRuntime().run(provider, model, prompt, launch, timeout_seconds=self.execution_timeout,
-                             session_id=receipt['id'] if receipt else None, authorize=lambda: self._current(context),
-                             on_session=save_session, on_event=lambda event: context.progress(
-                                 'cli_progress', {'event': event.kind}) if event.progress else None)
+            try:
+                CliRuntime().run(provider, model, prompt, launch, timeout_seconds=self.execution_timeout,
+                                 session_id=receipt['id'] if receipt else None, authorize=lambda: self._current(context),
+                                 on_session=save_session, on_event=lambda event: context.progress(
+                                     'cli_progress', {'event': event.kind}) if event.progress else None)
+            finally:
+                trace_stream.close()
+                if trace_path.stat().st_size > 0:
+                    self._publish_trace(context, 'cli_transcript', trace_path)
             if transport is None:
                 raise RuntimeError('执行容器未建立')
             self._remove(task, transport.handle)
@@ -280,9 +378,12 @@ class DockerExecution:
         image = self._image(context)
         if (info := self._artifact(context.task, 'cli_session')[0]) is None or info['image'] != image.digest:
             return NodeResult(pause_kind='execution_unavailable', evidence={'message': '检查环境发生变化，需重新执行并核对会话'})
+        sequence = itertools.count(1)
         result = run_fixed_checks(
             context.attempt['config'], identity=lambda: self._identity(context, image),
-            execute=lambda command: self._command(context, image, ('/bin/busybox', 'sh'), stdin=(command + '\n').encode()),
+            execute=lambda command: self._command(
+                context, image, ('/bin/busybox', 'sh'), stdin=(command + '\n').encode(),
+                trace=(f'check-{next(sequence)}', 'check_transcript')),
             authorize=lambda: self._current(context))
         report = self._publish(context, 'test_report', asdict(result))
         return NodeResult(status='succeeded' if result.passed else 'failed',

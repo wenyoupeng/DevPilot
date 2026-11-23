@@ -1,3 +1,4 @@
+import io
 import json
 import subprocess
 from collections import deque
@@ -5,6 +6,7 @@ from collections import deque
 import pytest
 
 from wen_ai_workspace.rd.cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
+from wen_ai_workspace.rd.docker_worker import _WireTap
 
 
 def encoded(value):
@@ -177,3 +179,19 @@ def test_revoked_permission_stops_running_transport():
     with pytest.raises(PermissionError):
         CliRuntime().run('codex', 'model', 'work', lambda _: transport, timeout_seconds=5, authorize=authorize)
     assert transport.stopped
+
+
+def test_wire_tap_records_full_cli_conversation():
+    stream = io.BytesIO()
+    transport = _WireTap(Transport(acp=True), stream, {'task': 'task-1', 'attempt': 'a-1'})
+    result = CliRuntime().run('devin', 'model', 'prompt-body', lambda _: transport, timeout_seconds=5)
+    assert result.session_id == 'session-123'
+    records = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert records[0]['dir'] == 'meta' and records[0]['attempt'] == 'a-1'
+    sent = [json.loads(item['data']) for item in records if item['dir'] == 'out']
+    assert [item['method'] for item in sent] == ['initialize', 'session/new', 'session/set_mode', 'session/prompt']
+    assert sent[-1]['params']['prompt'][0]['text'] == 'prompt-body'
+    received = [json.loads(item['data']) for item in records if item['dir'] == 'in']
+    assert any(item.get('result', {}).get('sessionId') == 'session-123' for item in received)
+    assert any(item.get('params', {}).get('update', {}).get('sessionUpdate') == 'tool_call' for item in received)
+    assert [item.get('op') for item in records if item['dir'] == 'ctrl'] == ['close_input', 'exit']
