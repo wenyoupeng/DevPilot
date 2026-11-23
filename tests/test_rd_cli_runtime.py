@@ -33,6 +33,8 @@ class Transport:
             result = {'sessionId': 'session-123'}
         elif method == 'session/load':
             result = {}
+        elif method == 'session/set_mode':
+            result = {}
         elif method == 'session/prompt':
             if self.permission:
                 self.lines.append(encoded({'jsonrpc': '2.0', 'id': 7, 'method': 'session/request_permission',
@@ -136,10 +138,10 @@ def test_devin_new_load_and_filtered_tool_events():
                               on_session=sessions.append, on_event=events.append)
     assert result.session_id == 'session-123' and sessions == ['session-123']
     assert [event.kind for event in events] == ['cli_tool'] and 'sensitive' not in repr(events)
-    assert [json.loads(data)['method'] for data in transport.writes] == ['initialize', 'session/new', 'session/prompt']
+    assert [json.loads(data)['method'] for data in transport.writes] == ['initialize', 'session/new', 'session/set_mode', 'session/prompt']
     resumed = Transport(acp=True)
     CliRuntime().run('devin', 'model', 'continue', lambda _: resumed, timeout_seconds=5, session_id='session-123')
-    assert [json.loads(data)['method'] for data in resumed.writes] == ['initialize', 'session/load', 'session/prompt']
+    assert [json.loads(data)['method'] for data in resumed.writes] == ['initialize', 'session/load', 'session/set_mode', 'session/prompt']
 
 
 def test_devin_unsupported_resume_and_permission_stop_the_process():
