@@ -446,12 +446,15 @@
 | [src/wen_ai_workspace/web/models.js](../src/wen_ai_workspace/web/models.js) | 运维入口：models。 |
 | [src/wen_ai_workspace/web/nav.js](../src/wen_ai_workspace/web/nav.js) | 双层分类导航、面板折叠、收藏与最近访问、Ctrl+K 全局功能搜索。 |
 | [src/wen_ai_workspace/web/proxy.js](../src/wen_ai_workspace/web/proxy.js) | 运维入口：proxy。 |
+| [src/wen_ai_workspace/web/rd.css](../src/wen_ai_workspace/web/rd.css) | 数字工作室办公室场景、抽屉与研发组表单样式。 |
+| [src/wen_ai_workspace/web/rd.js](../src/wen_ai_workspace/web/rd.js) | 研发组数据加载、抽屉编排与任务详情。 |
 | [src/wen_ai_workspace/web/retrieval.js](../src/wen_ai_workspace/web/retrieval.js) | 运维入口：retrieval。 |
 | [src/wen_ai_workspace/web/reviews.css](../src/wen_ai_workspace/web/reviews.css) | 运维入口：reviews。 |
 | [src/wen_ai_workspace/web/reviews.html](../src/wen_ai_workspace/web/reviews.html) | 运维入口：reviews。 |
 | [src/wen_ai_workspace/web/reviews.js](../src/wen_ai_workspace/web/reviews.js) | 运维入口：reviews。 |
 | [src/wen_ai_workspace/web/skills.css](../src/wen_ai_workspace/web/skills.css) | 运维入口：skills。 |
 | [src/wen_ai_workspace/web/skills.js](../src/wen_ai_workspace/web/skills.js) | 运维入口：skills。 |
+| [src/wen_ai_workspace/web/studio.js](../src/wen_ai_workspace/web/studio.js) | 数字工作室办公室场景、小人 SVG、抽屉外壳与选择式控件。 |
 | [src/wen_ai_workspace/web/style.css](../src/wen_ai_workspace/web/style.css) | 管理台与会话页面的响应式样式。 |
 | [src/wen_ai_workspace/web/ui.js](../src/wen_ai_workspace/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |
 | [tests/conftest.py](../tests/conftest.py) | 验证 conftest 的行为和异常边界。 |

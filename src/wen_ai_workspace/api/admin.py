@@ -106,7 +106,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'rd.js', 'rd.css', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'rd.js', 'rd.css', 'studio.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name, media_type='text/javascript' if name.endswith('.js') else 'text/css')
 

@@ -3,6 +3,8 @@
 /*
  * 研发组页面只读取请求时快照。页面没有后台轮询，所有刷新、翻页、恢复和取消
  * 都由用户触发，避免把协议测试误显示成实时执行结果。
+ * 「数字工作室」把员工渲染成办公室工位上的小人，点小人打开抽屉完成
+ * 派活、看任务、改配置；小人动画只是对上次读取快照的表现（见 studio.js）。
  */
 let rdEpoch=0,rdState=null;
 
@@ -42,9 +44,16 @@ const RD_NODE_LABELS={
  checks:'固定检查',human:'人工处理',delivery:'交付结果',knowledge:'知识沉淀',cleanup:'清理环境'
 };
 const RD_STATUS_BADGES={succeeded:'',running:'board',queued:'gray',not_started:'gray',waiting_approval:'warn',waiting_user:'warn',waiting_info:'warn',failed:'bad',cancelling:'warn',cancelled:'gray',skipped:'gray'};
+const RD_DRAWER_TABS=[['assign','派活'],['tasks','任务'],['config','配置']];
+const RD_PROMPT_PHRASES=['改动尽量小，不做无关重构','先补测试，再改实现','提交说明使用中文'];
+let rdDrawerSeq=0;
 
 function disposeRD(){
  rdEpoch++;
+ if(rdState){
+  if(rdState.idleTimer)clearInterval(rdState.idleTimer);
+  if(rdState.drawer)rdState.drawer.close();
+ }
  rdState=null;
 }
 
@@ -116,6 +125,12 @@ function rdPanel(title,content,actions){
  if(content)cardNode.append(content);return cardNode;
 }
 
+function rdFormGroup(title,note){
+ const group=el('section','rd-form-group');
+ group.append(el('h3','',title));if(note)group.append(el('p','muted',note));
+ return group;
+}
+
 function rdEmployeeSummary(employee){
  const counts=employee.summary||{};
  const waiting=(counts.waiting_approval||0)+(counts.waiting_user||0)+(counts.waiting_info||0);
@@ -129,41 +144,6 @@ function rdNormalizeEmployees(data){
  return {employees,projects};
 }
 
-async function rdLoadEmployees(epoch){
- const data=await api('rd/employees');if(!rdAlive(epoch))return;
- const normalized=rdNormalizeEmployees(data);rdState.employees=normalized.employees;rdState.projects=normalized.projects;
- rdRenderEmployeeList();
- if(rdState.selectedEmployee){const found=rdState.employees.find(x=>rdEmployeeId(x)===rdState.selectedEmployee);if(found)await rdLoadEmployee(found,epoch);else{rdState.selectedEmployee=null;rdState.selectedTask=null;rdState.taskDetail=null;rdState.timelineEvents=[];rdState.timelineCursor=null;rdState.timelineCanPage=false;rdRenderEmptyEmployee();}}
- else rdRenderEmptyEmployee();
-}
-
-function rdEmployeeListNode(employee){
- const id=rdEmployeeId(employee),row=button('',()=>rdSelectEmployee(id),'rd-employee-row'+(id===rdState.selectedEmployee?' selected':''));
- row.type='button';row.setAttribute('aria-pressed',String(id===rdState.selectedEmployee));row.dataset.employee=id;
- const title=rdValue(employee.name||employee.title||employee.project_name||employee.project_id||'研发员工'),project=rdValue(employee.project_name||employee.project||employee.project_id||'未绑定项目');
- const status=employee.status||employee.state;const projectBadge=status?rdBadge(status):badge(employee.project_authorized===false?'授权已撤销':'已配置',employee.project_authorized===false?'warn':'board');
- row.append(el('strong','',title),projectBadge,el('small','',project),el('span','rd-employee-summary',rdEmployeeSummary(employee)));
- return row;
-}
-
-function rdRenderEmployeeList(){
- const list=rdState.employeeList;if(!list)return;list.replaceChildren();
- if(!rdState.employees.length){list.append(el('p','empty','还没有研发员工，请先绑定一个已登记项目。'));return;}
- for(const employee of rdState.employees)list.append(rdEmployeeListNode(employee));
-}
-
-function rdRenderEmptyEmployee(){
- if(!rdState.detail)return;
- if(!rdState.employees.length){rdState.detail.replaceChildren(rdNewEmployeePanel(rdEpoch));return;}
- const empty=el('div','rd-empty-state');empty.append(el('h2','','选择一名员工'),el('p','muted','查看配置、创建任务，或从左侧新建研发员工。'));rdState.detail.replaceChildren(empty);
-}
-
-function rdProjectOptions(projects,current){
- const options=[{value:'',label:'选择已登记项目'}];
- for(const project of projects){const value=rdProjectId(project);if(!value)continue;options.push({value,label:rdProjectName(project)});}
- const selected=options.some(x=>x.value===current)?current:'';return {options,selected};
-}
-
 function rdOptionItems(items,selected=[]){
  const values=new Set(),options=[];
  for(const item of items||[]){
@@ -175,14 +155,6 @@ function rdOptionItems(items,selected=[]){
  return options;
 }
 
-function rdSelectOptions(control,items,selected,empty='请选择'){
- const previous=rdValue(selected),options=rdOptionItems(items,previous?[previous]:[]);
- control.replaceChildren();
- const blank=el('option','',options.length?empty:'暂无可用选项');blank.value='';control.append(blank);
- for(const item of options){const option=el('option','',item.label);option.value=item.value;control.append(option);}
- control.value=previous||'';
-}
-
 function rdChoices(label,name,items,selected=[]){
  const wrapper=el('fieldset','rd-choice-field'),legend=el('legend','',label),choices=el('div','rd-choice-list');
  wrapper.append(legend,choices);
@@ -190,7 +162,8 @@ function rdChoices(label,name,items,selected=[]){
  if(!options.length)choices.append(el('p','muted rd-choice-empty','暂无可选项'));
  for(const option of options){
   const row=el('label','rd-choice'),input=el('input');input.type='checkbox';input.name=name;input.value=option.value;input.checked=chosen.has(option.value);
-  row.append(input,el('span','',option.label));choices.append(row);
+  const check=el('span','rd-choice-check');check.setAttribute('aria-hidden','true');check.append(icon('check',11));
+  row.append(input,check,el('span','',option.label));choices.append(row);
  }
  return {wrapper,values:()=>Array.from(choices.querySelectorAll('input:checked'),input=>input.value)};
 }
@@ -214,137 +187,246 @@ async function rdLoadOptions(epoch){
  rdState.options=data;
 }
 
-function rdEmployeeForm(employee,epoch){
- const editing=!!employee?.id,value=editing?employee:{...(rdState.options?.defaults?.employee||{}),...(employee||{})};
- const editingId=rdEmployeeId(value),selectionAtStart=rdState.selectedEmployee;const form=el('form','rd-form rd-employee-form');const fields=el('div','form-grid');
- const currentProject=rdValue(value.project_id||value.project?.id||value.project||(!editing&&rdState.projects.length===1?rdProjectId(rdState.projects[0]):''));const project=rdProjectOptions(rdState.projects,currentProject);
- if(value.project_authorized===false&&currentProject&&!project.options.some(item=>item.value===currentProject)){project.options.splice(1,0,{value:currentProject,label:rdValue(value.project_name||currentProject)+'（授权已撤销）'});project.selected=currentProject;}
- const projectField=rdControl('所属 Git 项目','project_id',project.selected,{select:true,options:project.options,required:true});fields.append(projectField.wrapper);
- const memoryField=rdControl('Memory','memory',value.memory,{multiline:true,rows:5});fields.append(memoryField.wrapper);
- const promptField=rdControl('Prompt','prompt',value.prompt,{multiline:true,rows:5});fields.append(promptField.wrapper);
- const branchField=rdControl('基线分支','baseline_branch','',{select:true});fields.append(branchField.wrapper);
- const execField=rdControl('默认执行器','executor','',{select:true});fields.append(execField.wrapper);
- const modelField=rdControl('默认模型','model','',{select:true});fields.append(modelField.wrapper);
- form.append(fields);
- const toolsField=rdChoices('允许工具','tools',rdAuthorized('allowed_tools',rdState.options?.tools),value.tools||[]);
- const skillsField=rdChoices('允许 Skills','skills',rdAuthorized('allowed_skills',rdState.options?.skills),value.skills||[]);
- const checksField=rdControl('固定检查','check_commands','',{select:true});
- const discoveryNote=el('p','guide');
- form.append(toolsField.wrapper,skillsField.wrapper,checksField.wrapper,discoveryNote);
- if((rdState.options?.tools||[]).length||(rdState.options?.skills||[]).length){
-  form.append(rdGroup('div','guide',button('在平台配置中授权工具与 Skills',()=>navigate('rd-settings'),'text-button')));
+/* ---------- 办公室地板 ---------- */
+
+async function rdLoadEmployees(epoch){
+ const data=await api('rd/employees');if(!rdAlive(epoch))return;
+ const normalized=rdNormalizeEmployees(data);
+ rdState.employees=normalized.employees;rdState.projects=normalized.projects;rdState.readAt=new Date();
+ rdRenderFloor();
+ if(rdState.selectedEmployee){
+  const found=rdState.employees.find(x=>rdEmployeeId(x)===rdState.selectedEmployee);
+  if(found)await rdLoadEmployee(found,epoch);
+  else{rdState.selectedEmployee=null;rdState.selectedTask=null;rdState.taskDetail=null;rdState.timelineEvents=[];rdState.timelineCursor=null;rdState.timelineCanPage=false;rdCloseDrawer();}
  }
- let checkProfiles=[];
- function updateProject(initial=false){
-  const info=rdProjectCatalog(projectField.control.value),branches=info.branches||[];
-  discoveryNote.textContent=projectField.control.value&&info.repository_status!=='available'
-   ?'服务器尚未找到该项目的工作目录，暂时无法列出分支。':'';
-  rdSelectOptions(branchField.control,branches,initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'','选择分支');
-  checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];
-  const saved=Array.isArray(value.check_commands)?value.check_commands:[];
-  if(initial&&saved.length&&!checkProfiles.some(item=>JSON.stringify(item.commands)===JSON.stringify(saved)))
-   checkProfiles.push({id:'saved',label:'已保存的检查命令',commands:saved});
-  const picked=initial&&saved.length?checkProfiles.find(item=>JSON.stringify(item.commands)===JSON.stringify(saved))?.id:checkProfiles[0]?.id;
-  rdSelectOptions(checksField.control,checkProfiles,picked||'','选择检查方式');
- }
- rdSelectOptions(execField.control,rdExecutorOptions(value.executor),value.executor||'','选择执行器');
- const updateModels=(selected)=>rdSelectOptions(modelField.control,rdModels(execField.control.value,selected),selected||'','选择模型');
- updateModels(value.model||value.default_model||'');
- execField.control.onchange=()=>updateModels(rdModels(execField.control.value)[0]?.value||'');
- projectField.control.onchange=()=>updateProject(false);
- updateProject(true);
- const limits=el('div','form-grid');
- const reworkField=rdControl('默认代码返工次数','rework_limit',value.rework_limit,{type:'number',min:0,step:1});limits.append(reworkField.wrapper);
- const concurrencyField=rdControl('员工并发上限','concurrency_limit',value.concurrency_limit,{type:'number',min:1,step:1});limits.append(concurrencyField.wrapper);form.append(limits);
- const {actions,save}=rdFormActions(value.id?'保存员工配置':'创建研发员工');
- form.onsubmit=async event=>{
-  event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
-  try{
-   const body={project_id:projectField.control.value,memory:memoryField.control.value,prompt:promptField.control.value,
-    tools:toolsField.values(),skills:skillsField.values(),check_commands:checkProfiles.find(item=>item.id===checksField.control.value)?.commands||[]};
-   if(branchField.control.value.trim())body.baseline_branch=branchField.control.value.trim();
-   if(execField.control.value.trim())body.executor=execField.control.value.trim();
-   if(modelField.control.value.trim())body.model=modelField.control.value.trim();
-   const rework=rdNumber(reworkField.control.value),concurrency=rdNumber(concurrencyField.control.value);
-   if(rework!==undefined)body.rework_limit=rework;if(concurrency!==undefined)body.concurrency_limit=concurrency;
-   const result=await api('rd/employees',body);if(!rdAlive(epoch))return;if(editingId?rdState.selectedEmployee!==editingId:rdState.selectedEmployee!==selectionAtStart)return;
-   const saved=result.employee||result;toast(value.id?'员工配置已保存':'研发员工已创建');
-   const id=rdEmployeeId(saved)||projectField.control.value;rdState.selectedEmployee=id;await rdLoadEmployees(epoch);
-  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'保存研发员工失败';}finally{if(rdAlive(epoch))save.disabled=false;}
- };
- form.append(actions);return form;
 }
 
-function rdFormError(form){let error=$('.rd-form-error',form);if(!error){error=el('p','error rd-form-error');form.insertBefore(error,form.firstChild);}error.textContent='';return error;}
-
-function rdTaskForm(employee,epoch){
- const form=el('form','rd-form rd-task-form');const fields=el('div','form-grid');
- let lastRequest=null;
- const requirements=rdControl('需求','requirements','',{multiline:true,rows:7,required:true});fields.append(requirements.wrapper);
- const acceptance=rdControl('验收条件','acceptance','',{multiline:true,rows:7,required:true});fields.append(acceptance.wrapper);form.append(fields);
- const overridesTitle=el('h3','rd-subheading','本次任务覆盖配置（可选）');form.append(overridesTitle);
- const overrides=el('div','form-grid');
- const exec=rdControl('执行器','override_executor','',{select:true});rdSelectOptions(exec.control,rdExecutorOptions(),'','沿用员工配置');overrides.append(exec.wrapper);
- const model=rdControl('模型','override_model','',{select:true});rdSelectOptions(model.control,rdModels(employee.executor),'','沿用员工配置');overrides.append(model.wrapper);
- exec.control.onchange=()=>rdSelectOptions(model.control,rdModels(exec.control.value||employee.executor),'','沿用员工配置');
- const tools=rdChoices('工具','override_tools',rdAuthorized('allowed_tools',rdState.options?.tools),[]);overrides.append(tools.wrapper);
- const skills=rdChoices('Skills','override_skills',rdAuthorized('allowed_skills',rdState.options?.skills),[]);overrides.append(skills.wrapper);
- const rework=rdControl('返工次数','override_rework_limit','',{type:'number',min:0,step:1});overrides.append(rework.wrapper);form.append(overrides);
- const {actions,save}=rdFormActions('创建任务');form.append(actions);
- form.onsubmit=async event=>{
-  event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
-  try{
-   const overridesBody={};if(exec.control.value)overridesBody.executor=exec.control.value;if(model.control.value)overridesBody.model=model.control.value;
-   if(tools.values().length)overridesBody.tools=tools.values();if(skills.values().length)overridesBody.skills=skills.values();
-   const limit=rdNumber(rework.control.value);if(limit!==undefined)overridesBody.rework_limit=limit;
-   const body={requirements:requirements.control.value,acceptance:acceptance.control.value,overrides:overridesBody};
-   const fingerprint=JSON.stringify(body);
-   if(lastRequest?.fingerprint!==fingerprint)lastRequest={fingerprint,id:rdRequestId()};
-   const employeeId=rdEmployeeId(employee);
-   const result=await api('rd/employees/'+encodeURIComponent(employeeId)+'/tasks',{...body,request_id:lastRequest.id});
-   if(!rdAlive(epoch)||rdState.selectedEmployee!==employeeId)return;
-   lastRequest=null;toast('任务已提交，状态以任务详情为准');form.reset();
-   const taskId=rdTaskId(result.task);rdState.selectedTask=taskId;await rdLoadEmployee(employee,epoch);
-   if(rdAlive(epoch)&&rdState.selectedTask===taskId)await rdLoadTask(taskId,epoch);
-  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'创建任务失败';}finally{if(rdAlive(epoch))save.disabled=false;}
- };
- return form;
+function rdRenderFloor(){
+ const floor=rdState?.floor;if(!floor)return;
+ const idleMem={};
+ for(const desk of floor.querySelectorAll('.studio-desk[data-state="idle"]'))
+  idleMem[desk.dataset.employee]={idle:desk.dataset.idle,next:desk._idleNext};
+ floor.replaceChildren();
+ for(const employee of rdState.employees){
+  const desk=studioDesk(employee,(emp,node)=>rdOpenEmployee(emp,node));
+  const mem=idleMem[rdEmployeeId(employee)];
+  if(mem&&desk.dataset.state==='idle'&&mem.idle){
+   desk.dataset.idle=mem.idle;if(mem.next)desk._idleNext=mem.next;
+   const bubble=desk.querySelector('.studio-bubble');if(bubble)bubble.textContent=STUDIO_IDLE_BUBBLES[mem.idle]||mem.idle;
+  }
+  floor.append(desk);
+ }
+ floor.append(studioEmptyDesk(desk=>rdOpenNewEmployee(desk)));
+ rdMarkFloor();
+ if(rdState.guide)rdState.guide.hidden=rdState.employees.length>0;
+ if(rdState.readAtNode)rdState.readAtNode.textContent=rdState.readAt?'状态读取于 '+rdState.readAt.toLocaleTimeString('zh-CN',{hour12:false}):'尚未读取';
 }
 
-function rdRequestId(){
- if(globalThis.crypto?.randomUUID)return crypto.randomUUID();return 'rd-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+/* 只刷新地板：任务状态变化后重读快照更新工位小人；员工抽屉开着时同步徽标与汇总，不重建抽屉内容。失败静默。 */
+async function rdRefreshFloor(epoch){
+ try{
+  const data=await api('rd/employees');if(!rdAlive(epoch))return;
+  const normalized=rdNormalizeEmployees(data);
+  rdState.employees=normalized.employees;rdState.projects=normalized.projects;rdState.readAt=new Date();
+  rdRenderFloor();
+  const d=rdState.drawer;
+  if(d?.kind==='employee'){
+   const found=rdState.employees.find(x=>rdEmployeeId(x)===d.employeeId);
+   if(found){const derived=studioDerive(found);d.badgeHost?.replaceChildren(badge(derived.badge[0],derived.badge[1]));if(d.subHost)d.subHost.textContent=rdEmployeeSummary(found);}
+  }
+ }catch{/* 地板刷新失败不打断当前操作 */}
+}
+
+function rdMarkFloor(){
+ if(!rdState?.floor)return;
+ for(const desk of rdState.floor.querySelectorAll('.studio-desk'))
+  desk.classList.toggle('open',desk.dataset.employee===rdState.selectedEmployee&&rdState.drawer?.kind==='employee');
+}
+
+/* ---------- 抽屉 ---------- */
+
+function rdCloseDrawer(){if(rdState?.drawer)rdState.drawer.close();}
+
+/* 抽屉关闭后的焦点归还：trigger 可能已脱离文档（地板重建），按选择器找当前地板上的对应控件。 */
+function rdDrawerFocus(trigger,selectors=[]){
+ if(trigger&&trigger.isConnected){trigger.focus();return;}
+ for(const sel of selectors){
+  if(!sel)continue;const node=document.querySelector(sel);
+  if(node&&node.isConnected){node.focus();return;}
+ }
+ const first=rdState?.floor?.querySelector('.studio-desk');if(first&&first.isConnected)first.focus();
+}
+
+function rdDrawerHead(title,subtitle,extra){
+ const head=el('div','studio-drawer-head');
+ const heading=el('h2','',title);heading.tabIndex=-1;
+ const titleWrap=rdGroup('div','studio-drawer-title',heading);
+ const subHost=el('p','studio-drawer-sub',subtitle||'');titleWrap.append(subHost);
+ const actions=el('div','studio-drawer-actions');
+ if(extra)actions.append(extra);
+ head.append(titleWrap,actions);
+ return {head,titleWrap,subHost,actions,heading};
+}
+
+function rdOpenEmployee(employee,trigger,initialTab){
+ if(!rdAlive(rdEpoch))return;
+ const id=rdEmployeeId(employee);if(!id)return;
+ rdCloseDrawer();
+ const name=rdValue(employee.project_name||employee.project_id||'研发员工'),looks=studioLooks(id);
+ const derived=studioDerive(employee);
+ rdState.selectedTask=null;rdState.taskDetail=null;rdState.timelineEvents=[];rdState.timelineCursor=null;rdState.timelineCanPage=false;
+ const waiting=(employee.summary?.waiting_approval||0)+(employee.summary?.waiting_user||0)+(employee.summary?.waiting_info||0);
+ rdState.drawerTab=initialTab||(waiting>0?'tasks':'assign');
+ const shell=studioDrawer('同事 · '+name,{onClose:()=>{
+  if(!rdState)return;
+  rdState.drawer=null;rdState.detail=null;rdState.selectedEmployee=null;rdState.selectedTask=null;rdState.taskDetail=null;
+  rdMarkFloor();
+  rdDrawerFocus(trigger,['.studio-desk[data-employee="'+CSS.escape(id)+'"]']);
+ }});
+ const reread=button('重新读取',()=>{const current=rdState?.employeeDetail||employee;rdLoadEmployee(current,rdEpoch);},'secondary');
+ const {head,titleWrap,subHost,actions,heading}=rdDrawerHead(name,rdEmployeeSummary(employee),reread);
+ const bust=el('span','studio-bust');bust.setAttribute('aria-hidden','true');bust.append(studioSceneSvg(looks.style,{bust:true}));
+ bust.style.setProperty('--shirt',looks.shirt);bust.style.setProperty('--hair',looks.hair);bust.style.setProperty('--skin',looks.skin);
+ const badgeHost=el('span','studio-drawer-badge');badgeHost.append(badge(derived.badge[0],derived.badge[1]));
+ head.prepend(bust);titleWrap.append(badgeHost);
+ actions.append(iconButton('close','关闭',()=>shell.close()));
+ const seq=++rdDrawerSeq;
+ const tabBar=el('div','studio-tabs');tabBar.setAttribute('role','tablist');tabBar.setAttribute('aria-label','员工面板');
+ const panes={},paneWrap=el('div','studio-panes'),tabIds={};
+ for(const [key] of RD_DRAWER_TABS){
+  const pane=el('div','studio-pane');pane.setAttribute('role','tabpanel');pane.id='rd-pane-'+key+'-'+seq;
+  tabIds[key]='rd-tab-'+key+'-'+seq;pane.setAttribute('aria-labelledby',tabIds[key]);
+  panes[key]=pane;paneWrap.append(pane);
+ }
+ tabBar.onkeydown=event=>{
+  const keys=RD_DRAWER_TABS.map(x=>x[0]),index=keys.indexOf(rdState.drawerTab);let next=null;
+  if(event.key==='ArrowRight')next=keys[(index+1)%keys.length];
+  else if(event.key==='ArrowLeft')next=keys[(index+keys.length-1)%keys.length];
+  else if(event.key==='Home')next=keys[0];else if(event.key==='End')next=keys[keys.length-1];
+  if(next){event.preventDefault();rdSetTab(next);rdState.drawer?.tabButtons?.[next]?.focus();}
+ };
+ shell.box.append(head,tabBar,paneWrap);
+ document.body.append(shell.scrim,shell.box);
+ rdState.drawer={...shell,kind:'employee',employeeId:id,panes,tabBar,tabIds,badgeHost,subHost,tabButtons:{}};
+ rdState.detail=paneWrap;rdState.selectedEmployee=id;
+ rdMarkFloor();
+ rdRenderDrawerTabs();
+ rdLoadEmployee(employee,rdEpoch);
+ heading.focus();
+}
+
+function rdSetTab(key){
+ if(!rdState)return;rdState.drawerTab=key;rdRenderDrawerTabs();
+}
+
+function rdRenderDrawerTabs(){
+ const d=rdState?.drawer;if(!d||d.kind!=='employee')return;
+ d.tabBar.replaceChildren();d.tabButtons={};
+ const taskCount=(rdState.employeeTasks||[]).length;
+ for(const [key,label] of RD_DRAWER_TABS){
+  const text=key==='tasks'&&taskCount?'任务（'+taskCount+'）':label;
+  const tab=el('button','studio-tab'+(key===rdState.drawerTab?' active':''),text);
+  tab.type='button';tab.setAttribute('role','tab');tab.id=d.tabIds[key];
+  tab.setAttribute('aria-selected',String(key===rdState.drawerTab));
+  tab.setAttribute('aria-controls',d.panes[key].id);
+  tab.onclick=()=>rdSetTab(key);
+  d.tabBar.append(tab);d.tabButtons[key]=tab;
+ }
+ for(const [key,pane] of Object.entries(d.panes))pane.hidden=key!==rdState.drawerTab;
+}
+
+function rdRenderLoadingEmployee(){
+ const d=rdState?.drawer;if(!d||d.kind!=='employee')return;
+ for(const pane of Object.values(d.panes))pane.replaceChildren(el('p','empty','正在读取员工详情…'));
+}
+function rdRenderEmployeeError(message){
+ const d=rdState?.drawer;if(!d||d.kind!=='employee')return;
+ for(const pane of Object.values(d.panes))pane.replaceChildren();
+ d.panes.tasks.append(el('p','error rd-block-error',message));
+}
+
+function rdRenderTasksPane(epoch){
+ const d=rdState?.drawer;if(!d||d.kind!=='employee')return;
+ const pane=d.panes.tasks;pane.replaceChildren();
+ if(rdState.taskDetail){
+  const back=button('← 返回任务列表',()=>{
+   rdState.taskDetail=null;rdState.selectedTask=null;rdState.timelineEvents=[];rdState.timelineCursor=null;rdState.timelineCanPage=false;
+   rdRenderTasksPane(rdEpoch);
+  },'text-button rd-back');
+  pane.append(back,rdTaskDetailPanel(epoch));return;
+ }
+ const tasks=Array.isArray(rdState.employeeTasks)?rdState.employeeTasks:[];
+ if(!tasks.length){pane.append(el('p','empty','该员工还没有任务。'));return;}
+ const list=el('div','rd-task-list');
+ for(const task of tasks)list.append(rdTaskRow(task,epoch));
+ pane.append(list);
+}
+
+function rdRenderEmployeeDetail(epoch){
+ const d=rdState?.drawer;if(!d||d.kind!=='employee')return;
+ const employee=rdState.employeeDetail||{};
+ const derived=studioDerive(employee);
+ d.badgeHost.replaceChildren(badge(derived.badge[0],derived.badge[1]));
+ d.subHost.textContent=rdEmployeeSummary(employee);
+ if(employee.project_authorized===false)
+  d.panes.assign.replaceChildren(el('p','guide','该员工绑定的项目当前已撤销授权，只能查看历史任务与执行记录。'));
+ else d.panes.assign.replaceChildren(rdTaskForm(employee,epoch));
+ d.panes.config.replaceChildren(rdEmployeeForm(employee,epoch));
+ rdRenderTasksPane(epoch);
+ rdRenderDrawerTabs();
 }
 
 async function rdLoadEmployee(employee,epoch){
- const id=rdEmployeeId(employee);if(!id)return;rdState.selectedEmployee=id;rdRenderEmployeeList();rdRenderLoadingEmployee();
- try{const data=await api('rd/employees/'+encodeURIComponent(id));if(!rdAlive(epoch)||rdState.selectedEmployee!==id)return;rdState.employeeDetail=data.employee||employee;rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];rdRenderEmployeeDetail(epoch);}
- catch(err){if(rdAlive(epoch)&&rdState.selectedEmployee===id)rdRenderEmployeeError(err.message||'员工详情读取失败');}
+ const id=rdEmployeeId(employee);if(!id)return;
+ rdState.selectedEmployee=id;rdMarkFloor();rdRenderLoadingEmployee();
+ try{
+  const data=await api('rd/employees/'+encodeURIComponent(id));
+  if(!rdAlive(epoch)||rdState.selectedEmployee!==id)return;
+  rdState.employeeDetail=data.employee||employee;rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];
+  rdRenderEmployeeDetail(epoch);
+ }catch(err){if(rdAlive(epoch)&&rdState.selectedEmployee===id)rdRenderEmployeeError(err.message||'员工详情读取失败');}
 }
 
-function rdSelectEmployee(id){
- const employee=rdState?.employees?.find(x=>rdEmployeeId(x)===id);if(!employee)return;
- rdState.selectedTask=null;rdState.taskDetail=null;rdState.timelineEvents=[];rdState.timelineCursor=null;rdState.timelineCanPage=false;
- rdLoadEmployee(employee,rdEpoch);
+function rdOpenNewEmployee(trigger){
+ if(!rdAlive(rdEpoch))return;
+ rdCloseDrawer();
+ const shell=studioDrawer('招一位新同事',{onClose:()=>{
+  if(!rdState)return;rdState.drawer=null;
+  rdDrawerFocus(trigger,['.studio-desk-empty']);
+ }});
+ const {head,actions,heading}=rdDrawerHead('招一位新同事','绑定一个已登记的 Git 项目，一位同事负责一个项目。');
+ actions.append(iconButton('close','关闭',()=>shell.close()));
+ const body=el('div','studio-drawer-body');body.append(rdEmployeeForm({},rdEpoch));
+ shell.box.append(head,body);
+ document.body.append(shell.scrim,shell.box);
+ rdState.drawer={...shell,kind:'new'};
+ heading.focus();
 }
 
-function rdRenderLoadingEmployee(){if(rdState.detail)rdState.detail.replaceChildren(el('p','empty','正在读取员工详情…'));}
-function rdRenderEmployeeError(message){if(rdState.detail)rdState.detail.replaceChildren(el('p','error rd-block-error',message));}
-
-function rdRenderEmployeeDetail(epoch){
- const employee=rdState.employeeDetail||{};const detail=rdState.detail;detail.replaceChildren();
- const name=rdValue(employee.name||employee.title||employee.project_name||employee.project_id||'研发员工'),project=rdValue(employee.project_name||employee.project||employee.project_id||'未绑定项目');
- const titleActions=el('div','actions');titleActions.append(button('重新读取',()=>rdLoadEmployee(employee,epoch),'secondary'));
- const head=rdPanel(name,el('p','muted','项目 · '+project),titleActions);head.classList.add('rd-detail-head');detail.append(head);
- const config=rdPanel('员工配置',rdEmployeeForm(employee,epoch));detail.append(config);
- if(employee.project_authorized===false){
-  const blocked=rdPanel('创建任务',el('p','guide','该员工绑定的项目当前已撤销授权，只能查看历史任务与执行记录。'));detail.append(blocked);
- }else detail.append(rdPanel('创建任务',rdTaskForm(employee,epoch)));
- const tasks=Array.isArray(rdState.employeeTasks)?rdState.employeeTasks:[];const taskList=el('div','rd-task-list');
- if(!tasks.length)taskList.append(el('p','empty','该员工还没有任务。'));
- for(const task of tasks)taskList.append(rdTaskRow(task,epoch));
- const taskCard2=rdPanel('任务记录',taskList);detail.append(taskCard2);
- if(rdState.taskDetail)detail.append(rdTaskDetailPanel(epoch));
+async function rdOpenRules(trigger,{returnTo}={}){
+ if(!rdAlive(rdEpoch))return;
+ rdCloseDrawer();
+ const shell=studioDrawer('办公室规则',{onClose:()=>{
+  if(!rdState)return;rdState.drawer=null;
+  if(returnTo==='new'){rdOpenNewEmployee(null);return;}
+  if(returnTo){
+   const found=(rdState.employees||[]).find(x=>rdEmployeeId(x)===returnTo);
+   if(found){rdOpenEmployee(found,null,'config');return;}
+  }
+  rdDrawerFocus(trigger,['.rd-rules-btn']);
+ }});
+ const {head,actions,heading}=rdDrawerHead('办公室规则','对所有同事生效的执行范围与运行参数。');
+ actions.append(iconButton('close','关闭',()=>shell.close()));
+ const body=el('div','studio-drawer-body');body.append(el('p','empty','正在读取平台配置…'));
+ shell.box.append(head,body);
+ document.body.append(shell.scrim,shell.box);
+ rdState.drawer={...shell,kind:'rules'};
+ rdState.settingsPanel=body;
+ heading.focus();
+ await rdLoadSettings(rdEpoch);
 }
+
+/* ---------- 任务 ---------- */
 
 function rdTaskRow(task,epoch){
  const id=rdTaskId(task),row=button('',()=>rdLoadTask(id,epoch),'rd-task-row'+(id===rdState.selectedTask?' selected':''));row.type='button';row.setAttribute('aria-pressed',String(id===rdState.selectedTask));
@@ -353,9 +435,15 @@ function rdTaskRow(task,epoch){
 }
 
 async function rdLoadTask(id,epoch){
- if(!id)return;rdState.selectedTask=id;rdRenderEmployeeList();
- try{const data=await api('rd/tasks/'+encodeURIComponent(id));if(!rdAlive(epoch)||rdState.selectedTask!==id)return;rdState.taskDetail=data;rdState.timelineEvents=Array.isArray(data.events)?data.events.slice():[];rdState.timelineCursor=data.next_cursor??data.next??null;rdState.timelineCanPage=rdState.timelineEvents.length>=50&&rdState.timelineCursor!==null&&rdState.timelineCursor!==undefined;rdRenderEmployeeDetail(epoch);}
- catch(err){if(rdAlive(epoch)&&rdState.selectedTask===id)toast(err.message||'任务详情读取失败');}
+ if(!id)return;rdState.selectedTask=id;rdMarkFloor();
+ try{
+  const data=await api('rd/tasks/'+encodeURIComponent(id));
+  if(!rdAlive(epoch)||rdState.selectedTask!==id)return;
+  rdState.taskDetail=data;rdState.timelineEvents=Array.isArray(data.events)?data.events.slice():[];
+  rdState.timelineCursor=data.next_cursor??data.next??null;
+  rdState.timelineCanPage=rdState.timelineEvents.length>=50&&rdState.timelineCursor!==null&&rdState.timelineCursor!==undefined;
+  rdRenderTasksPane(epoch);rdRenderDrawerTabs();
+ }catch(err){if(rdAlive(epoch)&&rdState.selectedTask===id)toast(err.message||'任务详情读取失败');}
 }
 
 async function rdCancelTask(id,epoch){
@@ -364,6 +452,7 @@ async function rdCancelTask(id,epoch){
   await api('rd/tasks/'+encodeURIComponent(id)+'/cancel',{});
   if(!rdAlive(epoch)||rdState.selectedTask!==id)return;
   toast('已请求取消任务');
+  await rdRefreshFloor(epoch);
   await rdLoadTask(id,epoch);
  }catch(err){if(rdAlive(epoch))toast(err.message||'取消任务失败');}
 }
@@ -380,11 +469,11 @@ function rdTaskDetailPanel(epoch){
  const delivery=task.delivery_status||data.delivery_status,knowledge=task.knowledge_status||data.knowledge_status;
  if(delivery||knowledge){const states=el('div','rd-detail-grid');if(delivery)states.append(rdGroup('div','rd-detail-value',el('small','muted','交付状态'),el('strong','',rdPhaseStatus(delivery))));if(knowledge)states.append(rdGroup('div','rd-detail-value',el('small','muted','知识入库状态'),el('strong','',rdPhaseStatus(knowledge))));wrap.append(states);}
  wrap.append(rdNodeTable(data.nodes),rdAttemptsTable(data.attempts),rdHumanTasks(data.human_tasks,epoch),rdArtifacts(taskId,data.artifacts),rdTimeline(data,epoch));
- return rdPanel('任务详情',wrap);
+ return wrap;
 }
 
 function rdNodeTable(nodes){
- const list=Array.isArray(nodes)?nodes:[],rows=list.map(node=>[rdNode(node.node),rdBadge(node.status),node.latest_attempt_id?`${node.duration_seconds} 秒`:'—',node.latest_config_version?`版本 ${node.latest_config_version}`:'—']);
+ const list=Array.isArray(nodes)?nodes:[],rows=list.map(node=>[rdNode(node.node),rdBadge(node.status),node.latest_attempt_id&&node.duration_seconds!=null?`${node.duration_seconds} 秒`:'—',node.latest_config_version?`版本 ${node.latest_config_version}`:'—']);
  const section=rdTable('节点状态',['节点','状态','耗时','配置快照'],rows,'rd-node-table');
  section.classList.add('rd-node-section');
  return section;
@@ -423,7 +512,7 @@ function rdHumanTasks(items,epoch){
     await api('rd/tasks/'+encodeURIComponent(taskId)+'/human/'+encodeURIComponent(item.id)+'/decision',
      {decision:decision.control.value,feedback:feedback.control.value});
     if(!rdAlive(epoch)||rdState.selectedTask!==taskId)return;
-    toast('人工反馈已提交');await rdLoadTask(taskId,epoch);
+    toast('人工反馈已提交');await rdRefreshFloor(epoch);await rdLoadTask(taskId,epoch);
    }catch(err){if(rdAlive(epoch))rdFormError(form).textContent=err.message||'人工反馈提交失败';}
    finally{save.disabled=false;}
   };
@@ -458,7 +547,7 @@ function rdTimeline(data,epoch){
 
 async function rdLoadTimeline(epoch){
  if(!rdState.timelineCanPage||rdState.timelineCursor===null||rdState.timelineCursor===undefined)return;const taskId=rdState.selectedTask;if(!taskId)return;
- try{const query='?after='+encodeURIComponent(rdState.timelineCursor)+'&limit=50';const data=await api('rd/tasks/'+encodeURIComponent(taskId)+'/timeline'+query);if(!rdAlive(epoch)||rdState.selectedTask!==taskId)return;const page=Array.isArray(data.events)?data.events:[];rdState.timelineEvents=[...(rdState.timelineEvents||[]),...page];const next=data.next_cursor??data.next??null;rdState.timelineCursor=next;rdState.timelineCanPage=page.length>=50&&next!==null&&next!==undefined&&page.length>0;rdRenderEmployeeDetail(epoch);}catch(err){if(rdAlive(epoch)&&rdState.selectedTask===taskId)toast(err.message||'事件分页读取失败');}
+ try{const query='?after='+encodeURIComponent(rdState.timelineCursor)+'&limit=50';const data=await api('rd/tasks/'+encodeURIComponent(taskId)+'/timeline'+query);if(!rdAlive(epoch)||rdState.selectedTask!==taskId)return;const page=Array.isArray(data.events)?data.events:[];rdState.timelineEvents=[...(rdState.timelineEvents||[]),...page];const next=data.next_cursor??data.next??null;rdState.timelineCursor=next;rdState.timelineCanPage=page.length>=50&&next!==null&&next!==undefined&&page.length>0;rdRenderTasksPane(epoch);rdRenderDrawerTabs();}catch(err){if(rdAlive(epoch)&&rdState.selectedTask===taskId)toast(err.message||'事件分页读取失败');}
 }
 
 function rdTable(title,headings,rows,className){
@@ -467,19 +556,160 @@ function rdTable(title,headings,rows,className){
  for(const row of rows){const line=el('tr');for(const cell of row){const td=el('td');td.append(cell instanceof Node?cell:document.createTextNode(rdValue(cell)));line.append(td);}tbody.append(line);}table.append(tbody);outer.append(table);wrap.append(outer);return wrap;
 }
 
+/* ---------- 表单 ---------- */
+
+function rdFormError(form){let error=$('.rd-form-error',form);if(!error){error=el('p','error rd-form-error');form.insertBefore(error,form.firstChild);}error.textContent='';return error;}
+
+function rdEmployeeForm(employee,epoch){
+ const editing=!!employee?.id,value=editing?employee:{...(rdState.options?.defaults?.employee||{}),...(employee||{})};
+ const editingId=rdEmployeeId(value),selectionAtStart=rdState.selectedEmployee;const form=el('form','rd-form rd-employee-form');
+ const currentProject=rdValue(value.project_id||value.project?.id||value.project||(!editing&&rdState.projects.length===1?rdProjectId(rdState.projects[0]):''));
+ const usedProjects=new Set(rdState.employees.map(x=>rdValue(x.project_id)));
+ let projectPick=null;
+ const projectGroup=rdFormGroup('负责的项目',editing?'项目绑定后不再变更；要换项目请另招一位同事。':'绑定一个已登记的 Git 项目，一位同事负责一个项目。');
+ if(editing){
+  const box=el('div','rd-detail-value');box.append(el('small','muted','所属 Git 项目'),el('strong','',rdValue(value.project_name||currentProject)));
+  projectGroup.append(box);
+  if(value.project_authorized===false)projectGroup.append(el('p','guide','该项目的执行授权已撤销。'));
+ }else{
+  const options=[{value:'',label:'选择已登记项目'}];
+  for(const project of rdState.projects){const pid=rdProjectId(project);if(!pid)continue;const used=usedProjects.has(pid);
+   options.push({value:pid,label:rdProjectName(project),disabled:used,note:used?'已有同事':undefined});}
+  if(value.project_authorized===false&&currentProject&&!options.some(item=>item.value===currentProject))
+   options.splice(1,0,{value:currentProject,label:rdValue(value.project_name||currentProject)+'（授权已撤销）'});
+  projectPick=rdPick('所属 Git 项目','project_id',options,currentProject,{required:true});
+  projectGroup.append(projectPick.wrapper);
+ }
+ const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支。');discoveryNote.hidden=true;
+ const branchPick=rdPick('从哪个分支开工','baseline_branch',[],'');
+ projectGroup.append(branchPick.wrapper,discoveryNote);
+ form.append(projectGroup);
+ const workGroup=rdFormGroup('用什么干活','执行器与模型决定在哪个环境里、用哪个引擎完成任务。');
+ const execPick=rdPick('默认执行器','executor',rdExecutorOptions(value.executor),value.executor||'');
+ const modelPick=rdPick('默认模型','model',[],'');
+ workGroup.append(execPick.wrapper,modelPick.wrapper);form.append(workGroup);
+ const skillGroup=rdFormGroup('能用的能力','工具与 Skills 决定同事可以调用哪些外部能力。');
+ const toolsField=rdChoices('允许工具','tools',rdAuthorized('allowed_tools',rdState.options?.tools),value.tools||[]);
+ const skillsField=rdChoices('允许 Skills','skills',rdAuthorized('allowed_skills',rdState.options?.skills),value.skills||[]);
+ skillGroup.append(toolsField.wrapper,skillsField.wrapper);
+ if((rdState.options?.tools||[]).length||(rdState.options?.skills||[]).length)
+  skillGroup.append(rdGroup('p','guide',button('去办公室规则里授权工具与 Skills',()=>rdOpenRules(null,{returnTo:editing?editingId:'new'}),'text-button')));
+ form.append(skillGroup);
+ const checkGroup=rdFormGroup('干完怎么检查','固定检查在交付前运行；失败后按返工次数重做。');
+ const checksPick=rdPick('固定检查','check_commands',[],'');
+ checkGroup.append(checksPick.wrapper);
+ const limits=el('div','rd-stepper-grid');
+ const reworkField=rdStepper('默认代码返工次数','rework_limit',value.rework_limit,{min:0,step:1,unit:'次'});
+ const concurrencyField=rdStepper('员工并发上限','concurrency_limit',value.concurrency_limit,{min:1,step:1,unit:'个'});
+ limits.append(reworkField.wrapper,concurrencyField.wrapper);checkGroup.append(limits);form.append(checkGroup);
+ const mindGroup=rdFormGroup('记忆与要求','长期记忆与工作要求会随任务一起下发。');
+ const memoryField=rdControl('长期记忆（Memory）','memory',value.memory,{multiline:true,rows:4});
+ const promptTools=el('div','rd-prompt-tools');
+ const promptField=rdControl('工作要求（Prompt）','prompt',value.prompt,{multiline:true,rows:4});
+ for(const phrase of RD_PROMPT_PHRASES){
+  const chip=el('button','rd-phrase',phrase);chip.type='button';
+  chip.onclick=()=>{const control=promptField.control;if(!control.value.includes(phrase))control.value=control.value?control.value.replace(/\s+$/,'')+'\n'+phrase:phrase;};
+  promptTools.append(chip);
+ }
+ mindGroup.append(memoryField.wrapper,promptTools,promptField.wrapper);form.append(mindGroup);
+ function projectId(){return editing?currentProject:(projectPick?projectPick.value():'');}
+ let checkProfiles=[];
+ function updateProject(initial=false){
+  const pid=projectId(),info=rdProjectCatalog(pid),branches=Array.isArray(info.branches)?info.branches:[];
+  discoveryNote.hidden=!(pid&&info.repository_status!=='available');
+  branchPick.setOptions(branches.map(item=>({value:rdValue(item.id??item),label:rdValue(item.label??item.id??item)})),
+   initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'');
+  checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];
+  const saved=Array.isArray(value.check_commands)?value.check_commands:[];
+  if(initial&&saved.length&&!checkProfiles.some(item=>JSON.stringify(item.commands)===JSON.stringify(saved)))
+   checkProfiles.push({id:'saved',label:'已保存的检查命令',commands:saved});
+  const picked=initial&&saved.length?checkProfiles.find(item=>JSON.stringify(item.commands)===JSON.stringify(saved))?.id:checkProfiles[0]?.id;
+  checksPick.setOptions(checkProfiles.map(item=>({value:item.id,label:item.label||item.id,cmds:item.commands})),picked||'');
+ }
+ const updateModels=(selected)=>modelPick.setOptions(rdModels(execPick.value(),selected),selected||'');
+ updateModels(value.model||value.default_model||'');
+ execPick.onchange(()=>updateModels(rdModels(execPick.value())[0]?.value||''));
+ if(projectPick)projectPick.onchange(()=>updateProject(false));
+ updateProject(true);
+ const {actions,save}=rdFormActions(value.id?'保存员工配置':'招进来');
+ form.onsubmit=async event=>{
+  event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
+  try{
+   const body={project_id:projectId(),memory:memoryField.control.value,prompt:promptField.control.value,
+    tools:toolsField.values(),skills:skillsField.values(),check_commands:checkProfiles.find(item=>item.id===checksPick.value())?.commands||[]};
+   if(branchPick.value().trim())body.baseline_branch=branchPick.value().trim();
+   if(execPick.value().trim())body.executor=execPick.value().trim();
+   if(modelPick.value().trim())body.model=modelPick.value().trim();
+   const rework=rdNumber(reworkField.control.value),concurrency=rdNumber(concurrencyField.control.value);
+   if(rework!==undefined)body.rework_limit=rework;if(concurrency!==undefined)body.concurrency_limit=concurrency;
+   const result=await api('rd/employees',body);if(!rdAlive(epoch))return;if(editingId?rdState.selectedEmployee!==editingId:rdState.selectedEmployee!==selectionAtStart)return;
+   const saved=result.employee||result;toast(value.id?'员工配置已保存':'研发员工已创建');
+   const id=rdEmployeeId(saved)||projectId();rdState.selectedEmployee=id;
+   const openedNew=rdState.drawer?.kind==='new';
+   await rdLoadEmployees(epoch);
+   if(openedNew&&rdAlive(epoch)){const hired=rdState.employees.find(x=>rdEmployeeId(x)===id);if(hired)rdOpenEmployee(hired,null);}
+  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'保存研发员工失败';}finally{if(rdAlive(epoch))save.disabled=false;}
+ };
+ form.append(actions);return form;
+}
+
+function rdTaskForm(employee,epoch){
+ const form=el('form','rd-form rd-task-form');const fields=el('div','form-grid');
+ let lastRequest=null;
+ const requirements=rdControl('需求','requirements','',{multiline:true,rows:7,required:true});fields.append(requirements.wrapper);
+ const acceptance=rdControl('验收条件','acceptance','',{multiline:true,rows:7,required:true});fields.append(acceptance.wrapper);form.append(fields);
+ const details=el('details','rd-overrides');details.append(el('summary','','这次临时换配置（可选）'));
+ const overrides=el('div','rd-overrides-body');
+ const inherit=[{value:'',label:'沿用员工配置'}];
+ const exec=rdPick('执行器','override_executor',[...inherit,...rdExecutorOptions()],'');
+ const model=rdPick('模型','override_model',[...inherit,...rdModels(employee.executor)],'');
+ exec.onchange(()=>model.setOptions([...inherit,...rdModels(exec.value()||employee.executor)],''));
+ const tools=rdChoices('工具','override_tools',rdAuthorized('allowed_tools',rdState.options?.tools),[]);overrides.append(exec.wrapper,model.wrapper,tools.wrapper);
+ const skills=rdChoices('Skills','override_skills',rdAuthorized('allowed_skills',rdState.options?.skills),[]);overrides.append(skills.wrapper);
+ const rework=rdStepper('返工次数','override_rework_limit','',{min:0,step:1,unit:'次'});overrides.append(rework.wrapper);
+ details.append(overrides);form.append(details);
+ const {actions,save}=rdFormActions('派给他');form.append(actions);
+ form.onsubmit=async event=>{
+  event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
+  try{
+   const overridesBody={};if(exec.value())overridesBody.executor=exec.value();if(model.value())overridesBody.model=model.value();
+   if(tools.values().length)overridesBody.tools=tools.values();if(skills.values().length)overridesBody.skills=skills.values();
+   const limit=rdNumber(rework.control.value);if(limit!==undefined)overridesBody.rework_limit=limit;
+   const body={requirements:requirements.control.value,acceptance:acceptance.control.value,overrides:overridesBody};
+   const fingerprint=JSON.stringify(body);
+   if(lastRequest?.fingerprint!==fingerprint)lastRequest={fingerprint,id:rdRequestId()};
+   const employeeId=rdEmployeeId(employee);
+   const result=await api('rd/employees/'+encodeURIComponent(employeeId)+'/tasks',{...body,request_id:lastRequest.id});
+   if(!rdAlive(epoch)||rdState.selectedEmployee!==employeeId)return;
+   lastRequest=null;toast('任务已提交，状态以任务详情为准');form.reset();
+   const taskId=rdTaskId(result.task);rdState.selectedTask=taskId;rdState.drawerTab='tasks';
+   await rdRefreshFloor(epoch);
+   await rdLoadEmployee(employee,epoch);
+   if(rdAlive(epoch)&&rdState.selectedTask===taskId)await rdLoadTask(taskId,epoch);
+  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'创建任务失败';}finally{if(rdAlive(epoch))save.disabled=false;}
+ };
+ return form;
+}
+
+function rdRequestId(){
+ if(globalThis.crypto?.randomUUID)return crypto.randomUUID();return 'rd-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+}
+
+/* ---------- 平台配置 ---------- */
+
 async function rdLoadSettings(epoch){
  try{const data=await api('rd/settings');if(!rdAlive(epoch))return;rdState.settings=data.settings||data;rdRenderSettings(epoch);}catch(err){if(rdAlive(epoch))rdRenderSettingsError(err.message||'平台配置尚不可读');}
 }
 
-function rdRenderSettingsError(message){if(rdState.settingsPanel)rdState.settingsPanel.replaceChildren(el('h2','', '平台配置'),el('p','error',message),el('p','guide','缺少配置时任务会安全阻塞。请确认当前账号具备研发组配置权限。'));}
+function rdRenderSettingsError(message){if(rdState?.settingsPanel)rdState.settingsPanel.replaceChildren(el('p','error',message),el('p','guide','缺少配置时任务会安全阻塞。请确认当前账号具备研发组配置权限。'));}
 
 function rdSettingsForm(epoch){
- const settings=rdState.settings||{};const form=el('form','rd-form rd-settings-form');const fields=el('div','form-grid');
- const scalar=[['global_concurrency','全局并发上限',1],['idle_timeout_seconds','无进展超时时间（秒）',1],
-  ['retry_limit','故障重试上限',0],['retention_days','产物保留期限（天）',0],
-  ['lease_duration_seconds','Worker 租约期限（秒）',1],['lease_grace_seconds','失联隔离宽限期（秒）',1]];
+ const settings=rdState.settings||{};const form=el('form','rd-form rd-settings-form');const fields=el('div','rd-stepper-grid');
+ const scalar=[['global_concurrency','全局并发上限',1,'个'],['idle_timeout_seconds','无进展超时时间',1,'秒'],
+  ['retry_limit','故障重试上限',0,'次'],['retention_days','产物保留期限',0,'天'],
+  ['lease_duration_seconds','Worker 租约期限',1,'秒'],['lease_grace_seconds','失联隔离宽限期',1,'秒']];
  const controls={};
- for(const [name,label,min] of scalar){const field=rdControl(label,name,settings[name],{type:'number',min,step:1});controls[name]=field.control;fields.append(field.wrapper);}
+ for(const [name,label,min,unit] of scalar){const field=rdStepper(label,name,settings[name],{min,step:1,unit});controls[name]=field.control;fields.append(field.wrapper);}
  form.append(fields);
  const lists=el('div','form-grid'),catalog=rdState.options||{},allModels=(catalog.executors||[]).flatMap(item=>item.models||[]);
  const choices={};
@@ -487,52 +717,57 @@ function rdSettingsForm(epoch){
   const field=rdChoices(label,name,items,settings[name]||[]);choices[name]=field;lists.append(field.wrapper);
  }
  form.append(lists);
- const retryFields=el('div','form-grid'),retryControls={};
+ const retryFields=el('div','rd-stepper-grid'),retryControls={};
  for(const [node,label] of Object.entries(RD_NODE_LABELS)){
-  const field=rdControl(label,'retry_'+node,settings.node_retry_limits?.[node],{type:'number',min:0,step:1});
+  const field=rdStepper(label,'retry_'+node,settings.node_retry_limits?.[node],{min:0,step:1,unit:'次'});
   retryControls[node]=field.control;retryFields.append(field.wrapper);
  }
  form.append(rdGroup('details','',el('summary','','节点级重试上限'),el('p','guide','留空的节点沿用平台故障重试上限。'),retryFields));
  const {actions,save}=rdFormActions('保存平台配置');form.append(actions);
  form.onsubmit=async event=>{event.preventDefault();save.disabled=true;const error=rdFormError(form);try{const body={node_retry_limits:{}};for(const [name,control] of Object.entries(controls)){const number=rdNumber(control.value.trim());if(number!==undefined)body[name]=number;}
-   for(const [name,field] of Object.entries(choices))body[name]=field.values();
-   for(const [node,control] of Object.entries(retryControls)){const value=rdNumber(control.value);if(value!==undefined)body.node_retry_limits[node]=value;}
-   const result=await api('rd/settings',body);if(!rdAlive(epoch))return;rdState.settings=result.settings||result;toast('平台配置已保存');rdRenderSettings(epoch);
-  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'平台配置保存失败';}finally{save.disabled=false;}};return form;
+  for(const [name,field] of Object.entries(choices))body[name]=field.values();
+  for(const [node,control] of Object.entries(retryControls)){const value=rdNumber(control.value);if(value!==undefined)body.node_retry_limits[node]=value;}
+  const result=await api('rd/settings',body);if(!rdAlive(epoch))return;rdState.settings=result.settings||result;toast('平台配置已保存');rdRenderSettings(epoch);
+ }catch(err){if(rdAlive(epoch))error.textContent=err.message||'平台配置保存失败';}finally{save.disabled=false;}};return form;
 }
 
-function rdRenderSettings(epoch){if(!rdState.settingsPanel)return;rdState.settingsPanel.replaceChildren();rdState.settingsPanel.append(el('h2','','平台配置'),rdSettingsForm(epoch));}
+function rdRenderSettings(epoch){if(!rdState?.settingsPanel)return;rdState.settingsPanel.replaceChildren(rdSettingsForm(epoch));}
 
-function rdNewEmployeePanel(epoch){
- return rdPanel('新建研发员工',rdEmployeeForm({},epoch));
-}
+/* ---------- 视图入口 ---------- */
 
-function rdMountStudioEntry(root){
- const existing=$('.rd-studio-entry',root);if(existing)return;
- const body=el('div','rd-studio-entry-body');
- const actions=rdGroup('div','actions',button('进入研发组',()=>navigate('rd'),'primary'),button('平台配置',()=>navigate('rd-settings'),'secondary'));
- body.append(el('p','muted','管理 Git 项目员工、研发任务和交付结果。'),actions);
- const panel=rdPanel('研发组',body);panel.classList.add('rd-studio-entry');root.append(panel);
+async function renderRDOffice(root){
+ disposeRD();const epoch=rdEpoch;
+ rdState={employees:[],projects:[],options:null,settings:null,selectedEmployee:null,selectedTask:null,
+  employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,
+  floor:null,guide:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null};
+ root.classList.add('rd-root');
+ const readAt=el('span','muted studio-readat','尚未读取');rdState.readAtNode=readAt;
+ const refresh=button('重新读取',async()=>{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);},'secondary');
+ const rules=button('办公室规则',()=>rdOpenRules(rules),'secondary rd-rules-btn');
+ root.append(rdGroup('div','rd-toolbar',readAt,rdGroup('div','actions',rules,refresh)));
+ const floorWrap=el('div','studio-floor-wrap');
+ rdState.floor=el('div','studio-floor');
+ rdState.guide=el('p','studio-guide','办公室还空着。先招一位同事，绑定一个已登记的 Git 项目。');rdState.guide.hidden=true;
+ floorWrap.append(rdState.floor,rdState.guide);root.append(floorWrap);
+ try{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);}catch(err){if(rdAlive(epoch))root.append(el('p','error',err.message||'研发组读取失败'));}
+ if(rdAlive(epoch)&&!studioReduced())rdState.idleTimer=setInterval(()=>{if(rdAlive(epoch)&&rdState.floor)studioIdleTick(rdState.floor);},1000);
 }
 
 async function renderDigitalStudio(root){
- if(allowedViews().includes('rd'))rdMountStudioEntry(root);
+ if(allowedViews().includes('rd'))await renderRDOffice(root);
  else root.append(el('p','empty','研发组目前对个人项目负责人开放。'));
 }
 
 async function renderRD(root){
- disposeRD();const epoch=rdEpoch;rdState={employees:[],projects:[],selectedEmployee:null,selectedTask:null,employeeTasks:[],settings:null,taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false};root.classList.add('rd-root');
- const refresh=button('重新读取',async()=>{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);},'secondary');const actions=rdGroup('div','actions',button('返回数字工作室',()=>navigate('employees'),'secondary'),button('平台配置',()=>navigate('rd-settings'),'secondary'),refresh);const head=rdGroup('div','rd-toolbar',el('span','muted','按项目管理员工与任务'),actions);root.append(head);
- const layout=el('div','rd-layout');const side=el('div','rd-sidebar');const listCard=rdPanel('研发员工',null,button('新建员工',()=>{rdState.detail.replaceChildren(rdNewEmployeePanel(epoch));},'secondary'));rdState.employeeList=el('div','rd-employee-list');listCard.append(rdState.employeeList);side.append(listCard);layout.append(side);
- rdState.detail=el('div','rd-main');layout.append(rdState.detail);root.append(layout);
- try{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);}catch(err){if(rdAlive(epoch))root.append(el('p','error',err.message||'研发组读取失败'));}
+ await renderRDOffice(root);
 }
 
 async function renderRDSettings(root){
- disposeRD();const epoch=rdEpoch;rdState={settings:null,options:{}};
+ disposeRD();const epoch=rdEpoch;rdState={settings:null,options:{},drawer:null,idleTimer:null};
  root.classList.add('rd-root');
  const actions=rdGroup('div','actions',button('返回数字工作室',()=>navigate('employees'),'secondary'),button('进入研发组',()=>navigate('rd'),'secondary'));
  root.append(rdGroup('div','rd-toolbar',el('span','muted','配置研发组可用能力'),actions));
- rdState.settingsPanel=rdPanel('平台配置',el('p','empty','正在读取平台配置…'));root.append(rdState.settingsPanel);
+ const panel=rdPanel('平台配置');const inner=el('div');inner.append(el('p','empty','正在读取平台配置…'));
+ rdState.settingsPanel=inner;panel.append(inner);root.append(panel);
  try{await rdLoadOptions(epoch);await rdLoadSettings(epoch);}catch(err){if(rdAlive(epoch))rdRenderSettingsError(err.message||'平台配置读取失败');}
 }
