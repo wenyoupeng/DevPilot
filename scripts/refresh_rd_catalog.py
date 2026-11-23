@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shutil
 import subprocess
@@ -70,6 +71,27 @@ def devin_models(binary):
             for family in json.loads(reply.stdout).get('families', []) if isinstance(family, dict)]
 
 
+def repository_remote(value):
+    host, port, pathname = normalize_git_remote(value)
+    if value.lower().startswith('https://'):
+        return f'https://{host}' + (f':{port}' if port else '') + f'/{pathname}.git'
+    if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', host):
+        options = ['-p', str(port)] if port else []
+        try:
+            reply = subprocess.run(['ssh', '-G', *options, host], capture_output=True, check=True, timeout=3,
+                                   text=True, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        else:
+            for line in reply.stdout.splitlines():
+                key, _, raw = line.partition(' ')
+                if key == 'hostname' and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', raw):
+                    host = raw
+                if key == 'port' and raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 65535:
+                    port = int(raw) if raw != '22' else None
+    return f'ssh://git@{host}' + (f':{port}' if port else '') + f'/{pathname}.git'
+
+
 def registered_checkout(path, ident):
     command = ['git', '-C', str(path)]
     env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0')
@@ -77,9 +99,7 @@ def registered_checkout(path, ident):
         return subprocess.run(command + list(args), capture_output=True, check=True, timeout=10,
                               text=True, stdin=subprocess.DEVNULL, env=env).stdout.strip()
 
-    host, port, pathname = normalize_git_remote(read('remote', 'get-url', 'origin'))
-    address = host + (f':{port}' if port else '')
-    remote = f'https://{address}/{pathname}.git'
+    remote = repository_remote(read('remote', 'get-url', 'origin'))
     project = discover_catalog([{'id': ident, 'name': path.name}], project_paths={ident: path},
                                host_catalog=os.devnull)['projects'][0]
     branches = [item['id'] for item in project['branches']]

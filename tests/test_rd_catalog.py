@@ -2,9 +2,11 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 
 from wen_ai_workspace.rd.catalog import discover_catalog
+from wen_ai_workspace.knowledge.git_identity import normalize_git_remote
 
 
 def test_discovery_reads_local_repository_and_filters_skills(tmp_path):
@@ -60,3 +62,15 @@ def test_host_catalog_matches_authorized_remote_without_exposing_it(tmp_path, mo
     assert [item['id'] for item in result['projects'][0]['checks']] == [
         'git show --format= --check HEAD', 'python -m pytest']
     assert 'gitee.com' not in json.dumps(result)
+
+
+def test_host_collector_resolves_git_ssh_host_alias(monkeypatch):
+    collector = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/refresh_rd_catalog.py'))
+
+    def run(args, **kwargs):
+        assert args == ['ssh', '-G', 'server-ssh-alias']
+        return subprocess.CompletedProcess(args, 0, 'hostname gitee.com\nport 22\n', '')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    remote = collector['repository_remote']('git@server-ssh-alias:team/fixture.git')
+    assert normalize_git_remote(remote) == normalize_git_remote('https://gitee.com/team/fixture.git')
