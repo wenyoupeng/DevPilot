@@ -69,6 +69,7 @@ function rdStatus(value){const key=rdValue(value);return RD_STATUS_LABELS[key]||
 function rdPhaseStatus(value){const key=rdValue(value);return RD_PHASE_LABELS[key]||key||'未记录';}
 function rdNode(value){const key=rdValue(value);return RD_NODE_LABELS[key]||key||'未命名节点';}
 function rdBadge(value){const key=rdValue(value);return badge(rdStatus(key),RD_STATUS_BADGES[key]||'gray');}
+function rdLeaseBadge(lease){const status=lease&&lease.status;if(status!=='quarantined')return null;return badge('租约隔离 · 等待核对旧进程','warn');}
 function rdHumanBadge(value){const key=rdValue(value);const labels={open:'待处理',accepted:'已接受',rejected:'已拒绝'};return badge(labels[key]||key||'未记录',key==='accepted'?'board':key==='rejected'?'bad':'warn');}
 function rdConfigReason(value){
  const text=rdValue(value);
@@ -460,7 +461,7 @@ async function rdCancelTask(id,epoch){
 function rdTaskDetailPanel(epoch){
  const data=rdState.taskDetail||{},task=data.task||{};const wrap=el('div','rd-task-detail');
  const taskId=rdTaskId(task)||rdState.selectedTask,status=rdValue(task.status||data.status);
- const head=el('div','rd-task-detail-head');head.append(rdGroup('div','',rdGroup('h3','',rdValue(task.title||task.requirements||'任务详情')),rdBadge(status)),button('重新读取任务',()=>rdLoadTask(taskId,epoch),'secondary'));
+ const head=el('div','rd-task-detail-head');head.append(rdGroup('div','',rdGroup('h3','',rdValue(task.title||task.requirements||'任务详情')),rdBadge(status),rdLeaseBadge(task.lease||data.lease)),button('重新读取任务',()=>rdLoadTask(taskId,epoch),'secondary'));
  const terminal=['succeeded','failed','cancelled','cancelling','skipped'];
  if(!terminal.includes(status))head.append(button('取消任务',()=>rdCancelTask(taskId,epoch),'secondary'));
  wrap.append(head);

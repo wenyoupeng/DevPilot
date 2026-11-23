@@ -294,6 +294,15 @@ class LeaseQueue:
 
     recover = recover_expired
 
+    def quarantined(self, company: str) -> list[dict[str, Any]]:
+        """List leases still holding capacity while awaiting reconciliation."""
+        with self.store._db() as db:
+            rows = db.execute(
+                "SELECT l.* FROM rd_leases l JOIN rd_tasks t ON t.id=l.task_id WHERE t.company=? AND l.status='quarantined' ORDER BY l.created_at",
+                (company,),
+            ).fetchall()
+            return [self._lease_result(db, row, company) for row in rows]
+
     def _resolve_handle(
         self,
         lease_or_company: Any,

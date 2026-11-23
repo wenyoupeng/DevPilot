@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import signal
 import threading
 
 from wen_ai_workspace.api.rd import PERSONAL_COMPANY, authorize_rd_project
@@ -75,6 +76,14 @@ class LocalWorkspace:
         self.workspaces.cleanup(context.task['id'])
         return NodeResult()
 
+    def reconcile(self, lease) -> bool:
+        """Local execution leaves no external process; require a resumable workspace."""
+        task_id = lease['task_id']
+        if (self.workspaces.tasks_root / task_id / 'workspace.json').is_file():
+            return True
+        return any(item['kind'] == 'workspace_snapshot' and item['status'] == 'available'
+                   for item in self.artifacts.list(lease['company'], task_id))
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -111,15 +120,20 @@ def main(argv=None):
                 local.workspaces._run(['-c', f'core.sshCommand={ssh_command}', '-C', str(source),
                                        'fetch', '--prune', 'origin'], timeout=120)
             local.fetch = fetch
+    reconcile = local.reconcile
+    if args.runtime_config is not None:
+        reconcile = runtime.reconcile
     worker = Worker(store, PERSONAL_COMPANY, args.holder, lease_seconds=args.lease_seconds,
                     grace_seconds=args.grace_seconds, heartbeat_seconds=args.heartbeat_seconds,
                     authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
-                    handlers=handlers, prepare=local.prepare, suspend=suspend)
+                    handlers=handlers, prepare=local.prepare, suspend=suspend, reconcile=reconcile)
     if args.once:
         worker.run_once()
         return
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_args: stop.set())
     try:
-        worker.run(threading.Event(), idle_wait=args.idle_wait,
+        worker.run(stop, idle_wait=args.idle_wait,
                    maintenance=lambda: local.artifacts.sweep(PERSONAL_COMPANY))
     except KeyboardInterrupt:
         return

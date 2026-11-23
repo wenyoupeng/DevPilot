@@ -48,7 +48,8 @@ class Worker:
     def __init__(self, store: RdStore, company: str, holder: str, *, lease_seconds: int, grace_seconds: int,
                  heartbeat_seconds: float, authorize: Callable[[str, str, str], bool],
                  handlers: Mapping[str, Callable[[ExecutionContext], NodeResult]],
-                 prepare: Callable[[dict, Any], None], suspend: Callable[[dict, Any], SavedExecution]):
+                 prepare: Callable[[dict, Any], None], suspend: Callable[[dict, Any], SavedExecution],
+                 reconcile: Callable[[dict], bool] | None = None):
         if (not math.isfinite(heartbeat_seconds) or not math.isfinite(lease_seconds)
                 or not 0 < heartbeat_seconds < lease_seconds):
             raise ValueError('Worker 心跳间隔必须大于零且小于租约期限')
@@ -63,16 +64,39 @@ class Worker:
         self.handlers = handlers
         self.prepare = prepare
         self.suspend = suspend
+        self.reconcile = reconcile
 
     def run(self, stop: threading.Event, *, idle_wait: float, maintenance: Callable[[], None] | None = None) -> None:
         if not math.isfinite(idle_wait) or idle_wait <= 0:
             raise ValueError('Worker 队列检查间隔必须大于零')
         while not stop.is_set():
             processed = self.run_once(stop)
+            self.reconcile_quarantined()
             if maintenance is not None and not stop.is_set():
                 maintenance()
             if not processed:
                 stop.wait(idle_wait)
+
+    def reconcile_quarantined(self) -> None:
+        """Release quarantined leases the execution host confirms as fully stopped."""
+        if self.reconcile is None:
+            return
+        try:
+            pending = self.queue.quarantined(self.company)
+        except Exception:
+            LOG.warning('研发 Worker 查询隔离租约失败', exc_info=True)
+            return
+        for lease in pending:
+            task_id = lease.get('task_id')
+            try:
+                if not self.reconcile(lease):
+                    continue
+                self.queue.reconcile(lease, process_stopped=True, workspace_reconciled=True)
+                LOG.warning('研发隔离租约已自动重协调 task=%s token=%s', task_id, lease.get('fencing_token'))
+            except (ConflictError, KeyError):
+                LOG.info('研发租约状态已变化，等待下轮重协调，任务 %s', task_id)
+            except Exception:
+                LOG.warning('研发隔离租约重协调失败 task=%s', task_id, exc_info=True)
 
     def run_once(self, stop: threading.Event | None = None) -> str | None:
         lease = self.queue.claim_next(self.company, self.holder, lease_seconds=self.lease_seconds,
