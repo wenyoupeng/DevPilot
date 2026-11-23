@@ -23,6 +23,8 @@ class LocalWorkspace:
         self.origin = origin
         self.workspaces = WorkspaceManager(store.root / 'workspaces')
         self.artifacts = ArtifactStore(store)
+        self.sources_root = store.root / 'sources'
+        self.fetch = None
 
     def prepare(self, task, lease):
         if task['current_node'] == 'cleanup':
@@ -37,13 +39,22 @@ class LocalWorkspace:
     def repository(self, context: ExecutionContext) -> NodeResult:
         task_id = context.task['id']
         configuration = context.attempt['config']['effective']
-        if configuration['project_id'] != self.project_id:
-            return NodeResult(pause_kind='execution_unavailable', evidence={'message': '未配置此项目的本地试点仓库'})
+        project_id = configuration['project_id']
+        if project_id == self.project_id:
+            source = self.origin
+        else:
+            source = self.sources_root / project_id
+            if not (source / '.git').is_dir():
+                return NodeResult(pause_kind='execution_unavailable',
+                                  evidence={'message': '项目仓库尚未在平台拉取'})
+            context.authorize()
+            if self.fetch is not None:
+                self.fetch(source)
         context.authorize()
         if (self.workspaces.tasks_root / task_id / 'workspace.json').is_file():
             record = self.workspaces.reopen(task_id)
         else:
-            record = self.workspaces.prepare(task_id, self.origin, configuration['baseline_branch'])
+            record = self.workspaces.prepare(task_id, source, configuration['baseline_branch'])
         evidence = {key: record[key] for key in ('baseline_sha', 'baseline_branch', 'task_branch', 'head_sha')}
         return NodeResult(evidence=evidence)
 
@@ -91,6 +102,15 @@ def main(argv=None):
         runtime = DockerExecution(local, args.runtime_config)
         handlers.update(runtime.handlers)
         suspend = runtime.suspend
+        if runtime.delivery_remote is not None:
+            remote = runtime.delivery_remote
+            ssh_command = (f"ssh -i {remote['key']} -o UserKnownHostsFile={remote['known_hosts']}"
+                           ' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes')
+
+            def fetch(source):
+                local.workspaces._run(['-c', f'core.sshCommand={ssh_command}', '-C', str(source),
+                                       'fetch', '--prune', 'origin'], timeout=120)
+            local.fetch = fetch
     worker = Worker(store, PERSONAL_COMPANY, args.holder, lease_seconds=args.lease_seconds,
                     grace_seconds=args.grace_seconds, heartbeat_seconds=args.heartbeat_seconds,
                     authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),

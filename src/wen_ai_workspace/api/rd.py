@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 
 from anyio import CancelScope
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
@@ -21,10 +23,18 @@ PERSONAL_COMPANY = '个人项目'
 _RUNTIME_CONFIG = Path('/var/lib/kb-rd/runtime-config.json')
 
 
+def _delivery_config():
+    try:
+        remote = json.loads(_RUNTIME_CONFIG.read_text(encoding='utf-8')).get('delivery_remote')
+        return remote if isinstance(remote, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def _delivery_info():
     """Surface the worker's delivery identity; the private key never leaves the host."""
     try:
-        remote = json.loads(_RUNTIME_CONFIG.read_text(encoding='utf-8')).get('delivery_remote')
+        remote = _delivery_config()
         if not isinstance(remote, dict):
             return {'configured': False}
         key = Path(remote.get('ssh_key', ''))
@@ -72,6 +82,67 @@ class ArtifactDownload(StreamingResponse):
                 await run_in_threadpool(source.__exit__, None, None, None)
 
 
+def _ssh_prefix(remote):
+    if not isinstance(remote, dict):
+        return []
+    command = (f"ssh -i {remote.get('ssh_key', '')} -o UserKnownHostsFile={remote.get('known_hosts', '')}"
+               ' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes')
+    return ['-c', f'core.sshCommand={command}']
+
+
+def _register_project(auth, store, company, actor, body):
+    """Register a project by SSH URL, then clone it for branch/check discovery."""
+    from wen_ai_workspace.knowledge.git_identity import normalize_git_remote
+    name = body.get('name')
+    url = body.get('url')
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= 60 or '\x00' in name:
+        raise ValueError('项目名称无效')
+    name = name.strip()
+    if not isinstance(url, str) or url.startswith('-') or not url.strip().startswith(('git@', 'ssh://')):
+        raise ValueError('请填写 SSH 形式的 Git 地址，例如 git@gitee.com:org/repo.git')
+    url = url.strip()
+    normalize_git_remote(url)
+    if shutil.which('git') is None:
+        raise ValueError('服务器缺少 git 客户端')
+    registered = {item['name']: item for item in auth.registered_git_projects(actor, company)}
+    if name in registered:
+        known = set()
+        for item in auth.git_project_aliases(company).get(name, []):
+            try:
+                known.add(normalize_git_remote(item))
+            except ValueError:
+                continue
+        if normalize_git_remote(url) not in known:
+            raise ConflictError('项目已登记在其他 Git 地址下')
+    else:
+        aliases = auth.git_project_aliases(company)
+        if name in aliases and url not in aliases[name]:
+            raise ConflictError('项目名称已登记在其他 Git 地址下')
+        projects = dict(auth.company(actor, company)['projects'])
+        projects[name] = name
+        auth.configure_company(actor, company, projects)
+        aliases.setdefault(name, [])
+        if url not in aliases[name]:
+            aliases[name].append(url)
+        auth.configure_git_aliases(actor, company, aliases)
+        registered = {item['name']: item for item in auth.registered_git_projects(actor, company)}
+    project = registered.get(name)
+    if project is None:
+        raise ValueError('项目登记未生效')
+    sources = store.root / 'sources'
+    sources.mkdir(mode=0o700, exist_ok=True)
+    target = sources / project['id']
+    if not (target / '.git').is_dir():
+        git = shutil.which('git')
+        command = [git, *_ssh_prefix(_delivery_config()), 'clone', '--quiet', url, str(target)]
+        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                timeout=240, check=False)
+        if result.returncode != 0:
+            shutil.rmtree(target, ignore_errors=True)
+            raise ValueError('项目仓库拉取失败，请核对地址与本机交付公钥是否已登记')
+    return {'project': project}
+
+
 def authorize_rd_project(auth, company, actor, project_id):
     """Check the current owner role and repository registration at execution time."""
     return company == PERSONAL_COMPANY and any(
@@ -112,7 +183,13 @@ def _options(auth, company, actor, skills=None, store=None):
     projects = [{**project, 'remotes': aliases.get(project['name'], [])}
                 for project in auth.registered_git_projects(actor, company)]
     published = skills.listing(company, actor, scope='published', kind='skill')['items'] if skills else ()
-    options = discover_catalog(projects, skills=published)
+    paths = {}
+    if store is not None:
+        for project in projects:
+            source = store.root / 'sources' / project['id']
+            if (source / '.git').is_dir():
+                paths[project['id']] = source
+    options = discover_catalog(projects, skills=published, project_paths=paths)
     executors = options['executors']
     models = ['default'] if executors else []
     options['defaults'] = {
@@ -166,6 +243,8 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
         employee = store.save_employee(company, project_id, actor, {**defaults, **body})
         store.ensure_settings(company, options['defaults']['settings'])
         return JSONResponse({'employee': _with_project(employee, projects)})
+    if path == ['projects'] and post:
+        return JSONResponse(_register_project(auth, store, company, actor, body))
     if path == ['settings']:
         defaults = _options(auth, company, actor)['defaults']['settings']
         if post:
