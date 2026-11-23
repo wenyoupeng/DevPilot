@@ -7,6 +7,9 @@
   "policy": {"network": "rd-egress", "build_network": "none", "user": "1001:1001",
              "build_timeout_seconds": 300, "stop_timeout_seconds": 12,
              "memory_mb": 1024, "pids_limit": 256},
+  "delivery_remote": {"url": "git@gitee.com:wen155/wen-ai-workspace.git",
+                      "ssh_key": "/var/lib/kb-rd/deploy-key/id_ed25519",
+                      "known_hosts": "/var/lib/kb-rd/deploy-key/known_hosts"},
   "model_proxy": "http://10.213.0.1:17891",
   "offline_fixture": false,
   "execution_timeout_seconds": 1800

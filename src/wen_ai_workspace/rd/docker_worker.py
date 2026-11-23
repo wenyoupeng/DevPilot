@@ -112,6 +112,25 @@ class DockerExecution:
                 raise ValueError('验收 Git 远端必须位于配置所在的临时隔离目录中')
             if self._git(['rev-parse', '--is-bare-repository'], self.remote) != 'true':
                 raise ValueError('验收 Git 远端必须是裸仓库')
+        self.delivery_remote = None
+        delivery = config.get('delivery_remote')
+        if delivery is not None:
+            if self.remote is not None:
+                raise ValueError('验收远端与真实交付远端不能同时配置')
+            if not isinstance(delivery, dict):
+                raise ValueError('交付远端配置必须是对象')
+            url = delivery.get('url')
+            if not isinstance(url, str) or not re.fullmatch(r'[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+', url):
+                raise ValueError('交付远端必须是明确的 SSH 地址')
+            key = Path(delivery.get('ssh_key', ''))
+            known_hosts = Path(delivery.get('known_hosts', ''))
+            for value, label in ((key, '交付私钥'), (known_hosts, '交付主机指纹')):
+                if not value.is_absolute() or not value.is_file() or value.is_symlink():
+                    raise ValueError(f'{label}必须是已核对的本机普通文件')
+            info = key.stat()
+            if stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
+                raise ValueError('交付私钥必须归 Worker 用户所有且权限为 0600')
+            self.delivery_remote = {'url': url, 'key': key, 'known_hosts': known_hosts}
 
     @property
     def handlers(self):
@@ -398,39 +417,72 @@ class DockerExecution:
 
     def delivery(self, context):
         task = context.task
-        if self.remote is None:
+        if self.remote is None and self.delivery_remote is None:
             return NodeResult(status='skipped', evidence={'message': '任务交付远端未配置'})
         image = self._image(context)
         evidence, report_id = self._check_evidence(task)
         if evidence.identity != self._identity(context, image):
             return NodeResult(pause_kind='execution_unavailable', evidence={'message': '交付前环境或提交已变化，需重新检查'})
+        if self.delivery_remote is not None:
+            destination, message = 'delivery_remote', '确认将已通过检查的提交推送到项目远端 rd 任务分支。'
+        else:
+            destination, message = 'uat_git_fixture', '确认将已通过检查的提交交付到 UAT 隔离仓库。'
         review = self._accepted(self.store.task(task['company'], task['id']), 'delivery_review')
         if review is None or review['context'].get('report_id') != report_id:
             return NodeResult(pause_kind='delivery_review', evidence={
-                'message': '确认将已通过检查的提交交付到 UAT 隔离仓库。', 'report_id': report_id,
+                'message': message, 'report_id': report_id,
                 'sha': evidence.identity.sha, 'image_digest': image.digest})
         record = self.local.workspaces.reopen(task['id'])
         workspace = self._workspace(task['id'])
 
-        def read_ref(ref):
-            try:
-                result = self.local.workspaces._run(
-                    ['show-ref', '--hash', '--verify', ref], cwd=self.remote, check=False, timeout=30)
-            except (RuntimeError, subprocess.TimeoutExpired) as error:
-                raise OSError('无法核对 UAT 远端分支') from error
-            if result.returncode == 0:
-                return result.stdout.decode('ascii').strip()
-            if (result.returncode == 1
-                    or result.returncode == 128 and b'not a valid ref' in result.stderr):
-                return None
-            raise OSError('无法核对 UAT 远端分支')
+        if self.delivery_remote is not None:
+            ssh_command = (f"ssh -i {self.delivery_remote['key']}"
+                           f" -o UserKnownHostsFile={self.delivery_remote['known_hosts']}"
+                           ' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes')
 
-        def create_ref(ref, sha):
-            try:
-                self._git(['-c', 'protocol.file.allow=always', 'push', f'--force-with-lease={ref}:',
-                           self.remote.as_uri(), f'{sha}:{ref}'], workspace)
-            except (RuntimeError, subprocess.TimeoutExpired) as error:
-                raise OSError('UAT 远端交付结果待核对') from error
+            def read_ref(ref):
+                try:
+                    result = self.local.workspaces._run(
+                        ['-c', f'core.sshCommand={ssh_command}', 'ls-remote', '--heads',
+                         self.delivery_remote['url'], ref], cwd=workspace, check=False, timeout=30)
+                except (RuntimeError, subprocess.TimeoutExpired) as error:
+                    raise OSError('无法核对远端任务分支') from error
+                if result.returncode != 0:
+                    raise OSError('无法核对远端任务分支')
+                line = result.stdout.decode('ascii', errors='replace').strip()
+                if not line:
+                    return None
+                sha, _, name = line.partition('\t')
+                if name != ref or not re.fullmatch(r'[0-9a-f]{40}', sha):
+                    raise OSError('无法核对远端任务分支')
+                return sha
+
+            def create_ref(ref, sha):
+                try:
+                    self._git(['-c', f'core.sshCommand={ssh_command}', 'push', f'--force-with-lease={ref}:',
+                               self.delivery_remote['url'], f'{sha}:{ref}'], workspace)
+                except (RuntimeError, subprocess.TimeoutExpired) as error:
+                    raise OSError('远端交付结果待核对') from error
+        else:
+            def read_ref(ref):
+                try:
+                    result = self.local.workspaces._run(
+                        ['show-ref', '--hash', '--verify', ref], cwd=self.remote, check=False, timeout=30)
+                except (RuntimeError, subprocess.TimeoutExpired) as error:
+                    raise OSError('无法核对 UAT 远端分支') from error
+                if result.returncode == 0:
+                    return result.stdout.decode('ascii').strip()
+                if (result.returncode == 1
+                        or result.returncode == 128 and b'not a valid ref' in result.stderr):
+                    return None
+                raise OSError('无法核对 UAT 远端分支')
+
+            def create_ref(ref, sha):
+                try:
+                    self._git(['-c', 'protocol.file.allow=always', 'push', f'--force-with-lease={ref}:',
+                               self.remote.as_uri(), f'{sha}:{ref}'], workspace)
+                except (RuntimeError, subprocess.TimeoutExpired) as error:
+                    raise OSError('UAT 远端交付结果待核对') from error
 
         result = deliver_task_branch(
             task['id'], baseline_sha=record['baseline_sha'], identity=lambda: self._identity(context, image),
@@ -441,7 +493,7 @@ class DockerExecution:
             return NodeResult(pause_kind='delivery_reconcile', evidence={'message': result.reason})
         self._publish(context, 'delivery_receipt', asdict(result))
         return NodeResult(status='skipped' if result.status == 'skipped' else 'succeeded',
-                          evidence={'destination': 'uat_git_fixture', **asdict(result)})
+                          evidence={'destination': destination, **asdict(result)})
 
     def knowledge(self, context):
         task = context.task
