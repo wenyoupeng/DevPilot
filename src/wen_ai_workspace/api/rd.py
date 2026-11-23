@@ -4,9 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
-import subprocess
 
 from anyio import CancelScope
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
@@ -17,6 +15,7 @@ from wen_ai_workspace.rd.artifacts import (
     ArtifactConflict, ArtifactError, ArtifactForbidden, ArtifactNotFound, ArtifactStore, PUBLIC_ARTIFACT_KINDS,
 )
 from wen_ai_workspace.rd.catalog import discover_catalog
+from wen_ai_workspace.rd.sources import ensure_clone, ssh_remote
 
 
 PERSONAL_COMPANY = '个人项目'
@@ -82,14 +81,6 @@ class ArtifactDownload(StreamingResponse):
                 await run_in_threadpool(source.__exit__, None, None, None)
 
 
-def _ssh_prefix(remote):
-    if not isinstance(remote, dict):
-        return []
-    command = (f"ssh -i {remote.get('ssh_key', '')} -o UserKnownHostsFile={remote.get('known_hosts', '')}"
-               ' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes')
-    return ['-c', f'core.sshCommand={command}']
-
-
 def _register_project(auth, store, company, actor, body):
     """Register a project by SSH URL, then clone it for branch/check discovery."""
     from wen_ai_workspace.knowledge.git_identity import normalize_git_remote
@@ -112,9 +103,9 @@ def _register_project(auth, store, company, actor, body):
                 raise ValueError('Git 地址无效')
             if normalize_git_remote(url.strip()) not in known:
                 raise ConflictError('项目已登记在其他 Git 地址下')
-        if not aliases.get(name):
-            raise ValueError('项目没有可用的 Git 地址')
-        url = aliases[name][0]
+        url = ssh_remote(aliases.get(name))
+        if url is None:
+            raise ValueError('项目没有 SSH 形式的 Git 地址，请在 Git 别名里补一条 git@… 地址')
     else:
         if not isinstance(url, str) or url.startswith('-') or not url.strip().startswith(('git@', 'ssh://')):
             raise ValueError('请填写 SSH 形式的 Git 地址，例如 git@gitee.com:org/repo.git')
@@ -130,22 +121,13 @@ def _register_project(auth, store, company, actor, body):
             aliases[name].append(url)
         auth.configure_git_aliases(actor, company, aliases)
         registered = {item['name']: item for item in auth.registered_git_projects(actor, company)}
-    if shutil.which('git') is None:
-        raise ValueError('服务器缺少 git 客户端')
     project = registered.get(name)
     if project is None:
         raise ValueError('项目登记未生效')
-    sources = store.root / 'sources'
-    sources.mkdir(mode=0o700, exist_ok=True)
-    target = sources / project['id']
-    if not (target / '.git').is_dir():
-        git = shutil.which('git')
-        command = [git, *_ssh_prefix(_delivery_config()), 'clone', '--quiet', url, str(target)]
-        result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                timeout=240, check=False)
-        if result.returncode != 0:
-            shutil.rmtree(target, ignore_errors=True)
-            raise ValueError('项目仓库拉取失败，请核对地址与本机交付公钥是否已登记')
+    try:
+        ensure_clone(store.root / 'sources', project['id'], url, _delivery_config())
+    except RuntimeError as error:
+        raise ValueError(str(error) + '，请核对地址与本机交付公钥是否已登记')
     return {'project': project}
 
 
