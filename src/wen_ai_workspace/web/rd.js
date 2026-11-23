@@ -580,36 +580,25 @@ function rdEmployeeForm(employee,epoch){
    return list;};
   projectPick=rdPick('所属 Git 项目','project_id',options(),currentProject,{required:true});
   projectGroup.append(projectPick.wrapper);
-  const registerBox=el('div','rd-register-project');registerBox.hidden=true;
-  const nameInput=el('input'),urlInput=el('input'),registerMsg=el('p','guide');
-  nameInput.placeholder='项目名称（例如 DevPilot）';urlInput.placeholder='Git SSH 地址（例如 git@gitee.com:org/repo.git）';
-  const submit=button('登记并拉取',async()=>{
-   registerMsg.textContent='正在登记并拉取仓库，大仓库需要一点时间…';
-   const result=await api('rd/projects',{name:nameInput.value.trim(),url:urlInput.value.trim()});
-   await Promise.all([rdLoadOptions(epoch),rdLoadEmployees(epoch)]);if(!rdAlive(epoch))return;
-   const created=result.project||{};projectPick.setOptions(options(),rdValue(created.id||''));
-   registerMsg.textContent='项目已登记并拉取完成。';updateProject(false);
+  const syncRow=el('div','rd-project-sync'),syncMsg=el('p','guide');
+  const syncBtn=button('同步项目仓库',async()=>{
+   syncBtn.disabled=true;syncMsg.textContent='正在同步所有已登记项目仓库…';
+   try{
+    const r=await api('rd/projects/refresh',{});
+    await Promise.all([rdLoadOptions(epoch),rdLoadEmployees(epoch)]);if(!rdAlive(epoch))return;
+    projectPick.setOptions(options(),projectId());updateProject(false);
+    const parts=['已同步 '+(r.updated||[]).length+' 个项目'];
+    if(r.failed?.length)parts.push('失败：'+r.failed.join('、'));
+    if(r.skipped?.length)parts.push('缺 SSH 地址：'+r.skipped.join('、'));
+    syncMsg.textContent=parts.join('；');
+   }catch(err){if(rdAlive(epoch))syncMsg.textContent=err.message||'同步项目仓库失败';}
+   finally{if(rdAlive(epoch))syncBtn.disabled=false;}
   },'text-button');
-  registerBox.append(nameInput,urlInput,submit,registerMsg);
-  const toggle=button('＋ 登记新项目',()=>{registerBox.hidden=!registerBox.hidden;},'text-button');
-  projectGroup.append(toggle,registerBox);
+  syncRow.append(syncBtn,syncMsg);projectGroup.append(syncRow);
  }
- const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支。');discoveryNote.hidden=true;
- const pullBox=el('div','rd-pull-project');pullBox.hidden=true;
- const pullMsg=el('p','guide');
- const pullBtn=button('拉取仓库',async()=>{
-  const pid=projectId(),catalog=rdProjectCatalog(pid);
-  pullBtn.disabled=true;pullMsg.textContent='正在拉取仓库，大仓库需要一点时间…';
-  try{
-   await api('rd/projects',{name:rdValue(catalog.name||'')});
-   await rdLoadOptions(epoch);if(!rdAlive(epoch))return;
-   pullMsg.textContent='仓库已拉取。';updateProject(false);
-  }catch(err){pullMsg.textContent=err.message||'拉取失败，请核对交付公钥是否已登记到该仓库平台。';}
-  finally{if(rdAlive(epoch))pullBtn.disabled=false;}
- },'text-button');
- pullBox.append(pullBtn,pullMsg);
+ const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支；点「同步项目仓库」拉取。');discoveryNote.hidden=true;
  const branchPick=rdPick('从哪个分支开工','baseline_branch',[],'');
- projectGroup.append(branchPick.wrapper,discoveryNote,pullBox);
+ projectGroup.append(branchPick.wrapper,discoveryNote);
  form.append(projectGroup);
  const workGroup=rdFormGroup('用什么干活','执行器与模型决定在哪个环境里、用哪个引擎完成任务。');
  const execPick=rdPick('默认执行器','executor',rdExecutorOptions(value.executor),value.executor||'');
@@ -644,7 +633,6 @@ function rdEmployeeForm(employee,epoch){
  function updateProject(initial=false){
   const pid=projectId(),info=rdProjectCatalog(pid),branches=Array.isArray(info.branches)?info.branches:[];
   discoveryNote.hidden=!(pid&&info.repository_status!=='available');
-  pullBox.hidden=!(pid&&info.repository_status!=='available'&&!editing);pullMsg.textContent='';
   branchPick.setOptions(branches.map(item=>({value:rdValue(item.id??item),label:rdValue(item.label??item.id??item)})),
    initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'');
   checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];

@@ -46,6 +46,18 @@ def ensure_clone(sources_root: Path, project_id: str, url: str, remote: dict | N
     return True
 
 
+def fetch_clone(path: Path, remote: dict | None, timeout: int = 120) -> None:
+    """Fetch --prune on an existing source clone so branches stay current."""
+    git = shutil.which('git')
+    if git is None:
+        raise RuntimeError('服务器缺少 git 客户端')
+    result = subprocess.run([git, *ssh_prefix(remote), '-C', str(path), 'fetch', '--prune', 'origin'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            timeout=timeout, check=False)
+    if result.returncode != 0:
+        raise RuntimeError('项目仓库更新失败')
+
+
 def ssh_remote(candidates) -> str | None:
     """Pick the first SSH-form remote; HTTPS remotes cannot use the deploy key."""
     for item in candidates or ():

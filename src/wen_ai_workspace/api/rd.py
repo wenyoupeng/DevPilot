@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 
 from anyio import CancelScope
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
@@ -15,7 +17,7 @@ from wen_ai_workspace.rd.artifacts import (
     ArtifactConflict, ArtifactError, ArtifactForbidden, ArtifactNotFound, ArtifactStore, PUBLIC_ARTIFACT_KINDS,
 )
 from wen_ai_workspace.rd.catalog import discover_catalog
-from wen_ai_workspace.rd.sources import ensure_clone, ssh_remote
+from wen_ai_workspace.rd.sources import ensure_clone, fetch_clone, ssh_remote
 
 
 PERSONAL_COMPANY = '个人项目'
@@ -131,6 +133,35 @@ def _register_project(auth, store, company, actor, body):
     return {'project': project}
 
 
+def _refresh_sources(auth, store, company, actor):
+    """Sync every registered project: clone missing, fetch existing, drop removed."""
+    root = store.root / 'sources'
+    remote = _delivery_config()
+    aliases = auth.git_project_aliases(company)
+    known = set()
+    updated, failed, skipped = [], [], []
+    for project in auth.registered_git_projects(actor, company):
+        known.add(project['id'])
+        url = ssh_remote(aliases.get(project['name']))
+        if url is None:
+            skipped.append(project['name'])
+            continue
+        target = root / project['id']
+        try:
+            if (target / '.git').is_dir():
+                fetch_clone(target, remote)
+            else:
+                ensure_clone(root, project['id'], url, remote)
+            updated.append(project['name'])
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+            failed.append(project['name'])
+    if root.is_dir():
+        for child in root.iterdir():
+            if child.is_dir() and not child.name.endswith('.tmp-clone') and child.name not in known:
+                shutil.rmtree(child, ignore_errors=True)
+    return {'updated': updated, 'failed': failed, 'skipped': skipped}
+
+
 def authorize_rd_project(auth, company, actor, project_id):
     """Check the current owner role and repository registration at execution time."""
     return company == PERSONAL_COMPANY and any(
@@ -233,6 +264,8 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
         return JSONResponse({'employee': _with_project(employee, projects)})
     if path == ['projects'] and post:
         return JSONResponse(_register_project(auth, store, company, actor, body))
+    if path == ['projects', 'refresh'] and post:
+        return JSONResponse(_refresh_sources(auth, store, company, actor))
     if path == ['settings']:
         defaults = _options(auth, company, actor)['defaults']['settings']
         if post:
