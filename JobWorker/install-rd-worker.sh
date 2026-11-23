@@ -90,10 +90,10 @@ if [[ ! -f "$deploy_dir/id_ed25519" ]]; then
 fi
 if [[ ! -f "$deploy_dir/known_hosts" ]]; then
     scan=$(mktemp)
-    if ssh-keyscan -t ed25519,ecdsa,rsa gitee.com 2>/dev/null | sort -u > "$scan" && [[ -s "$scan" ]]; then
+    if ssh-keyscan -t ed25519,ecdsa,rsa gitee.com github.com gitlab.com 2>/dev/null | sort -u > "$scan" && [[ -s "$scan" ]]; then
         $install -o kb-mcp -g kb-mcp -m 644 "$scan" "$deploy_dir/known_hosts"
     else
-        printf '无法获取 gitee.com 主机密钥，请手动写入：%s\n' "$deploy_dir/known_hosts" >&2
+        printf '无法获取代码托管平台主机密钥，请手动写入：%s\n' "$deploy_dir/known_hosts" >&2
     fi
     rm -f "$scan"
 fi
