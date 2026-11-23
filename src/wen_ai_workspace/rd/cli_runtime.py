@@ -200,6 +200,9 @@ class CliRuntime:
             created = _await_reply(reader, 2, on_event)
             session_id = _identifier(created.get('sessionId'))
             on_session(session_id)
+        # 容器是隔离边界；会话内工具批准若转人工将无法自动闭环，故进入 bypass 模式。
+        _request(transport, 4, 'session/set_mode', {'sessionId': session_id, 'modeId': 'bypass'})
+        _await_reply(reader, 4, on_event)
         _request(transport, 3, 'session/prompt', {'sessionId': session_id,
                                                    'prompt': [{'type': 'text', 'text': prompt}]})
         result = _await_reply(reader, 3, on_event)
