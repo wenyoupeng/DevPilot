@@ -10,6 +10,8 @@ getent=/usr/bin/getent
 git=/usr/bin/git
 docker=/usr/bin/docker
 systemctl=/usr/bin/systemctl
+sed=/usr/bin/sed
+chmod=/usr/bin/chmod
 [[ $($id -u) == 0 ]] || exit 1
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 release_root=$(dirname -- "$src")
@@ -27,19 +29,28 @@ fi
 
 rd_root=/var/lib/kb-rd
 $install -d -o kb-mcp -g kb-mcp -m 700 "$rd_root" "$rd_root/cli-enrollment"
+
+# 容器 uid:gid 必须等于任务工作区属主 kb-mcp，挂载目录才读写得动；仍是明确的非 root。
+rd_uid=$($id -u kb-mcp)
+rd_gid=$($id -g kb-mcp)
 $install -o root -g root -m 644 "$src/runtime-config.json" "$rd_root/runtime-config.json"
+$sed -i -E 's/"user": "[0-9]+:[0-9]+"/"user": "'"$rd_uid:$rd_gid"'"/' "$rd_root/runtime-config.json"
 
 context="$rd_root/image-context"
 $install -d -o kb-mcp -g kb-mcp -m 700 "$context" "$context/bin" "$context/etc" "$context/usr" "$context/usr/bin"
 $install -o kb-mcp -g kb-mcp -m 600 "$src/image-context/Dockerfile" "$context/Dockerfile"
-$install -o kb-mcp -g kb-mcp -m 600 "$src/image-context/etc/passwd" "$context/etc/passwd"
-$install -o kb-mcp -g kb-mcp -m 600 "$src/image-context/etc/group" "$context/etc/group"
+# 镜像内账号按宿主机 kb-mcp 的 uid:gid 生成，与 runtime-config 的 policy.user 保持一致。
+printf 'rd:x:%s:%s:rd task user:/workspace:/bin/false\n' "$rd_uid" "$rd_gid" > "$context/etc/passwd"
+printf 'rd:x:%s:\n' "$rd_gid" > "$context/etc/group"
+$chown kb-mcp:kb-mcp "$context/etc/passwd" "$context/etc/group"
+$chmod 600 "$context/etc/passwd" "$context/etc/group"
 
 # 执行器与 busybox 是静态二进制，从宿主机已核实位置复制；缺源文件即失败。
+# 镜像内非 root 用户要执行它们，权限必须是 755。
 devin_src=/home/agentops/.local/share/devin/cli/_versions/current/bin/devin
 devin_dst="$context/usr/bin/devin"
 if [[ -f "$devin_src" && ( ! -f "$devin_dst" || "$devin_src" -nt "$devin_dst" ) ]]; then
-    $install -o kb-mcp -g kb-mcp -m 700 "$devin_src" "$devin_dst"
+    $install -o kb-mcp -g kb-mcp -m 755 "$devin_src" "$devin_dst"
 fi
 if [[ ! -f "$devin_dst" ]]; then
     printf '缺少 devin 静态二进制：%s\n' "$devin_src" >&2
@@ -52,7 +63,7 @@ if [[ ! -f "$busybox_src" ]]; then
     exit 1
 fi
 if [[ ! -f "$busybox_dst" || "$busybox_src" -nt "$busybox_dst" ]]; then
-    $install -o kb-mcp -g kb-mcp -m 700 "$busybox_src" "$busybox_dst"
+    $install -o kb-mcp -g kb-mcp -m 755 "$busybox_src" "$busybox_dst"
 fi
 
 # clone 源用 kb-mcp 可读的 /opt/agent-kb 副本；已存在的 origin 由管理员手动 fetch 刷新。
