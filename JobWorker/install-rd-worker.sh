@@ -12,6 +12,10 @@ docker=/usr/bin/docker
 systemctl=/usr/bin/systemctl
 sed=/usr/bin/sed
 chmod=/usr/bin/chmod
+dirname=/usr/bin/dirname
+readlink=/usr/bin/readlink
+ln=/usr/bin/ln
+rm=/usr/bin/rm
 [[ $($id -u) == 0 ]] || exit 1
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 release_root=$(dirname -- "$src")
@@ -64,6 +68,28 @@ if [[ ! -f "$busybox_src" ]]; then
 fi
 if [[ ! -f "$busybox_dst" || "$busybox_src" -nt "$busybox_dst" ]]; then
     $install -o kb-mcp -g kb-mcp -m 755 "$busybox_src" "$busybox_dst"
+fi
+
+# codex 版本目录随升级变化，从已核对的符号链接解析 vendor 根目录后按镜像布局复制。
+codex_link=/home/agentops/.local/bin/codex
+codex_vendor=$($dirname -- "$($dirname -- "$($readlink -f "$codex_link" 2>/dev/null)" 2>/dev/null)" 2>/dev/null)
+# 目录在镜像内归 root 所有，任务容器以非 root 运行，必须允许其它用户穿越。
+$install -d -o kb-mcp -g kb-mcp -m 755 "$context/opt" "$context/opt/codex" "$context/opt/codex/bin" "$context/opt/codex/codex-path" "$context/opt/codex/codex-resources"
+if [[ -f "$codex_vendor/bin/codex" ]]; then
+    for item in bin/codex codex-path/rg codex-resources/bwrap; do
+        if [[ ! -f "$context/opt/codex/$item" || "$codex_vendor/$item" -nt "$context/opt/codex/$item" ]]; then
+            $install -o kb-mcp -g kb-mcp -m 755 "$codex_vendor/$item" "$context/opt/codex/$item"
+        fi
+    done
+fi
+if [[ ! -f "$context/opt/codex/bin/codex" ]]; then
+    printf '缺少 codex 静态二进制：%s\n' "$codex_link" >&2
+    exit 1
+fi
+if [[ ! -L "$context/usr/bin/codex" ]]; then
+    $rm -f "$context/usr/bin/codex"
+    $ln -s /opt/codex/bin/codex "$context/usr/bin/codex"
+    $chown -h kb-mcp:kb-mcp "$context/usr/bin/codex"
 fi
 
 # clone 源用 kb-mcp 可读的 /opt/agent-kb 副本；已存在的 origin 由管理员手动 fetch 刷新。
