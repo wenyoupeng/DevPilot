@@ -1,0 +1,148 @@
+"""Session-only endpoints for the personal workspace's development team."""
+import os
+from pathlib import Path
+import sqlite3
+
+from anyio import CancelScope
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
+from starlette.responses import JSONResponse, StreamingResponse
+
+from wen_ai_workspace.rd import ConflictError, RdStore
+from wen_ai_workspace.rd.artifacts import (
+    ArtifactConflict, ArtifactError, ArtifactForbidden, ArtifactNotFound, ArtifactStore, PUBLIC_ARTIFACT_KINDS,
+)
+
+
+PERSONAL_COMPANY = '个人项目'
+
+
+class ArtifactDownload(StreamingResponse):
+    """Keep the shared artifact pinned for the entire HTTP transfer."""
+
+    def __init__(self, open_source, artifact_id):
+        self.open_source = open_source
+        super().__init__(iter(()), media_type='application/octet-stream', headers={
+            'Content-Disposition': f'attachment; filename="artifact-{artifact_id}.bin"',
+        })
+
+    async def __call__(self, scope, receive, send):
+        def open_file():
+            source = self.open_source()
+            return source, source.__enter__()
+
+        try:
+            with CancelScope(shield=True):
+                source, stream = await run_in_threadpool(open_file)
+        except (ArtifactNotFound, ArtifactForbidden, ArtifactConflict, KeyError, FileNotFoundError):
+            return await JSONResponse({'error': '产物不存在、已清理或不可下载'}, 404)(scope, receive, send)
+        except (ArtifactError, OSError, sqlite3.Error):
+            return await JSONResponse({'error': '产物暂不可用'}, 503)(scope, receive, send)
+        try:
+            self.body_iterator = iterate_in_threadpool(iter(lambda: stream.read(64 * 1024), b''))
+            await super().__call__(scope, receive, send)
+        finally:
+            with CancelScope(shield=True):
+                await run_in_threadpool(source.__exit__, None, None, None)
+
+
+def authorize_rd_project(auth, company, actor, project_id):
+    """Check the current owner role and repository registration at execution time."""
+    return company == PERSONAL_COMPANY and any(
+        project['id'] == project_id for project in auth.registered_git_projects(actor, company)
+    )
+
+
+def rd_api(auth, request, company, user, action, body, post):
+    if company != PERSONAL_COMPANY or user['company'] != PERSONAL_COMPANY or user['role'] != 'owner':
+        return JSONResponse({'error': '研发组目前仅对「个人项目」负责人开放'}, 403)
+    actor = user['username']
+    try:
+        root = os.environ.get('KB_RD_ROOT') or auth.path.parent / 'rd'
+        store = RdStore(Path(root))
+        result = _dispatch(auth, store, request, company, actor, action.split('/')[1:], body, post)
+        if post and result.status_code < 300:
+            parts = action.split('/')
+            audit = parts[1] if len(parts) == 2 else parts[3]
+            auth.audit(actor, 'rd_' + audit, True)
+        return result
+    except KeyError:
+        return JSONResponse({'error': '研发员工、任务或人工单不存在'}, 404)
+    except ConflictError as error:
+        return JSONResponse({'error': str(error)}, 409)
+    except ValueError as error:
+        return JSONResponse({'error': str(error)}, 400)
+    except (ArtifactError, OSError, sqlite3.Error):
+        return JSONResponse({'error': '研发组存储暂不可用'}, 503)
+
+
+def _with_project(employee, projects):
+    project_id = employee['project_id']
+    return {**employee, 'project_name': projects.get(project_id, ''), 'project_authorized': project_id in projects}
+
+
+def _dispatch(auth, store, request, company, actor, path, body, post):
+    if path == ['employees']:
+        registered = auth.registered_git_projects(actor, company)
+        projects = {project['id']: project['name'] for project in registered}
+        if not post:
+            return JSONResponse({'employees': [_with_project(row, projects) for row in store.list_employees(company)],
+                                 'projects': registered})
+        project_id = body.get('project_id')
+        if not isinstance(project_id, str) or not project_id:
+            raise ValueError('请选择登记的 Git 项目')
+        if project_id not in projects:
+            return JSONResponse({'error': '该 Git 项目未登记或当前无执行授权'}, 403)
+        employee = store.save_employee(company, project_id, actor, body)
+        return JSONResponse({'employee': _with_project(employee, projects)})
+    if path == ['settings']:
+        if post:
+            settings = store.save_settings(company, body)
+        else:
+            try:
+                settings = store.settings(company)
+            except KeyError:
+                settings = {}
+        return JSONResponse({'settings': settings})
+    if len(path) >= 2 and path[0] == 'employees':
+        employee_id = path[1]
+        if len(path) == 2 and not post:
+            detail = store.employee(company, employee_id)
+            projects = {row['id']: row['name'] for row in auth.registered_git_projects(actor, company)}
+            return JSONResponse({**detail, 'employee': _with_project(detail['employee'], projects)})
+        if len(path) == 3 and path[2] == 'tasks' and post:
+            employee = store.employee(company, employee_id)['employee']
+            if not authorize_rd_project(auth, company, actor, employee['project_id']):
+                return JSONResponse({'error': '该 Git 项目的执行授权已失效'}, 403)
+            return JSONResponse({'task': store.create_task(company, employee_id, actor, body)})
+    if len(path) >= 2 and path[0] == 'tasks':
+        task_id = path[1]
+        if len(path) == 2 and not post:
+            detail = store.task(company, task_id)
+            for item in detail['artifacts']:
+                item['downloadable'] = item['status'] == 'available' and item['kind'] in PUBLIC_ARTIFACT_KINDS
+            return JSONResponse(detail)
+        if len(path) == 3 and path[2] == 'timeline' and not post:
+            after, limit = _pagination(request)
+            return JSONResponse(store.timeline(company, task_id, after=after, limit=limit))
+        if len(path) == 4 and path[2] == 'artifacts' and not post:
+            artifact_id = path[3]
+            if not artifact_id.isascii() or not artifact_id.isalnum() or len(artifact_id) > 64:
+                raise KeyError(artifact_id)
+            artifacts = ArtifactStore(store)
+            return ArtifactDownload(lambda: artifacts.open(company, task_id, artifact_id, public=True), artifact_id)
+        if len(path) == 3 and path[2] == 'cancel' and post:
+            return JSONResponse({'task': store.cancel(company, task_id, actor)})
+        if len(path) == 5 and path[2] == 'human' and path[4] == 'decision' and post:
+            return JSONResponse({'task': store.decide(company, task_id, path[3], actor, body)})
+    return JSONResponse({'error': '研发组接口不存在或方法不支持'}, 404)
+
+
+def _pagination(request):
+    try:
+        after = int(request.query_params.get('after') or '0')
+        limit = int(request.query_params.get('limit') or '50')
+    except ValueError:
+        raise ValueError('时间线分页参数无效') from None
+    if not 0 <= after <= 2**63 - 1 or not 1 <= limit <= 100:
+        raise ValueError('时间线分页参数超出范围')
+    return after, limit

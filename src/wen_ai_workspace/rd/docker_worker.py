@@ -1,0 +1,383 @@
+"""Run configured R&D projects through the normal Worker entry point."""
+from __future__ import annotations
+
+from dataclasses import asdict, replace
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+
+from .cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
+from .delivery import CheckEvidence, DeliveryResult, ExecutionIdentity, deliver_task_branch, knowledge_candidate, run_fixed_checks
+from .docker_host import ContainerHandle, DockerHost, DockerPolicy
+from .images import ImageCatalog, ImageInputs
+from .storage import ConflictError
+from .worker import NodeResult, SavedExecution
+
+
+class DockerExecution:
+    def __init__(self, local, config_file):
+        config = json.loads(config_file.read_text(encoding='utf-8'))
+        self.local, self.store = local, local.artifacts.store
+        self.config = config
+        self.enrollment = config_file.parent.resolve() / 'cli-enrollment'
+        docker = Path(config['docker'])
+        socket = Path(config['socket'])
+        if not docker.is_absolute() or not docker.is_file() or not socket.is_absolute() or not socket.is_socket():
+            raise ValueError('需要可核对的本机 Docker 程序及专用 Unix socket')
+        self.host = DockerHost((str(docker), '--host', 'unix://' + str(socket)), catalog=ImageCatalog(self.store))
+        self.context = Path(config['image_context'])
+        self.inputs = ImageInputs(self.context, config['dockerfile'], tuple(config['dependencies']))
+        self.policy = DockerPolicy(workspace_root=local.workspaces.tasks_root, **config['policy'])
+        self.policy.validate()
+        self.offline_fixture = config.get('offline_fixture', False)
+        if type(self.offline_fixture) is not bool:
+            raise ValueError('必须明确指定是否使用验收替身')
+        self.execution_timeout = config['execution_timeout_seconds']
+        if type(self.execution_timeout) is not int or self.execution_timeout < 1:
+            raise ValueError('必须配置正的 CLI 执行超时')
+        if self.offline_fixture and (self.policy.network != 'none' or self.policy.build_network != 'none'):
+            raise ValueError('离线验收替身必须使用无网络容器')
+        self.remote = None
+        if config.get('uat_git_fixture'):
+            root = config_file.parent.resolve(strict=True)
+            self.remote = Path(config['uat_git_fixture']).resolve(strict=True)
+            if root == self.remote or not self.remote.is_relative_to(root) or not root.is_relative_to(Path('/tmp')):
+                raise ValueError('验收 Git 远端必须位于配置所在的临时隔离目录中')
+            if self._git(['rev-parse', '--is-bare-repository'], self.remote) != 'true':
+                raise ValueError('验收 Git 远端必须是裸仓库')
+
+    @property
+    def handlers(self):
+        return {'environment': self.environment, 'execute': self.execute, 'checks': self.checks,
+                'delivery': self.delivery, 'knowledge': self.knowledge, 'cleanup': self.cleanup}
+
+    def _git(self, args, cwd, *, check=True):
+        result = self.local.workspaces._run(args, cwd=cwd, check=check, timeout=30)
+        return result.stdout.decode('ascii', errors='replace').strip()
+
+    def _workspace(self, task_id):
+        return self.local.workspaces.tasks_root / task_id / 'repo'
+
+    def _current(self, context):
+        if context.stop_requested():
+            context.authorize()
+            raise ConflictError('任务已取消或停止')
+        context.authorize()
+
+    def _publish(self, context, kind, value):
+        return self.local.artifacts.publish_bytes(
+            context.task['company'], context.task['id'], kind,
+            json.dumps(value, ensure_ascii=False).encode(), lease_token=context.lease['fencing_token'])
+
+    def _artifact(self, task, kind):
+        company, task_id = task['company'], task['id']
+        items = self.local.artifacts.list(company, task_id)
+        row = next((item for item in reversed(items) if item['kind'] == kind and item['status'] == 'available'), None)
+        if row is None:
+            return None, None
+        with self.local.artifacts.open(company, task_id, row['id']) as stream:
+            return json.load(stream), row['id']
+
+    def _image(self, context):
+        self._current(context)
+        image = self.host.ensure_image(context.task['company'], self.local.project_id, self.inputs,
+                                       policy=self.policy, context=self.context)
+        self._current(context)
+        return image
+
+    def environment(self, context):
+        image = self._image(context)
+        return NodeResult(evidence={'image_digest': image.digest, 'input_hash': image.input_hash, 'reused': image.reused})
+
+    def _profile(self, provider):
+        name = {'codex': 'codex/auth.json', 'devin': 'devin/.local/share/devin/credentials.toml'}[provider]
+        file_name = self.enrollment / name
+        try:
+            info = file_name.lstat()
+        except FileNotFoundError:
+            return None
+        if (file_name.resolve() != file_name or not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise ValueError('UAT 登录文件必须是 Worker 所有的私有文件，权限为 0600')
+        if not 1 <= info.st_size <= 64 * 1024:
+            raise ValueError('执行器凭据文件大小不正确')
+        return file_name
+
+    def _session_dir(self, task, name):
+        path = self._workspace(task['id']).parent / name
+        path.mkdir(mode=0o700, exist_ok=True)
+        if path.is_symlink() or not path.is_dir():
+            raise ConflictError('任务会话目录异常')
+        return path
+
+    def _start(self, context, image, argv, *, session, environment, policy, mount_system_ca=False, login=None):
+        task = context.task
+        workspace = self._workspace(task['id'])
+        marker = workspace.parent / 'active-container.json'
+        if marker.exists():
+            raise ConflictError('上一任务容器尚待确认退出')
+
+        credential = None
+        if login is not None:
+            source, target = login
+            # Docker's configuration records the mount path, while the
+            # credential bytes live only in the operator file and temporary RAM.
+            with source.open('rb') as stream:
+                data = stream.read(64 * 1024 + 1)
+            if not data or len(data) > 64 * 1024:
+                raise ValueError('CLI 登录文件大小不正确')
+            with tempfile.NamedTemporaryFile(prefix='devpilot-rd-', dir='/dev/shm', delete=False) as private:
+                private.write(data)
+                credential = (Path(private.name), target)
+
+        def before_start(handle):
+            self._current(context)
+            self.local.workspaces._write_json(marker, {'id': handle.id, 'image_digest': image.digest,
+                                                      'credential': str(credential[0]) if credential else None})
+
+        try:
+            return self.host.start_attached(
+                image, workspace, argv, policy=policy, session_dir=session, environment=environment,
+                before_start=before_start, before_stop=lambda: self.local.suspend(task, context.lease),
+                mount_system_ca=mount_system_ca, credential=credential)
+        except BaseException:
+            if not marker.exists() and credential is not None:
+                credential[0].unlink(missing_ok=True)
+            raise
+
+    def _remove(self, task, handle):
+        marker = self._workspace(task['id']).parent / 'active-container.json'
+        entry = json.loads(marker.read_text(encoding='utf-8'))
+        if entry['id'] != handle.id:
+            raise ConflictError('容器记录发生变化')
+        self.host.remove_stopped(handle)
+        if entry.get('credential'):
+            private = Path(entry['credential'])
+            if private.parent != Path('/dev/shm') or not re.fullmatch(r'devpilot-rd-[a-z0-9_-]+', private.name):
+                raise ConflictError('临时凭据记录异常')
+            private.unlink(missing_ok=True)
+        marker.unlink()
+
+    def _command(self, context, image, argv, *, version=False, stdin=None):
+        session = self._session_dir(context.task, 'checks-home')
+        transport = self._start(context, image, argv, session=session,
+                                environment={'HOME': '/rd-session', 'PATH': '/usr/bin:/bin'},
+                                policy=replace(self.policy, network='none'))
+        lines = []
+        if stdin is not None:
+            transport.write(stdin)
+        transport.close_input()
+        while True:
+            self._current(context)
+            item = transport.readline(timeout=1)
+            if item == b'':
+                break
+            if version and item and len(lines) < 12:
+                lines.append(item.decode('utf-8', errors='replace').strip())
+        code = transport.wait(timeout=10)
+        self._remove(context.task, transport.handle)
+        if not version:
+            return code
+        versions = [line for line in lines if re.fullmatch(r'[A-Za-z][A-Za-z -]{1,25} [0-9][0-9A-Za-z.()+ _-]{1,110}', line)]
+        if code or not versions:
+            raise RuntimeError('未能核对配置镜像中的 CLI 版本')
+        return versions[-1]
+
+    def execute(self, context):
+        config = context.attempt['config']['effective']
+        provider, model = config['executor'], config['model']
+        credentials = None if self.offline_fixture else self._profile(provider)
+        if not self.offline_fixture and credentials is None:
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': f'UAT {provider} 测试凭据尚未配置'})
+        model_proxy = self.config.get('model_proxy')
+        if not self.offline_fixture and (not model_proxy or self.policy.network == 'none'):
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': 'UAT 模型出口尚未配置'})
+        if not self.offline_fixture and not self.host.is_internal_network(self.policy.network):
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': 'UAT 模型出口需要内部 Docker 网络'})
+        if config.get('tools') or config.get('skills'):
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': '当前运行配置未接入工具或 Skills 注入'})
+        task = context.task
+        image = self._image(context)
+        receipt, _ = self._artifact(task, 'cli_session')
+        if receipt is not None and (receipt['provider'], receipt['model'], receipt['image']) != (provider, model, image.digest):
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': '执行器、模型或镜像变化，请先核对旧会话'})
+        try:
+            version = receipt['version'] if receipt else self._command(context, image, (provider, '--version'), version=True)
+            session = self._session_dir(task, 'cli-home')
+            environment = {'HOME': '/rd-session', 'PATH': '/usr/bin:/bin'}
+            login = None
+            if provider == 'codex':
+                environment['CODEX_HOME'] = '/rd-session'
+            if not self.offline_fixture:
+                environment['SSL_CERT_FILE'] = '/etc/ssl/certs/ca-certificates.crt'
+                environment.update(HTTP_PROXY=model_proxy, HTTPS_PROXY=model_proxy)
+                target = {'codex': 'auth.json', 'devin': '.local/share/devin/credentials.toml'}[provider]
+                (session / target).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                login = (credentials, '/rd-session/' + target)
+            transport = None
+
+            def launch(argv):
+                nonlocal transport
+                transport = self._start(context, image, argv, session=session, environment=environment,
+                                        policy=self.policy, mount_system_ca=not self.offline_fixture, login=login)
+                return transport
+
+            def save_session(session_id):
+                self._publish(context, 'cli_session', {'id': session_id, 'provider': provider, 'model': model,
+                                                       'image': image.digest, 'version': version})
+
+            detail = self.store.task(task['company'], task['id'])
+            review = self._accepted(detail, 'execution_review')
+            prompt = ('仅修改当前工作区。不得访问外部项目、推送、操作数据库或执行迁移。需要 SQL 时只生成文件。\n'
+                      f"需求：{task['requirements']}\n验收条件：{task['acceptance']}\n"
+                      f"角色说明：{config.get('prompt', '')}\n记忆：{config.get('memory', '')}")
+            if review:
+                prompt += f"\n负责人反馈：{review['feedback']}"
+            if task.get('rework_used'):
+                prompt += '\n固定检查未通过。请检查之前的改动与验收条件并修复。'
+            CliRuntime().run(provider, model, prompt, launch, timeout_seconds=self.execution_timeout,
+                             session_id=receipt['id'] if receipt else None, authorize=lambda: self._current(context),
+                             on_session=save_session, on_event=lambda event: context.progress(
+                                 'cli_progress', {'event': event.kind}) if event.progress else None)
+            if transport is None:
+                raise RuntimeError('执行容器未建立')
+            self._remove(task, transport.handle)
+        except (CliPermissionRequired, CliResumeUnsupported, CliRuntimeError) as error:
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': str(error)})
+        result = {'image_digest': image.digest, 'cli_version': version, 'resumed': receipt is not None,
+                  'offline_fixture': self.offline_fixture}
+        if self.config.get('review_first_turn') and receipt is None:
+            return NodeResult(pause_kind='execution_review', evidence={
+                **result, 'message': '首轮执行已保存。填写继续执行的要求，将从同一 CLI 会话恢复。'})
+        workspace = self._workspace(task['id'])
+        self._current(context)
+        self.local.workspaces._verify_repo_shape(workspace)
+        self._git(['add', '--all', '--', '.'], workspace)
+        if self._git(['status', '--porcelain=v1', '--untracked-files=all'], workspace):
+            self._git(['-c', 'user.name=DevPilot RD', '-c', 'user.email=rd@localhost',
+                       '-c', 'commit.gpgSign=false', 'commit', '-m', '研发组任务交付'], workspace)
+        return NodeResult(evidence=result)
+
+    @staticmethod
+    def _accepted(detail, kind):
+        return next((row for row in reversed(detail['human_tasks'])
+                     if row['kind'] == kind and row['status'] == 'accepted'), None)
+
+    def _identity(self, context, image):
+        info, _ = self._artifact(context.task, 'cli_session')
+        if info is None:
+            raise ConflictError('缺少 CLI 执行凭据')
+        workspace = self._workspace(context.task['id'])
+        if self._git(['status', '--porcelain=v1', '--untracked-files=all'], workspace):
+            raise ConflictError('工作区存在未交付改动')
+        return ExecutionIdentity(self._git(['rev-parse', 'HEAD'], workspace), image.digest, info['version'])
+
+    def checks(self, context):
+        image = self._image(context)
+        if (info := self._artifact(context.task, 'cli_session')[0]) is None or info['image'] != image.digest:
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': '检查环境发生变化，需重新执行并核对会话'})
+        result = run_fixed_checks(
+            context.attempt['config'], identity=lambda: self._identity(context, image),
+            execute=lambda command: self._command(context, image, ('/bin/sh',), stdin=(command + '\n').encode()),
+            authorize=lambda: self._current(context))
+        report = self._publish(context, 'test_report', asdict(result))
+        return NodeResult(status='succeeded' if result.passed else 'failed',
+                          outcome=None if result.passed else 'verdict_failed',
+                          evidence={'report_id': report['id'], 'exit_codes': result.exit_codes, 'image_digest': image.digest})
+
+    def _check_evidence(self, task):
+        report, report_id = self._artifact(task, 'test_report')
+        if report is None:
+            raise ConflictError('缺少固定检查产物')
+        return CheckEvidence(ExecutionIdentity(**report['identity']), report['commands_hash'], tuple(report['exit_codes'])), report_id
+
+    def delivery(self, context):
+        task = context.task
+        if self.remote is None:
+            return NodeResult(status='skipped', evidence={'message': '任务交付远端未配置'})
+        image = self._image(context)
+        evidence, report_id = self._check_evidence(task)
+        if evidence.identity != self._identity(context, image):
+            return NodeResult(pause_kind='execution_unavailable', evidence={'message': '交付前环境或提交已变化，需重新检查'})
+        review = self._accepted(self.store.task(task['company'], task['id']), 'delivery_review')
+        if review is None or review['context'].get('report_id') != report_id:
+            return NodeResult(pause_kind='delivery_review', evidence={
+                'message': '确认将已通过检查的提交交付到 UAT 隔离仓库。', 'report_id': report_id,
+                'sha': evidence.identity.sha, 'image_digest': image.digest})
+        record = self.local.workspaces.reopen(task['id'])
+        workspace = self._workspace(task['id'])
+
+        def read_ref(ref):
+            try:
+                result = self.local.workspaces._run(
+                    ['show-ref', '--hash', '--verify', ref], cwd=self.remote, check=False, timeout=30)
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise OSError('无法核对 UAT 远端分支') from error
+            if result.returncode == 0:
+                return result.stdout.decode('ascii').strip()
+            if (result.returncode == 1
+                    or result.returncode == 128 and b'not a valid ref' in result.stderr):
+                return None
+            raise OSError('无法核对 UAT 远端分支')
+
+        def create_ref(ref, sha):
+            try:
+                self._git(['-c', 'protocol.file.allow=always', 'push', f'--force-with-lease={ref}:',
+                           self.remote.as_uri(), f'{sha}:{ref}'], workspace)
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise OSError('UAT 远端交付结果待核对') from error
+
+        result = deliver_task_branch(
+            task['id'], baseline_sha=record['baseline_sha'], identity=lambda: self._identity(context, image),
+            commands=tuple(context.attempt['config']['effective']['check_commands']), evidence=evidence,
+            accepted=True, push_enabled=True, authorize=lambda: self._current(context),
+            read_ref=read_ref, create_ref=create_ref)
+        if result.status in {'unknown', 'blocked'}:
+            return NodeResult(pause_kind='delivery_reconcile', evidence={'message': result.reason})
+        self._publish(context, 'delivery_receipt', asdict(result))
+        return NodeResult(status='skipped' if result.status == 'skipped' else 'succeeded',
+                          evidence={'destination': 'uat_git_fixture', **asdict(result)})
+
+    def knowledge(self, context):
+        task = context.task
+        delivery, _ = self._artifact(task, 'delivery_receipt')
+        if not delivery or delivery['status'] == 'skipped':
+            return NodeResult(status='skipped', evidence={'message': '当前任务无已核对的交付提交'})
+        detail = self.store.task(task['company'], task['id'])
+        if self._accepted(detail, 'knowledge_governance'):
+            return NodeResult(status='skipped', evidence={'message': '已按当前治理流程保留知识草稿'})
+        checks, report_id = self._check_evidence(task)
+        candidate = knowledge_candidate(task['id'], DeliveryResult(**delivery), checks, report_id)
+        draft = self.local.artifacts.publish_bytes(task['company'], task['id'], 'knowledge_candidate',
+                                                   candidate['content'].encode(), lease_token=context.lease['fencing_token'])
+        return NodeResult(pause_kind='knowledge_governance', evidence={
+            'artifact_id': draft['id'], 'message': '已生成私有知识草稿。继续处理会保留草稿并清理执行环境。'})
+
+    def suspend(self, task, lease):
+        saved = self.local.suspend(task, lease)
+        if not saved.checkpointed:
+            return saved
+        workspace = self._workspace(task['id'])
+        marker = workspace.parent / 'active-container.json'
+        if marker.is_file():
+            active = json.loads(marker.read_text(encoding='utf-8'))
+            handle = ContainerHandle(active['id'], active['image_digest'], workspace)
+            if self.host.inspect(handle).status not in {'exited', 'dead', 'created'}:
+                self.host.stop_and_confirm(handle, policy=self.policy)
+                saved = self.local.suspend(task, lease)
+                if not saved.checkpointed:
+                    return saved
+            self._remove(task, handle)
+        return SavedExecution(True, True)
+
+    def cleanup(self, context):
+        self._current(context)
+        saved = self.suspend(context.task, context.lease)
+        if not saved.checkpointed or not saved.stopped:
+            raise ConflictError('现场保存或退出未确认')
+        self.local.workspaces.cleanup(context.task['id'])
+        return NodeResult()
