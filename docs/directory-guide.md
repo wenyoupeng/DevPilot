@@ -30,6 +30,7 @@
 | `.devin/skills/impeccable/reference/degraded/` | 对应模块的实现与资源。 |
 | `.devin/skills/impeccable/scripts/` | 对应模块的实现与资源。 |
 | `.devin/skills/impeccable/scripts/data/` | 对应模块的实现与资源。 |
+| `JobWorker/` | 研发组常驻 Worker 的部署资产。 |
 | `config/` | 不包含真实凭据的设置示例。 |
 | `docs/` | 架构、运维、安全及验证说明。 |
 | `eval/` | 对应模块的实现与资源。 |

@@ -36,6 +36,14 @@
 
 现有证书、Caddy配置及其证书专用代理保持原样。无需变更防火墙、SSH、密码登录或 sudo 策略。
 
+## 研发组 Worker（JobWorker）
+
+`JobWorker/` 是研发组常驻 Worker 的部署资产，对应两个 systemd 服务：`kb-rd-worker`（以 kb-mcp 身份运行 `wen_ai_workspace.rd.local_worker`，属 docker 组以访问 `/var/run/docker.sock`）和 `kb-rd-proxy`（socat 把 `10.213.0.1:17891` 转发到宿主机 Mihomo `127.0.0.1:17890`）。任务容器只进入 Docker internal 网络 `rd-egress`（subnet 10.213.0.0/24，网关 10.213.0.1），模型流量全部经该转发器出网，容器无法直连外网。
+
+运行配置安装为 root:root 0644 的 `/var/lib/kb-rd/runtime-config.json`，镜像构建上下文在 `/var/lib/kb-rd/image-context`（属主 kb-mcp，目录 700、文件 600、可执行 700）；`cli-enrollment` 目录下的执行器凭据（`devin/.local/share/devin/credentials.toml`）不随安装脚本复制，由管理员手工放置为属主 kb-mcp 的 0600 文件。Worker 的 clone 源是 `/var/lib/kb-mcp/rd/origin`（首次安装时从 `/opt/agent-kb/wen-ai-workspace` 克隆），已存在后不自动更新，需要刷新时由管理员手动 `git -C /var/lib/kb-mcp/rd/origin fetch` 核对。
+
+安装方法：发布包内含 `JobWorker/install-rd-worker.sh`，与其他安装脚本一样从 root 所有、SHA256 校验过的发布快照目录（`JobWorker/` 子目录）以 root 运行；脚本创建 rd-egress 网络（已存在则跳过）、安装配置与镜像上下文、复制 devin/busybox 静态二进制、克隆 origin、安装并启用两个服务。运行状态用 `journalctl -u kb-rd-worker`（及 `-u kb-rd-proxy`）查看。
+
 ## 用户选用的完整管理员授权
 
 2026-10-21，所有者明确选择让 `agentops` 获得完整服务器免密 sudo，替代最初禁止免密 sudo 的要求。
