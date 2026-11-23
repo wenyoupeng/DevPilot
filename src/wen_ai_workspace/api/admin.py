@@ -106,7 +106,7 @@ class AdminWeb:
 
     async def asset(self, request):
         name = request.path_params['asset']
-        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'employees.js', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
+        if name not in {'app.js', 'ai.js', 'ui.js', 'nav.js', 'connection.js', 'eval.js', 'models.js', 'retrieval.js', 'glossary.js', 'proxy.js', 'accounts.js', 'employees.js', 'rd.js', 'rd.css', 'skills.js', 'skills.css', 'style.css', 'content.js', 'content.css'}:
             return JSONResponse({'error': 'Not found'}, 404)
         return FileResponse(self.static / name, media_type='text/javascript' if name.endswith('.js') else 'text/css')
 
@@ -247,6 +247,9 @@ class AdminWeb:
             if action.startswith(('skills/', 'skill-factory/')):
                 from wen_ai_workspace.skills.http import web_api
                 return await run_in_threadpool(web_api,self,request,company,user,action,body,post)
+            if action.startswith('rd/'):
+                from wen_ai_workspace.api.rd import rd_api
+                return await run_in_threadpool(rd_api, self.store, request, company, user, action, body, post)
             if action.startswith('employees/'):
                 from wen_ai_workspace.employees.store import Tasks, COMPANY, EMPLOYEES
                 if company!=COMPANY:

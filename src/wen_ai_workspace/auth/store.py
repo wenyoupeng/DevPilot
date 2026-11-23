@@ -265,6 +265,20 @@ class AuthStore:
             result.setdefault(row['project'],[]).append(row['display'] or 'ssh://git@'+host+(':'+str(port) if port else '')+'/'+path+'.git')
         return result
 
+    def registered_git_projects(self, username, company):
+        """Read the owner's current projects with a configured Git remote."""
+        with self.db() as db:
+            rows = db.execute('''SELECT p.project_id, p.project, c.projects
+                FROM users u JOIN companies c ON c.name=u.company
+                JOIN git_projects p ON p.company=c.name
+                WHERE u.username=? AND u.company=? AND u.role='owner'
+                    AND u.enabled=1 AND u.identity_version=1 AND u.deleted IS NULL
+                    AND EXISTS (SELECT 1 FROM git_project_aliases a
+                        WHERE a.company=p.company AND a.project=p.project)
+                ORDER BY p.project''', (username, company)).fetchall()
+        return [{'id': row['project_id'], 'name': row['project']} for row in rows
+                if row['project'] in json.loads(row['projects']).values()]
+
     @staticmethod
     def require_company_manager(db,actor,company):
         account=db.execute('SELECT role,company FROM users WHERE username=? AND enabled=1 AND identity_version=1',(actor,)).fetchone()
