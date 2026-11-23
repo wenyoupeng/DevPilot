@@ -21,11 +21,11 @@ async function renderUsers(root){
  })));
  root.append(c,el('p','guide','公司绑定创建后不可切换；跨公司工作请使用独立账号。公司负责人只能创建和管理本公司普通成员。'));
  if(platform||session.user.role==='owner'){
-  const companyCard=card('公司与项目登记'),f=el('form'),name=el('input'),mapping=el('textarea'),err=el('p','error'),pick=el('select');
-  const gitMapping=el('textarea');gitMapping.rows=5;gitMapping.value='{}';const gl=el('label','','Git 地址别名（项目名称到地址数组的 JSON，知识库按 Git 地址识别项目；研发组登记会自动维护）');gl.append(gitMapping);
-  if(platform)pick.append(el('option','','新建公司'));for(const company of data.companies){const o=el('option','',company.name);o.value=company.name;pick.append(o);}name.disabled=!platform;pick.onchange=async()=>{const company=data.companies.find(c=>c.name===pick.value);name.value=company?.name||'';mapping.value=JSON.stringify(company?.projects||{},null,2);try{gitMapping.value=company?JSON.stringify((await api('git-projects?name='+encodeURIComponent(company.name))).aliases,null,2):'{}';}catch(e){err.textContent=e.message;}};pick.onchange();
-  name.required=true;mapping.required=true;mapping.rows=6;const nl=el('label','','公司名称'),ml=el('label','','项目别名到登记项目名称（JSON）');nl.append(name);ml.append(mapping);const save=el('button','primary','保存公司与项目');save.type='submit';f.append(pick,nl,ml,err,save);
-  f.insertBefore(gl,err);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const projects=JSON.parse(mapping.value),aliases=JSON.parse(gitMapping.value);await api('companies',{name:name.value,projects,git_aliases:aliases});await navigate('users');toast('公司与项目已登记');}catch(e){err.textContent=e.message;}finally{save.disabled=false;}};companyCard.append(f);root.append(companyCard);
+  const companyCard=card('公司与项目登记'),f=el('form'),name=el('input'),err=el('p','error'),pick=el('select');
+  const gitMapping=el('textarea');gitMapping.rows=5;gitMapping.value='{}';const gl=el('label','','Git 地址别名（项目名称到地址数组的 JSON；项目集合自动取这里的项目名，知识库按 Git 地址识别项目，研发组登记会自动维护）');gl.append(gitMapping);
+  if(platform)pick.append(el('option','','新建公司'));for(const company of data.companies){const o=el('option','',company.name);o.value=company.name;pick.append(o);}name.disabled=!platform;pick.onchange=async()=>{const company=data.companies.find(c=>c.name===pick.value);name.value=company?.name||'';try{gitMapping.value=company?JSON.stringify((await api('git-projects?name='+encodeURIComponent(company.name))).aliases,null,2):'{}';}catch(e){err.textContent=e.message;}};pick.onchange();
+  name.required=true;const nl=el('label','','公司名称');nl.append(name);const save=el('button','primary','保存公司与项目');save.type='submit';f.append(pick,nl,gl,err,save);
+  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const aliases=JSON.parse(gitMapping.value);await api('companies',{name:name.value,git_aliases:aliases});await navigate('users');toast('公司与项目已登记');}catch(e){err.textContent=e.message;}finally{save.disabled=false;}};companyCard.append(f);root.append(companyCard);
  }
 }
 function accountDialog(title){const d=el('dialog','account-access-dialog');const head=el('div','account-dialog-head'),heading=el('h2','',title),close=button('×',()=>d.close(),'account-dialog-close');close.setAttribute('aria-label','关闭');head.append(heading,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d);return d;}

@@ -184,7 +184,14 @@ class AdminWeb:
             if action=='companies' and post and (platform_admin or admin):
                 if not platform_admin and body.get('name')!=user['company']:
                     return JSONResponse({'error':'只能维护本公司的项目配置'},403)
-                if 'git_aliases' in body:self.store.configure_company_with_git(user['username'],body.get('name'),body.get('projects'),body['git_aliases'])
+                if 'git_aliases' in body:
+                    projects=body.get('projects')
+                    if projects is None:
+                        try:projects=dict(self.store.company(user['username'],body.get('name'))['projects'])
+                        except ValueError:projects={}
+                        if isinstance(body['git_aliases'],dict):
+                            for key in body['git_aliases']:projects.setdefault(key,key)
+                    self.store.configure_company_with_git(user['username'],body.get('name'),projects,body['git_aliases'])
                 else:self.store.configure_company(user['username'],body.get('name'),body.get('projects'))
                 self.tenants.publish();return JSONResponse({'ok':True,'status':'provisioning; refresh within 60 seconds'})
             if action=='git-projects' and (platform_admin or admin):
