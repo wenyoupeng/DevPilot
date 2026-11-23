@@ -2,8 +2,10 @@
 import asyncio
 import inspect
 import json
+import logging
 import os
 from pathlib import Path
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -12,6 +14,35 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
+
+
+def _clone_personal_sources(store, username, company):
+    """Personal-workspace projects get background clones after alias changes."""
+    from wen_ai_workspace.api.rd import PERSONAL_COMPANY, _delivery_config
+    from wen_ai_workspace.rd.sources import ensure_clone, ssh_remote
+    if company != PERSONAL_COMPANY:
+        return []
+    aliases = store.git_project_aliases(company)
+    root = Path(os.environ.get('KB_RD_ROOT') or store.path.parent / 'rd') / 'sources'
+    pending = []
+    for project in store.registered_git_projects(username, company):
+        if (root / project['id'] / '.git').is_dir():
+            continue
+        url = ssh_remote(aliases.get(project['name']))
+        if url is not None:
+            pending.append((project['id'], project['name'], url))
+    if not pending:
+        return []
+    remote = _delivery_config()
+
+    def work():
+        for project_id, name, url in pending:
+            try:
+                ensure_clone(root, project_id, url, remote)
+            except (OSError, RuntimeError, ValueError) as error:
+                logging.getLogger(__name__).warning('项目 %s 后台拉取失败: %s', name, error)
+    threading.Thread(target=work, daemon=True, name='rd-source-clone').start()
+    return [name for _, name, _ in pending]
 
 
 class AdminWeb:
@@ -193,7 +224,8 @@ class AdminWeb:
                             for key in body['git_aliases']:projects.setdefault(key,key)
                     self.store.configure_company_with_git(user['username'],body.get('name'),projects,body['git_aliases'])
                 else:self.store.configure_company(user['username'],body.get('name'),body.get('projects'))
-                self.tenants.publish();return JSONResponse({'ok':True,'status':'provisioning; refresh within 60 seconds'})
+                cloning=_clone_personal_sources(self.store,user['username'],body.get('name'))
+                self.tenants.publish();return JSONResponse({'ok':True,'status':'provisioning; refresh within 60 seconds','cloning':cloning})
             if action=='git-projects' and (platform_admin or admin):
                 selected=body.get('name') if post else request.query_params.get('name','')
                 if not platform_admin and selected!=user['company']:
