@@ -25,6 +25,15 @@ LOG = logging.getLogger(__name__)
 _TRACE_LIMIT = 32 * 1024 * 1024
 
 
+def _clip_text(text, limit):
+    text = str(text or '').replace('\r', '').strip()
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+
+def _one_line(text, limit):
+    return ' '.join(_clip_text(text, limit * 4).split())[:limit]
+
+
 class _WireTap:
     """Record every byte crossing the CLI transport into the task trace file."""
 
@@ -389,9 +398,19 @@ class DockerExecution:
         self.local.workspaces._verify_repo_shape(workspace)
         self._git(['add', '--all', '--', '.'], workspace)
         if self._git(['status', '--porcelain=v1', '--untracked-files=all'], workspace):
+            subject, body = self._commit_message(task, workspace)
             self._git(['-c', 'user.name=DevPilot RD', '-c', 'user.email=rd@localhost',
-                       '-c', 'commit.gpgSign=false', 'commit', '-m', '研发组任务交付'], workspace)
+                       '-c', 'commit.gpgSign=false', 'commit', '-m', subject, '-m', body], workspace)
         return NodeResult(evidence=result)
+
+    def _commit_message(self, task, workspace):
+        """Subject and body describing the delivered change for reviewers."""
+        title = _one_line(task.get('requirements'), 48) or task['id'][:12]
+        stat = self._git(['diff', '--cached', '--stat=200'], workspace)
+        summary = stat.splitlines()[-1].strip() if stat else ''
+        body = (f"任务：{task['id']}\n\n需求：{_clip_text(task.get('requirements'), 400) or '未填写'}\n\n"
+                f"验收：{_clip_text(task.get('acceptance'), 300) or '未填写'}\n\n变更：{summary or '见提交差异'}")
+        return f'研发交付：{title}', body
 
     @staticmethod
     def _accepted(detail, kind):
@@ -437,17 +456,20 @@ class DockerExecution:
         evidence, report_id = self._check_evidence(task)
         if evidence.identity != self._identity(context, image):
             return NodeResult(pause_kind='execution_unavailable', evidence={'message': '交付前环境或提交已变化，需重新检查'})
-        if self.delivery_remote is not None:
-            destination, message = 'delivery_remote', '确认将已通过检查的提交推送到项目远端 rd 任务分支。'
-        else:
-            destination, message = 'uat_git_fixture', '确认将已通过检查的提交交付到 UAT 隔离仓库。'
+        record = self.local.workspaces.reopen(task['id'])
+        workspace = self._workspace(task['id'])
+        destination = 'delivery_remote' if self.delivery_remote is not None else 'uat_git_fixture'
         review = self._accepted(self.store.task(task['company'], task['id']), 'delivery_review')
         if review is None or review['context'].get('report_id') != report_id:
+            scope = '项目远端 rd 任务分支' if self.delivery_remote is not None else 'UAT 隔离仓库'
+            title = _one_line(task.get('requirements'), 60) or task['id'][:12]
+            stat = self._git(['diff', '--stat=200', f"{record['baseline_sha']}..HEAD"], workspace)
+            summary = stat.splitlines()[-1].strip() if stat else ''
+            message = (f'确认将已通过检查的提交推送到{scope}。任务：{title}；'
+                       f'提交：{evidence.identity.sha[:12]}；变更：{summary or "见提交差异"}')
             return NodeResult(pause_kind='delivery_review', evidence={
                 'message': message, 'report_id': report_id,
                 'sha': evidence.identity.sha, 'image_digest': image.digest})
-        record = self.local.workspaces.reopen(task['id'])
-        workspace = self._workspace(task['id'])
 
         if self.delivery_remote is not None:
             ssh_command = (f"ssh -i {self.delivery_remote['key']}"
