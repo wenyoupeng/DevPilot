@@ -64,6 +64,7 @@ class DockerPolicy:
     stop_timeout_seconds: int
     memory_mb: int | None = None
     pids_limit: int | None = None
+    operation_timeout_seconds: int | None = None
 
     def validate(self) -> None:
         _network(self.network, "运行网络")
@@ -77,6 +78,10 @@ class DockerPolicy:
         for limit in (self.memory_mb, self.pids_limit):
             if limit is not None and (type(limit) is not int or limit < 1):
                 raise ValueError("容器资源上限必须是明确的正整数")
+        if self.operation_timeout_seconds is not None and (
+            type(self.operation_timeout_seconds) is not int or self.operation_timeout_seconds < 1
+        ):
+            raise ValueError("Docker 元数据操作兜底超时必须是明确的正整数")
         _safe_directory(self.workspace_root, "工作区根目录", must_exist=False)
 
 
@@ -259,6 +264,7 @@ class DockerHost:
         runner: Callable[..., Any] | None = None,
         popen: Callable[..., Any] | None = None,
         catalog: ImageCatalog | None = None,
+        operation_timeout_seconds: int | None = None,
     ):
         if not command_prefix:
             raise ValueError("必须显式指定 Docker 命令前缀或隔离 endpoint")
@@ -267,16 +273,22 @@ class DockerHost:
             raise ValueError("Docker 命令前缀不能经过 shell")
         if any(item in _FORBIDDEN_ARGS or item == "--mount" or item.startswith(("--mount=", "--volume=", "--device=")) for item in self.command_prefix):
             raise ValueError("Docker 命令前缀包含禁止的特权或宿主资源参数")
+        if operation_timeout_seconds is not None and (
+            type(operation_timeout_seconds) is not int or operation_timeout_seconds < 1
+        ):
+            raise ValueError("Docker 元数据操作兜底超时必须是明确的正整数")
         self.runner = runner or subprocess.run
         self.popen = popen or subprocess.Popen
         self.catalog = catalog
+        self.operation_timeout_seconds = operation_timeout_seconds
 
     def _call(self, args: Sequence[str], *, timeout: int | None = None,
               env: Mapping[str, str] | None = None) -> tuple[int, str, str]:
         values = [_safe_arg(item) for item in (*self.command_prefix, *args)]
         try:
             options = dict(
-                shell=False, capture_output=True, text=True, check=False, timeout=timeout,
+                shell=False, capture_output=True, text=True, check=False,
+                timeout=timeout if timeout is not None else self.operation_timeout_seconds,
             )
             if env is not None:
                 options['env'] = env
@@ -501,6 +513,11 @@ class DockerHost:
             return int(stdout)
         except (TypeError, ValueError) as exc:
             raise DockerHostError("Docker 未返回有效退出码") from exc
+
+    def exists(self, handle: ContainerHandle) -> bool:
+        container_id = _safe_name(handle.container_id, "容器 ID")
+        _, stdout, _ = self._call(("ps", "--all", "--quiet", "--no-trunc", "--filter", f"id={container_id}"))
+        return container_id in {line.strip() for line in stdout.splitlines()}
 
     def inspect(self, handle: ContainerHandle) -> ContainerState:
         container_id = _safe_name(handle.container_id, "容器 ID")

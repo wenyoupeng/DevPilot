@@ -91,11 +91,12 @@ class DockerExecution:
         socket = Path(config['socket'])
         if not docker.is_absolute() or not docker.is_file() or not socket.is_absolute() or not socket.is_socket():
             raise ValueError('需要可核对的本机 Docker 程序及专用 Unix socket')
-        self.host = DockerHost((str(docker), '--host', 'unix://' + str(socket)), catalog=ImageCatalog(self.store))
         self.context = Path(config['image_context'])
         self.inputs = ImageInputs(self.context, config['dockerfile'], tuple(config['dependencies']))
         self.policy = DockerPolicy(workspace_root=local.workspaces.tasks_root, **config['policy'])
         self.policy.validate()
+        self.host = DockerHost((str(docker), '--host', 'unix://' + str(socket)), catalog=ImageCatalog(self.store),
+                               operation_timeout_seconds=self.policy.operation_timeout_seconds)
         self.offline_fixture = config.get('offline_fixture', False)
         if type(self.offline_fixture) is not bool:
             raise ValueError('必须明确指定是否使用验收替身')
@@ -237,6 +238,10 @@ class DockerExecution:
         if entry['id'] != handle.id:
             raise ConflictError('容器记录发生变化')
         self.host.remove_stopped(handle)
+        self._clear_marker(marker, entry)
+
+    @staticmethod
+    def _clear_marker(marker, entry):
         if entry.get('credential'):
             private = Path(entry['credential'])
             if private.parent != Path('/dev/shm') or not re.fullmatch(r'devpilot-rd-[a-z0-9_-]+', private.name):
@@ -257,7 +262,11 @@ class DockerExecution:
         except Exception:
             LOG.warning('链路日志工件发布失败 task=%s kind=%s', context.task['id'], kind)
 
-    def _command(self, context, image, argv, *, version=False, stdin=None, trace=None):
+    def _command(self, context, image, argv, *, version=False, stdin=None, trace=None, timeout=None):
+        if timeout is None:
+            timeout = self.execution_timeout
+        if type(timeout) is not int or timeout < 1:
+            raise ValueError('容器命令执行超时必须是明确的正整数')
         session = self._session_dir(context.task, 'checks-home')
         transport = self._start(context, image, argv, session=session,
                                 environment={'HOME': '/rd-session', 'PATH': '/usr/bin:/bin'},
@@ -274,9 +283,13 @@ class DockerExecution:
             if stdin is not None:
                 transport.write(stdin)
             transport.close_input()
+            deadline = time.monotonic() + timeout
             while True:
                 self._current(context)
-                item = transport.readline(timeout=1)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('容器命令执行超时')
+                item = transport.readline(timeout=min(1.0, remaining))
                 if item == b'':
                     break
                 if version and item and len(lines) < 12:
@@ -511,6 +524,39 @@ class DockerExecution:
         return NodeResult(pause_kind='knowledge_governance', evidence={
             'artifact_id': draft['id'], 'message': '已生成私有知识草稿。继续处理会保留草稿并清理执行环境。'})
 
+    def reconcile(self, lease):
+        """Confirm a quarantined attempt's container is stopped and the workspace persists."""
+        task = {'id': lease['task_id'], 'company': lease['company']}
+        workspace = self._workspace(task['id'])
+        marker = workspace.parent / 'active-container.json'
+        try:
+            if marker.is_file():
+                entry = json.loads(marker.read_text(encoding='utf-8'))
+                status = self._marker_container_status(task, workspace, marker, entry)
+                if status is None:
+                    return False
+            if (workspace.parent / 'workspace.json').is_file():
+                return True
+            return any(item['kind'] == 'workspace_snapshot' and item['status'] == 'available'
+                       for item in self.local.artifacts.list(task['company'], task['id']))
+        except Exception:
+            LOG.warning('隔离租约重协调核对失败 task=%s', task['id'], exc_info=True)
+            return False
+
+    def _marker_container_status(self, task, workspace, marker, entry):
+        """Reconcile a recorded container. Returns True-ish once nothing is running."""
+        handle = ContainerHandle(entry['id'], entry['image_digest'], workspace)
+        if not self.host.exists(handle):
+            # The container is already gone; only the marker and any
+            # temporary credential remain on disk.
+            self._clear_marker(marker, entry)
+            return 'missing'
+        status = self.host.inspect(handle).status
+        if status in {'exited', 'dead', 'created'}:
+            self._remove(task, handle)
+            return status
+        return None
+
     def suspend(self, task, lease):
         saved = self.local.suspend(task, lease)
         if not saved.checkpointed:
@@ -520,12 +566,15 @@ class DockerExecution:
         if marker.is_file():
             active = json.loads(marker.read_text(encoding='utf-8'))
             handle = ContainerHandle(active['id'], active['image_digest'], workspace)
-            if self.host.inspect(handle).status not in {'exited', 'dead', 'created'}:
-                self.host.stop_and_confirm(handle, policy=self.policy)
-                saved = self.local.suspend(task, lease)
-                if not saved.checkpointed:
-                    return saved
-            self._remove(task, handle)
+            if not self.host.exists(handle):
+                self._clear_marker(marker, active)
+            else:
+                if self.host.inspect(handle).status not in {'exited', 'dead', 'created'}:
+                    self.host.stop_and_confirm(handle, policy=self.policy)
+                    saved = self.local.suspend(task, lease)
+                    if not saved.checkpointed:
+                        return saved
+                self._remove(task, handle)
         return SavedExecution(True, True)
 
     def cleanup(self, context):

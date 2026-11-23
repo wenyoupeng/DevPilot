@@ -91,6 +91,49 @@ def test_worker_does_not_release_without_a_checkpoint(tmp_path):
     assert LeaseQueue(store).lease(COMPANY, task_id)['status'] == 'active'
 
 
+def test_worker_reconciles_quarantined_lease_and_resumes_task(tmp_path):
+    auth, store, task_id, project_id, origin, _sha = fixture(tmp_path)
+    local = LocalWorkspace(store, project_id, origin)
+    queue = LeaseQueue(store)
+    lease = queue.claim_next(COMPANY, 'dead-worker', lease_seconds=30, grace_seconds=5)
+    assert lease['task_id'] == task_id
+    store.begin_attempt(COMPANY, task_id, node='validate',
+                        auth_check=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+                        lease=lease)
+    queue.recover_expired(COMPANY, now=queue.clock() + 60)
+    assert queue.lease(COMPANY, task_id)['status'] == 'quarantined'
+    assert [row['task_id'] for row in queue.quarantined(COMPANY)] == [task_id]
+    # The backend refuses reconciliation while nothing resumable exists.
+    assert local.reconcile({'task_id': task_id, 'company': COMPANY}) is False
+
+    worker = Worker(store, COMPANY, 'fixture-worker', lease_seconds=30, grace_seconds=5, heartbeat_seconds=1,
+                    authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+                    handlers={'validate': lambda context: NodeResult(), 'repository': local.repository},
+                    prepare=local.prepare, suspend=local.suspend, reconcile=local.reconcile)
+    worker.reconcile_quarantined()
+    assert queue.lease(COMPANY, task_id)['status'] == 'quarantined'
+
+    task_dir = local.workspaces.tasks_root / task_id
+    task_dir.mkdir(parents=True)
+    marker = task_dir / 'workspace.json'
+    marker.write_text('{}', encoding='utf-8')
+    assert local.reconcile({'task_id': task_id, 'company': COMPANY}) is True
+    marker.unlink()
+
+    worker.reconcile = lambda lease: True
+    worker.reconcile_quarantined()
+    released = queue.lease(COMPANY, task_id)
+    assert released['status'] == 'released' and released['quarantine_reason'] == 'reconciled'
+    assert store.task(COMPANY, task_id)['task']['status'] == 'queued'
+
+    assert worker.run_once() == task_id
+    trace = store.task(COMPANY, task_id)
+    assert trace['task']['status'] == 'waiting_approval'
+    assert trace['task']['lease']['fencing_token'] > lease['fencing_token']
+    fenced = next(attempt for attempt in trace['attempts'] if attempt['node'] == 'validate' and attempt['attempt_no'] == 1)
+    assert fenced['status'] == 'failed' and '已停止' in fenced['error']
+
+
 def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp_path):
     auth, store, task_id, project_id, origin, sha = fixture(tmp_path)
     local = LocalWorkspace(store, project_id, origin)

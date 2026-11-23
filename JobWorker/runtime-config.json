@@ -6,7 +6,7 @@
   "dependencies": ["bin/busybox", "etc/group", "etc/passwd", "usr/bin/devin"],
   "policy": {"network": "rd-egress", "build_network": "none", "user": "1001:1001",
              "build_timeout_seconds": 300, "stop_timeout_seconds": 12,
-             "memory_mb": 1024, "pids_limit": 256},
+             "memory_mb": 1024, "pids_limit": 256, "operation_timeout_seconds": 30},
   "delivery_remote": {"url": "git@gitee.com:wen155/wen-ai-workspace.git",
                       "ssh_key": "/var/lib/kb-rd/deploy-key/id_ed25519",
                       "known_hosts": "/var/lib/kb-rd/deploy-key/known_hosts"},
