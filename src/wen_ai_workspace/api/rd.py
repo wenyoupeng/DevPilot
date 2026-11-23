@@ -1,4 +1,7 @@
 """Session-only endpoints for the personal workspace's development team."""
+import base64
+import hashlib
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -15,6 +18,29 @@ from wen_ai_workspace.rd.catalog import discover_catalog
 
 
 PERSONAL_COMPANY = '个人项目'
+_RUNTIME_CONFIG = Path('/var/lib/kb-rd/runtime-config.json')
+
+
+def _delivery_info():
+    """Surface the worker's delivery identity; the private key never leaves the host."""
+    try:
+        remote = json.loads(_RUNTIME_CONFIG.read_text(encoding='utf-8')).get('delivery_remote')
+        if not isinstance(remote, dict):
+            return {'configured': False}
+        key = Path(remote.get('ssh_key', ''))
+        public_key_path = Path(str(key) + '.pub')
+        if not public_key_path.is_file() or public_key_path.is_symlink():
+            return {'configured': False}
+        text = public_key_path.read_text(encoding='ascii', errors='strict').strip()
+        parts = text.split()
+        if len(parts) < 2 or not parts[0].startswith('ssh-'):
+            return {'configured': False}
+        blob = base64.b64decode(parts[1], validate=True)
+        digest = base64.b64encode(hashlib.sha256(blob).digest()).decode('ascii').rstrip('=')
+        return {'configured': True, 'url': remote.get('url'), 'public_key': text,
+                'fingerprint': f'SHA256:{digest}'}
+    except (OSError, ValueError, KeyError):
+        return {'configured': False}
 
 
 class ArtifactDownload(StreamingResponse):
@@ -146,7 +172,7 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
             settings = store.save_settings(company, body, defaults=defaults)
         else:
             settings = _effective_settings(store, company, defaults)
-        return JSONResponse({'settings': settings})
+        return JSONResponse({'settings': settings, 'delivery': _delivery_info()})
     if len(path) >= 2 and path[0] == 'employees':
         employee_id = path[1]
         if len(path) == 2 and not post:

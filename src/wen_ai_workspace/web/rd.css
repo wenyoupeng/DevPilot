@@ -244,3 +244,13 @@
  .rd-task-detail-head{flex-direction:column}
  .rd-task-detail-head .secondary{align-self:flex-start}
 }
+
+.rd-delivery{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:12px 0;background:#FBF8EE}
+.rd-delivery-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.rd-tooltip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--muted);color:var(--muted);font-size:11px;cursor:help}
+.rd-tooltip-panel{display:none;position:absolute;left:20px;top:-8px;z-index:6;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;box-shadow:0 4px 14px rgba(60,50,20,.16);font-weight:400;white-space:nowrap}
+.rd-tooltip:hover .rd-tooltip-panel{display:flex;flex-direction:column;gap:6px}
+.rd-tooltip-lead{font-size:12px;color:var(--muted)}
+.rd-tooltip-row{display:flex;gap:7px;font-size:12px;color:var(--ink)}
+.rd-delivery-row{display:flex;align-items:flex-start;gap:8px;margin-top:8px}
+.rd-delivery-key{flex:1;font-size:11px;line-height:1.5;word-break:break-all;background:#F3EFE2;border:1px solid var(--line-soft);padding:7px 9px;border-radius:6px}
