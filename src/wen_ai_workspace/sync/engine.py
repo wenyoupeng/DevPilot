@@ -1,14 +1,15 @@
 """Conservative two-way Git sync; credentials are supplied by Git/SSH, never here."""
+
 import argparse
 import datetime as dt
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from urllib.parse import quote
 
 
@@ -21,22 +22,28 @@ ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
 
 def sensitive_text(text):
     """Reject common live credentials without logging the matching value."""
-    patterns=[r'-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----',
-              r'\bkbm_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])',
-              r'\b(?:sk-proj-|gh[pousr]_|github_pat_|LTAI)[A-Za-z0-9_-]{16,}',
-              r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',
-              r'\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}',
-              r'https?://[^\s/:@]+:[^\s/@]+@',r'https?://[^\s/]+/s/[a-f0-9]{24,}',
-              r'(?i)\b(?:password|api[_-]?key|(?:access|refresh|id|api)[_-]?token|token|(?:client[_-]?)?secret|private[_-]?key|credentials?|aws[_-]?secret[_-]?access[_-]?key|authorization)\s*["\']?\s*[:=]\s*["\']?(?:(?:Bearer|Basic)\s+)?(?!<|\$|\[|REDACTED|example|placeholder)[A-Za-z0-9+/_.=-]{12,}']
-    return any(re.search(pattern,text) for pattern in patterns)
+    patterns = [
+        r"-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----",
+        r"\bkbm_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])",
+        r"\b(?:sk-proj-|gh[pousr]_|github_pat_|LTAI)[A-Za-z0-9_-]{16,}",
+        r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+        r"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}",
+        r"https?://[^\s/:@]+:[^\s/@]+@",
+        r"https?://[^\s/]+/s/[a-f0-9]{24,}",
+        r'(?i)\b(?:password|api[_-]?key|(?:access|refresh|id|api)[_-]?token|token|(?:client[_-]?)?secret|private[_-]?key|credentials?|aws[_-]?secret[_-]?access[_-]?key|authorization)\s*["\']?\s*[:=]\s*["\']?(?:(?:Bearer|Basic)\s+)?(?!<|\$|\[|REDACTED|example|placeholder)[A-Za-z0-9+/_.=-]{12,}',
+    ]
+    return any(re.search(pattern, text) for pattern in patterns)
 
 
 def git(repo, *args, check=True, input_data=None):
     try:
         proc = subprocess.run(
             ["git", "-c", "credential.interactive=never", "-C", str(repo), *args],
-            env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            input=input_data, stdin=subprocess.DEVNULL if input_data is None else None,
+            env=ENV,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            input=input_data,
+            stdin=subprocess.DEVNULL if input_data is None else None,
             timeout=180,
         )
     except subprocess.TimeoutExpired as exc:
@@ -47,18 +54,27 @@ def git(repo, *args, check=True, input_data=None):
     return proc
 
 
-def navigation(repo, namespace='中国旅游集团'):
+def navigation(repo, namespace="中国旅游集团"):
     # The new project-spec/case layout owns its homepage; never resurrect deleted legacy navigation.
-    if not (repo/namespace/'知识导航.md').exists() and (repo/namespace/'00-知识库首页.md').exists():
+    if not (repo / namespace / "知识导航.md").exists() and (repo / namespace / "00-知识库首页.md").exists():
         return
     files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
     organization = repo / namespace
     is_junction = getattr(organization, "is_junction", lambda: False)
-    if not organization.is_dir() or organization.is_symlink() or is_junction() or organization.is_mount() or organization.resolve().parent != repo.resolve():
+    if (
+        not organization.is_dir()
+        or organization.is_symlink()
+        or is_junction()
+        or organization.is_mount()
+        or organization.resolve().parent != repo.resolve()
+    ):
         raise SyncError("Organization content must be a real directory within the repository")
     content_root = organization
-    prefix = namespace + '/'
-    groups = {name: [] for name in ["开发与 AI 规范", "经验与技术沉淀", "问题排查与 Bug", "日报周报", "工作模板", "项目与其他资料"]}
+    prefix = namespace + "/"
+    groups = {
+        name: []
+        for name in ["开发与 AI 规范", "经验与技术沉淀", "问题排查与 Bug", "日报周报", "工作模板", "项目与其他资料"]
+    }
     for raw in files.split(b"\0"):
         if not raw:
             continue
@@ -68,7 +84,7 @@ def navigation(repo, namespace='中国旅游集团'):
         if prefix:
             if not name.startswith(prefix):
                 continue
-            name = name[len(prefix):]
+            name = name[len(prefix) :]
         if not name.endswith(".md") or name in ("知识导航.md", "同步使用说明.md"):
             continue
         if name.startswith("模板/"):
@@ -84,7 +100,14 @@ def navigation(repo, namespace='中国旅游集团'):
         else:
             group = "项目与其他资料"
         groups[group].append(name)
-    lines = ["# Wen知识库 · 分类导航", "", "保留原有 Obsidian 目录与双链；本页提供可在 Gitee 中打开的普通 Markdown 链接。", "", "[同步与冲突处理说明](同步使用说明.md)", ""]
+    lines = [
+        "# Wen知识库 · 分类导航",
+        "",
+        "保留原有 Obsidian 目录与双链；本页提供可在 Gitee 中打开的普通 Markdown 链接。",
+        "",
+        "[同步与冲突处理说明](同步使用说明.md)",
+        "",
+    ]
     for title, names in groups.items():
         lines.extend([f"## {title}（{len(names)}）", ""])
         for name in sorted(set(names), key=str.casefold):
@@ -98,18 +121,22 @@ def navigation(repo, namespace='中国旅游集团'):
     digest = hashlib.sha256(generated.encode("utf-8")).hexdigest()
     block = "<!-- WEN_KB_NAV_BEGIN sha256:" + digest + " -->\n" + generated + "\n<!-- WEN_KB_NAV_END -->"
     previous = target.read_text(encoding="utf-8") if target.exists() else ""
-    managed = re.search(r"<!-- WEN_KB_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- WEN_KB_NAV_END -->", previous, re.S)
+    managed = re.search(
+        r"<!-- WEN_KB_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- WEN_KB_NAV_END -->", previous, re.S
+    )
     if managed:
         if hashlib.sha256(managed[2].encode("utf-8")).hexdigest() != managed[1]:
             raise SyncError("Generated navigation was manually edited; move custom content outside its managed markers")
-        content = previous[:managed.start()] + block + previous[managed.end():]
+        content = previous[: managed.start()] + block + previous[managed.end() :]
     elif previous == generated or not previous:
         content = block + "\n\n<!-- 可在本标记后添加手工笔记或导航，自动同步会保留。 -->\n"
     else:
         # Never replace existing unmarked user prose during adoption.
         content = previous.rstrip() + "\n\n" + block + "\n"
     if previous != content:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", suffix=".tmp", prefix=".kb-nav-", dir=content_root, delete=False) as stream:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="\n", suffix=".tmp", prefix=".kb-nav-", dir=content_root, delete=False
+        ) as stream:
             stream.write(content)
             temporary = Path(stream.name)
         os.replace(temporary, target)
@@ -133,7 +160,33 @@ def check_secrets(repo, tree=None):
         entries = git(repo, "ls-tree", "-r", "-z", tree).stdout
     objects = {}
     seen_paths = {}
-    binary_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".7z", ".rar", ".mp4", ".mov", ".mp3", ".wav", ".woff", ".woff2", ".ttf", ".exe", ".dll"}
+    binary_exts = {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".avif",
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".zip",
+        ".7z",
+        ".rar",
+        ".mp4",
+        ".mov",
+        ".mp3",
+        ".wav",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".exe",
+        ".dll",
+    }
     for entry in entries.split(b"\0"):
         if not entry:
             continue
@@ -142,7 +195,15 @@ def check_secrets(repo, tree=None):
         mode, oid = fields[0], fields[2] if tree else fields[1]
         name = raw_name.decode("utf-8")
         parts = name.split("/")
-        if not parts or any(not part or part in (".", "..") or part.casefold() == ".git" or part.endswith((".", " ")) or re.search(r'[<>:"\\|?*\x00-\x1f]', part) or re.fullmatch(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?', part, re.I) for part in parts):
+        if not parts or any(
+            not part
+            or part in (".", "..")
+            or part.casefold() == ".git"
+            or part.endswith((".", " "))
+            or re.search(r'[<>:"\\|?*\x00-\x1f]', part)
+            or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", part, re.I)
+            for part in parts
+        ):
             raise SyncError("Filename is not safe for Windows synchronization: " + name)
         for count in range(1, len(parts) + 1):
             prefix = "/".join(parts[:count])
@@ -176,15 +237,17 @@ def check_secrets(repo, tree=None):
         if len(header) != 3 or header[0] != oid or header[1] != b"blob":
             raise SyncError("Unexpected Git object while checking files")
         size = int(header[2])
-        data = payload[end + 1:end + 1 + size]
+        data = payload[end + 1 : end + 1 + size]
         offset = end + 1 + size + 1
         if b"\0" in data:
             continue
-        if sensitive_text(data.decode('utf-8',errors='replace')):
+        if sensitive_text(data.decode("utf-8", errors="replace")):
             raise SyncError("Potential credential detected; review locally: " + names[0])
 
 
-def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_repository='wen-knowledge-base',namespace=None):
+def synchronize(
+    repo, branch, state_dir, repo_id, resume_merge=False, expected_repository="wen-knowledge-base", namespace=None
+):
     if git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip() != str(repo):
         # Resolve case and separators on Windows before rejecting.
         root = Path(git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
@@ -193,13 +256,15 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
     current = git(repo, "branch", "--show-current").stdout.decode().strip()
     if current != branch:
         raise SyncError("Expected branch " + branch + ", found " + current)
-    if expected_repository not in {'wen-knowledge-base','personal-knowledge-base'}:raise SyncError('Unsupported repository')
+    if expected_repository not in {"wen-knowledge-base", "personal-knowledge-base"}:
+        raise SyncError("Unsupported repository")
     allowed_remotes = {
         "https://gitee.com/wen155/wen-knowledge-base.git",
         "git@gitee-wen-kb:wen155/wen-knowledge-base.git",
         "git@gitee.com:wen155/wen-knowledge-base.git",
     }
-    if expected_repository=='personal-knowledge-base':allowed_remotes={url.replace('wen-knowledge-base','personal-knowledge-base') for url in allowed_remotes}
+    if expected_repository == "personal-knowledge-base":
+        allowed_remotes = {url.replace("wen-knowledge-base", "personal-knowledge-base") for url in allowed_remotes}
     for option in ((), ("--push",)):
         urls = git(repo, "remote", "get-url", *option, "--all", "origin").stdout.decode().splitlines()
         if not urls or any(url not in allowed_remotes for url in urls):
@@ -238,7 +303,8 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
         git(repo, "worktree", "remove", str(scratch))
         git(repo, "push", "origin", "HEAD:" + branch)
         return merged_head
-    if namespace:check_namespace(repo,namespace)
+    if namespace:
+        check_namespace(repo, namespace)
     check_secrets(repo)
     navigation(repo, namespace or "中国旅游集团")
     git(repo, "add", "--all")
@@ -254,7 +320,8 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
         git(repo, "push", "-u", "origin", "HEAD:" + branch)
         return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
     git(repo, "fetch", "origin", "refs/heads/" + branch + ":refs/remotes/origin/" + branch)
-    if namespace:check_namespace(repo,namespace,'origin/'+branch)
+    if namespace:
+        check_namespace(repo, namespace, "origin/" + branch)
     check_secrets(repo, "origin/" + branch)
     if git(repo, "merge-base", "HEAD", "origin/" + branch, check=False).returncode:
         raise SyncError("Local and remote history must share an initial commit; reconcile manually")
@@ -276,12 +343,19 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
     return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
 
 
-def check_namespace(repo,namespace,tree=None):
-    names=git(repo,'ls-tree','-r','--name-only','-z',tree).stdout if tree else git(repo,'ls-files','--cached','--others','--exclude-standard','-z').stdout
-    for raw in names.split(b'\0'):
-        if not raw:continue
-        name=raw.decode();top=name.split('/')[0]
-        if top!=namespace and name not in {'README.md','00-知识库首页.md','.gitignore'}:raise SyncError('Repository contains a different company or unsupported root file')
+def check_namespace(repo, namespace, tree=None):
+    names = (
+        git(repo, "ls-tree", "-r", "--name-only", "-z", tree).stdout
+        if tree
+        else git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
+    )
+    for raw in names.split(b"\0"):
+        if not raw:
+            continue
+        name = raw.decode()
+        top = name.split("/")[0]
+        if top != namespace and name not in {"README.md", "00-知识库首页.md", ".gitignore"}:
+            raise SyncError("Repository contains a different company or unsupported root file")
 
 
 def main():
@@ -298,7 +372,7 @@ def main():
         return
     if args.check_staged:
         check_secrets(repo)
-        print("Staged credential check passed (text patterns; binary attachments are not inspected).")
+        sys.stdout.write("Staged credential check passed (text patterns; binary attachments are not inspected).\n")
         return
     state_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local/state"))) / "WenKnowledgeSync"
     if state_dir.is_symlink() or repo == state_dir.resolve() or repo in state_dir.resolve().parents:
@@ -311,6 +385,7 @@ def main():
     lock_file.seek(0)
     if os.name == "nt":
         import msvcrt
+
         if lock_file.read(1) == b"":
             lock_file.write(b"0")
             lock_file.flush()
@@ -318,27 +393,30 @@ def main():
         try:
             msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            print("Another synchronization is running.")
+            sys.stdout.write("Another synchronization is running.\n")
             lock_file.close()
             raise SystemExit(3)
     else:
         import fcntl
+
         try:
             fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print("Another synchronization is running.")
+            sys.stdout.write("Another synchronization is running.\n")
             lock_file.close()
             raise SystemExit(3)
     report = {"time": dt.datetime.now().astimezone().isoformat(), "repo": str(repo)}
     try:
         report.update(status="ok", commit=synchronize(repo, args.branch, state_dir, repo_id, args.resume_merge))
-        print("Knowledge synchronization completed: " + report["commit"])
+        sys.stdout.write("Knowledge synchronization completed: " + report["commit"] + "\n")
     except (SyncError, OSError) as exc:
         report.update(status="failed", error=str(exc))
-        print("Synchronization stopped: " + str(exc), file=sys.stderr)
+        sys.stderr.write("Synchronization stopped: " + str(exc) + "\n")
         raise SystemExit(1)
     finally:
-        (state_dir / (repo_id + "-last-run.json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        (state_dir / (repo_id + "-last-run.json")).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         lock_file.close()
 
 

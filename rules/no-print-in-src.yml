@@ -1,0 +1,8 @@
+id: no-print-in-src
+language: Python
+severity: error
+message: "源码目录禁止使用 print()，请改用标准 logging（logger）"
+files:
+  - "src/**"
+rule:
+  pattern: "print($$$ARGS)"
