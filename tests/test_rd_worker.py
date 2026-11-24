@@ -473,3 +473,54 @@ def test_image_build_failure_pauses_then_explicit_retry_rebuilds(tmp_path):
     rebuilt = worker._image(context)
     assert rebuilt.digest == digest and not rebuilt.reused
     assert len(builds) == 2
+
+
+def _delivery_context(project_id):
+    return ExecutionContext(
+        task={"company": COMPANY, "id": "task-fixture"},
+        attempt={"config": {"effective": {"project_id": project_id}}},
+        lease={},
+        progress=lambda kind, payload: None,
+        authorize=lambda: None,
+        stop_requested=lambda: False,
+    )
+
+
+def test_delivery_url_worker_project_uses_configured_remote(tmp_path):
+    worker = object.__new__(DockerExecution)
+    worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
+    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    worker._git = lambda *args, **kwargs: pytest.fail("Worker 自身项目不应读取项目源克隆")
+    assert worker._delivery_url(_delivery_context("worker-project")) == "git@gitee.com:wen155/wen-ai-workspace.git"
+
+
+def test_delivery_url_other_project_reads_source_origin(tmp_path):
+    worker = object.__new__(DockerExecution)
+    worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
+    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    source = worker.local.sources_root / "other-project"
+    (source / ".git").mkdir(parents=True)
+    worker._git = lambda args, cwd, *, check=True: "git@gitee.com:wen155/one-page-resume.git"
+    assert worker._delivery_url(_delivery_context("other-project")) == "git@gitee.com:wen155/one-page-resume.git"
+
+
+def test_delivery_url_other_project_rejects_non_ssh_origin(tmp_path):
+    worker = object.__new__(DockerExecution)
+    worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
+    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    source = worker.local.sources_root / "other-project"
+    (source / ".git").mkdir(parents=True)
+    worker._git = lambda args, cwd, *, check=True: "https://gitee.com/x/y.git"
+    with pytest.raises(NodePause) as paused:
+        worker._delivery_url(_delivery_context("other-project"))
+    assert paused.value.kind == "execution_unavailable"
+
+
+def test_delivery_url_other_project_missing_source_clone(tmp_path):
+    worker = object.__new__(DockerExecution)
+    worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
+    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    worker._git = lambda *args, **kwargs: pytest.fail("源克隆不存在时不应调用 git")
+    with pytest.raises(NodePause) as paused:
+        worker._delivery_url(_delivery_context("other-project"))
+    assert paused.value.kind == "execution_unavailable"

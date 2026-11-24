@@ -1008,7 +1008,7 @@ function rdDeliveryBlock(){
  },'text-button');
  return rdGroup('div','rd-delivery',head,
   rdGroup('div','rd-delivery-row',el('code','rd-delivery-key',delivery.public_key||''),copy),
-  el('p','guide',`交付远端 ${delivery.url||'未配置'} · 指纹 ${delivery.fingerprint||'未知'}`));
+  el('p','guide',`交付位置：各任务所属项目的仓库（rd/<任务id> 分支） · 指纹 ${delivery.fingerprint||'未知'}`));
 }
 
 function rdRenderSettings(epoch){if(!rdState?.settingsPanel)return;rdState.settingsPanel.replaceChildren(rdSettingsForm(epoch));}

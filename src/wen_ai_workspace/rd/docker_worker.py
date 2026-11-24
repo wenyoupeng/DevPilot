@@ -30,6 +30,7 @@ from .worker import NodePause, NodeResult, SavedExecution
 
 LOG = logging.getLogger(__name__)
 _TRACE_LIMIT = 32 * 1024 * 1024
+_SSH_REMOTE = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+")
 
 
 def _clip_text(text, limit):
@@ -139,7 +140,7 @@ class DockerExecution:
             if not isinstance(delivery, dict):
                 raise ValueError("交付远端配置必须是对象")
             url = delivery.get("url")
-            if not isinstance(url, str) or not re.fullmatch(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+", url):
+            if not isinstance(url, str) or not _SSH_REMOTE.fullmatch(url):
                 raise ValueError("交付远端必须是明确的 SSH 地址")
             key = Path(delivery.get("ssh_key", ""))
             known_hosts = Path(delivery.get("known_hosts", ""))
@@ -611,10 +612,36 @@ class DockerExecution:
             ExecutionIdentity(**report["identity"]), report["commands_hash"], tuple(report["exit_codes"])
         ), report_id
 
+    def _delivery_url(self, context):
+        project_id = context.attempt["config"]["effective"]["project_id"]
+        if project_id == self.local.project_id:
+            return self.delivery_remote["url"]
+        source = self.local.sources_root / project_id
+        url = ""
+        if (source / ".git").exists():
+            try:
+                url = self._git(["remote", "get-url", "origin"], source, check=False)
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise NodePause(
+                    "execution_unavailable",
+                    {
+                        "message": "任务所属项目没有可用的 SSH 远端，无法确定交付仓库。请在项目登记中补充 SSH 地址后选择「继续执行」"
+                    },
+                ) from error
+        if not url or not _SSH_REMOTE.fullmatch(url):
+            raise NodePause(
+                "execution_unavailable",
+                {
+                    "message": "任务所属项目没有可用的 SSH 远端，无法确定交付仓库。请在项目登记中补充 SSH 地址后选择「继续执行」"
+                },
+            )
+        return url
+
     def delivery(self, context):
         task = context.task
         if self.remote is None and self.delivery_remote is None:
             return NodeResult(status="skipped", evidence={"message": "任务交付远端未配置"})
+        url = self._delivery_url(context) if self.delivery_remote is not None else None
         image = self._image(context)
         evidence, report_id = self._check_evidence(task)
         if evidence.identity != self._identity(context, image):
@@ -626,7 +653,7 @@ class DockerExecution:
         destination = "delivery_remote" if self.delivery_remote is not None else "uat_git_fixture"
         review = self._accepted(self.store.task(task["company"], task["id"]), "delivery_review")
         if review is None or review["context"].get("report_id") != report_id:
-            scope = "项目远端 rd 任务分支" if self.delivery_remote is not None else "UAT 隔离仓库"
+            scope = f"{url} 的 rd 任务分支" if self.delivery_remote is not None else "UAT 隔离仓库"
             title = _one_line(task.get("requirements"), 60) or task["id"][:12]
             stat = self._git(["diff", "--stat=200", f"{record['baseline_sha']}..HEAD"], workspace)
             summary = stat.splitlines()[-1].strip() if stat else ""
@@ -641,6 +668,7 @@ class DockerExecution:
                     "report_id": report_id,
                     "sha": evidence.identity.sha,
                     "image_digest": image.digest,
+                    **({"remote": url} if url is not None else {}),
                 },
             )
 
@@ -659,7 +687,7 @@ class DockerExecution:
                             f"core.sshCommand={ssh_command}",
                             "ls-remote",
                             "--heads",
-                            self.delivery_remote["url"],
+                            url,
                             ref,
                         ],
                         cwd=workspace,
@@ -686,7 +714,7 @@ class DockerExecution:
                             f"core.sshCommand={ssh_command}",
                             "push",
                             f"--force-with-lease={ref}:",
-                            self.delivery_remote["url"],
+                            url,
                             f"{sha}:{ref}",
                         ],
                         workspace,
@@ -739,9 +767,12 @@ class DockerExecution:
         if result.status in {"unknown", "blocked"}:
             return NodeResult(pause_kind="delivery_reconcile", evidence={"message": result.reason})
         self._publish(context, "delivery_receipt", asdict(result))
+        receipt = {"destination": destination, **asdict(result)}
+        if url is not None:
+            receipt["remote"] = url
         return NodeResult(
             status="skipped" if result.status == "skipped" else "succeeded",
-            evidence={"destination": destination, **asdict(result)},
+            evidence=receipt,
         )
 
     def knowledge(self, context):
