@@ -8,11 +8,11 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import sqlite3
 import time
+from pathlib import Path
 from typing import Any, Callable, Iterator
 
 
@@ -471,7 +471,9 @@ class RdStore:
                     )
                     """
                 )
-                db.execute("CREATE INDEX IF NOT EXISTS rd_lease_history_task ON rd_lease_history(task_id, fencing_token, at)")
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS rd_lease_history_task ON rd_lease_history(task_id, fencing_token, at)"
+                )
                 db.execute("PRAGMA user_version=4")
             if version < 5:
                 if not db.in_transaction:
@@ -651,7 +653,10 @@ class RdStore:
         with self._db() as db:
             db.execute("BEGIN")
             rows = db.execute("SELECT * FROM rd_employees WHERE company=? ORDER BY created,id", (company,)).fetchall()
-            counts = db.execute("SELECT employee_id,status,COUNT(*) AS total FROM rd_tasks WHERE company=? GROUP BY employee_id,status", (company,))
+            counts = db.execute(
+                "SELECT employee_id,status,COUNT(*) AS total FROM rd_tasks WHERE company=? GROUP BY employee_id,status",
+                (company,),
+            )
             summaries = {}
             for count in counts:
                 summaries.setdefault(count["employee_id"], {})[count["status"]] = count["total"]
@@ -672,16 +677,29 @@ class RdStore:
         config = self._employee_config(body, project_id=project_id)
         now = _now()
         with self._tx() as db:
-            existing = db.execute("SELECT * FROM rd_employees WHERE company=? AND project_id=?", (company, config["project_id"])).fetchone()
+            existing = db.execute(
+                "SELECT * FROM rd_employees WHERE company=? AND project_id=?", (company, config["project_id"])
+            ).fetchone()
             if existing:
                 employee_id = existing["id"]
                 version = int(existing["config_version"]) + 1
                 db.execute(
                     "UPDATE rd_employees SET memory=?,prompt=?,baseline_branch=?,executor=?,model=?,tools_json=?,skills_json=?,check_commands_json=?,rework_limit=?,concurrency_limit=?,config_version=?,updated=? WHERE id=? AND company=?",
                     (
-                        config["memory"], config["prompt"], config["baseline_branch"], config["executor"], config["model"],
-                        _maybe_json(config["tools"]), _maybe_json(config["skills"]), _maybe_json(config["check_commands"]), config["rework_limit"],
-                        config["concurrency_limit"], version, now, employee_id, company,
+                        config["memory"],
+                        config["prompt"],
+                        config["baseline_branch"],
+                        config["executor"],
+                        config["model"],
+                        _maybe_json(config["tools"]),
+                        _maybe_json(config["skills"]),
+                        _maybe_json(config["check_commands"]),
+                        config["rework_limit"],
+                        config["concurrency_limit"],
+                        version,
+                        now,
+                        employee_id,
+                        company,
                     ),
                 )
             else:
@@ -691,9 +709,22 @@ class RdStore:
                     db.execute(
                         "INSERT INTO rd_employees(id,company,project_id,memory,prompt,baseline_branch,executor,model,tools_json,skills_json,check_commands_json,rework_limit,concurrency_limit,config_version,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (
-                            employee_id, company, config["project_id"], config["memory"], config["prompt"], config["baseline_branch"],
-                            config["executor"], config["model"], _maybe_json(config["tools"]), _maybe_json(config["skills"]), _maybe_json(config["check_commands"]),
-                            config["rework_limit"], config["concurrency_limit"], version, now, now,
+                            employee_id,
+                            company,
+                            config["project_id"],
+                            config["memory"],
+                            config["prompt"],
+                            config["baseline_branch"],
+                            config["executor"],
+                            config["model"],
+                            _maybe_json(config["tools"]),
+                            _maybe_json(config["skills"]),
+                            _maybe_json(config["check_commands"]),
+                            config["rework_limit"],
+                            config["concurrency_limit"],
+                            version,
+                            now,
+                            now,
                         ),
                     )
                 except sqlite3.IntegrityError as exc:
@@ -711,7 +742,9 @@ class RdStore:
         with self._db() as db:
             return self._settings_dict(self._settings_row(db, company))
 
-    def save_settings(self, company: str, body: dict[str, Any], *, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
+    def save_settings(
+        self, company: str, body: dict[str, Any], *, defaults: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         return self._save_settings(company, body, defaults=defaults)
 
     def ensure_settings(self, company: str, defaults: dict[str, Any]) -> dict[str, Any]:
@@ -734,10 +767,20 @@ class RdStore:
                     return saved
             version = int(previous["config_version"]) + 1 if previous else 1
             values = (
-                company, config["global_concurrency"], config["idle_timeout_seconds"], config["retry_limit"], config["retention_days"],
-                _maybe_json(config["allowed_executors"]), _maybe_json(config["allowed_models"]), _maybe_json(config["allowed_tools"]),
-                _maybe_json(config["allowed_skills"]), _maybe_json(config["node_retry_limits"]),
-                config["lease_duration_seconds"], config["lease_grace_seconds"], version, now,
+                company,
+                config["global_concurrency"],
+                config["idle_timeout_seconds"],
+                config["retry_limit"],
+                config["retention_days"],
+                _maybe_json(config["allowed_executors"]),
+                _maybe_json(config["allowed_models"]),
+                _maybe_json(config["allowed_tools"]),
+                _maybe_json(config["allowed_skills"]),
+                _maybe_json(config["node_retry_limits"]),
+                config["lease_duration_seconds"],
+                config["lease_grace_seconds"],
+                version,
+                now,
             )
             if previous:
                 db.execute(
@@ -788,7 +831,11 @@ class RdStore:
                 # filled in here.
                 if key in {"node_retry_limits", "lease_duration_seconds", "lease_grace_seconds"}:
                     continue
-                column = key if key in {"global_concurrency", "idle_timeout_seconds", "retry_limit", "retention_days"} else key + "_json"
+                column = (
+                    key
+                    if key in {"global_concurrency", "idle_timeout_seconds", "retry_limit", "retention_days"}
+                    else key + "_json"
+                )
                 if settings[column] is None:
                     missing.append(f"platform.{key}")
         return missing
@@ -827,7 +874,11 @@ class RdStore:
             ("model", "allowed_models"),
         )
         for field, allowed_field in checks:
-            if field in overrides and settings[allowed_field] is not None and overrides[field] not in settings[allowed_field]:
+            if (
+                field in overrides
+                and settings[allowed_field] is not None
+                and overrides[field] not in settings[allowed_field]
+            ):
                 violations.append(field)
         for field, allowed_field in (("tools", "allowed_tools"), ("skills", "allowed_skills")):
             if field in overrides and settings[allowed_field] is not None:
@@ -892,7 +943,9 @@ class RdStore:
     def _task_dict(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         nodes = db.execute("SELECT * FROM rd_nodes WHERE task_id=? ORDER BY ordinal", (row["id"],)).fetchall()
         attempts = db.execute("SELECT * FROM rd_attempts WHERE task_id=? ORDER BY started,id", (row["id"],)).fetchall()
-        human_tasks = db.execute("SELECT * FROM rd_human_tasks WHERE task_id=? ORDER BY created,id", (row["id"],)).fetchall()
+        human_tasks = db.execute(
+            "SELECT * FROM rd_human_tasks WHERE task_id=? ORDER BY created,id", (row["id"],)
+        ).fetchall()
         lease = self._lease_dict(db.execute("SELECT * FROM rd_leases WHERE task_id=?", (row["id"],)).fetchone())
         return {
             "id": row["id"],
@@ -974,9 +1027,16 @@ class RdStore:
         with self._tx() as db:
             employee = self._employee_row(db, company, employee_id)
             if request_id:
-                old = db.execute("SELECT * FROM rd_tasks WHERE company=? AND request_id=?", (company, request_id)).fetchone()
+                old = db.execute(
+                    "SELECT * FROM rd_tasks WHERE company=? AND request_id=?", (company, request_id)
+                ).fetchone()
                 if old:
-                    same = old["employee_id"] == employee_id and old["requirements"] == requirements and old["acceptance"] == acceptance and _loads(old["overrides_json"], {}) == overrides
+                    same = (
+                        old["employee_id"] == employee_id
+                        and old["requirements"] == requirements
+                        and old["acceptance"] == acceptance
+                        and _loads(old["overrides_json"], {}) == overrides
+                    )
                     if not same:
                         raise ConflictError("request_id对应的任务内容不同")
                     return self._task_dict(db, old)
@@ -984,17 +1044,40 @@ class RdStore:
             missing = self._missing_configuration(db, company, employee, overrides)
             blocked_auth = self._authorization_violations(db, company, employee, overrides)
             status = "waiting_info" if missing else "waiting_approval" if blocked_auth else "queued"
-            reason = "缺少配置：" + ", ".join(missing) if missing else "授权阻塞：" + ", ".join(blocked_auth) if blocked_auth else ""
+            reason = (
+                "缺少配置：" + ", ".join(missing)
+                if missing
+                else "授权阻塞：" + ", ".join(blocked_auth)
+                if blocked_auth
+                else ""
+            )
             db.execute(
                 "INSERT INTO rd_tasks(id,company,employee_id,actor,requirements,acceptance,overrides_json,request_id,source,status,current_node,blocked_reason,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (task_id, company, employee_id, actor, requirements, acceptance, _json(overrides), request_id, "manual", status, "validate", reason, now, now),
+                (
+                    task_id,
+                    company,
+                    employee_id,
+                    actor,
+                    requirements,
+                    acceptance,
+                    _json(overrides),
+                    request_id,
+                    "manual",
+                    status,
+                    "validate",
+                    reason,
+                    now,
+                    now,
+                ),
             )
             for ordinal, node in enumerate(NODE_NAMES):
                 db.execute(
                     "INSERT INTO rd_nodes(task_id,node,ordinal,status,updated) VALUES(?,?,?,?,?)",
                     (task_id, node, ordinal, status if node == "validate" else "not_started", now),
                 )
-            self._event(db, task_id, "task_created", {"actor": actor, "status": status, "missing": missing}, node="validate")
+            self._event(
+                db, task_id, "task_created", {"actor": actor, "status": status, "missing": missing}, node="validate"
+            )
             if blocked_auth:
                 self._event(db, task_id, "task_blocked_authorization", {"fields": blocked_auth}, node="validate")
             row = self._task_row(db, company, task_id)
@@ -1009,22 +1092,35 @@ class RdStore:
         nodes = task.pop("nodes")
         attempts = task.pop("attempts")
         human_tasks = task.pop("human_tasks")
-        artifact_rows = db.execute("SELECT * FROM rd_artifacts WHERE task_id=? ORDER BY created,id", (row["id"],)).fetchall()
+        artifact_rows = db.execute(
+            "SELECT * FROM rd_artifacts WHERE task_id=? ORDER BY created,id", (row["id"],)
+        ).fetchall()
         artifacts = [
             {
-                "id": artifact["id"], "task_id": artifact["task_id"], "kind": artifact["kind"],
-                "sha256": artifact["sha256"], "size": artifact["size"], "status": artifact["status"],
-                "ref_count": artifact["ref_count"], "expires_at": artifact["expires_at"],
-                "created": artifact["created"], "updated": artifact["updated"],
+                "id": artifact["id"],
+                "task_id": artifact["task_id"],
+                "kind": artifact["kind"],
+                "sha256": artifact["sha256"],
+                "size": artifact["size"],
+                "status": artifact["status"],
+                "ref_count": artifact["ref_count"],
+                "expires_at": artifact["expires_at"],
+                "created": artifact["created"],
+                "updated": artifact["updated"],
             }
             for artifact in artifact_rows
         ]
         events = db.execute("SELECT * FROM rd_events WHERE task_id=? ORDER BY seq LIMIT 50", (row["id"],)).fetchall()
         event_items = [
             {
-                "seq": event["seq"], "task_id": event["task_id"], "node": event["node"], "attempt_id": event["attempt_id"],
-                "kind": event["kind"], "payload": _loads(event["payload_json"], {}),
-                "lease_token": event["lease_token"], "at": event["at"],
+                "seq": event["seq"],
+                "task_id": event["task_id"],
+                "node": event["node"],
+                "attempt_id": event["attempt_id"],
+                "kind": event["kind"],
+                "payload": _loads(event["payload_json"], {}),
+                "lease_token": event["lease_token"],
+                "at": event["at"],
             }
             for event in events
         ]
@@ -1048,8 +1144,12 @@ class RdStore:
         employee_config = self._employee_dict(employee)
         platform_config = self._settings_dict(settings) if settings is not None else None
         overrides = _loads(task["overrides_json"], {})
-        return {"employee": employee_config, "platform": platform_config,
-                "overrides": overrides, "effective": {**employee_config, **overrides}}
+        return {
+            "employee": employee_config,
+            "platform": platform_config,
+            "overrides": overrides,
+            "effective": {**employee_config, **overrides},
+        }
 
     def _assert_auth(self, auth_check, company, task, employee, snapshot):
         # A stale task snapshot cannot authorize a new attempt.
@@ -1058,7 +1158,10 @@ class RdStore:
         effective, platform_config = snapshot["effective"], snapshot["platform"]
         if platform_config is None:
             raise PermissionError("当前平台配置不可用")
-        if any(platform_config.get(field) is None for field in ("allowed_executors", "allowed_models", "allowed_tools", "allowed_skills")):
+        if any(
+            platform_config.get(field) is None
+            for field in ("allowed_executors", "allowed_models", "allowed_tools", "allowed_skills")
+        ):
             raise PermissionError("当前平台授权配置不完整")
         if effective.get("executor") not in platform_config["allowed_executors"]:
             raise PermissionError("当前执行器已不在平台授权范围")
@@ -1134,7 +1237,7 @@ class RdStore:
         result: dict[str, Any] | None = None
         with self._tx() as db:
             task = self._task_row(db, company, task_id)
-            current_lease = self._lease_guard(db, task_id, lease_token)
+            self._lease_guard(db, task_id, lease_token)
             node = node or task["current_node"]
             if task["status"] in {"succeeded", "failed", "cancelled"}:
                 raise ConflictError("终态任务不能开始新的尝试")
@@ -1142,22 +1245,34 @@ class RdStore:
                 raise ConflictError("只能执行当前节点")
             if node == "human":
                 raise ConflictError("人工节点只能通过人工反馈恢复")
-            open_human = db.execute("SELECT 1 FROM rd_human_tasks WHERE task_id=? AND status='open' LIMIT 1", (task_id,)).fetchone()
+            open_human = db.execute(
+                "SELECT 1 FROM rd_human_tasks WHERE task_id=? AND status='open' LIMIT 1", (task_id,)
+            ).fetchone()
             if open_human and task["status"] in {"waiting_approval", "waiting_user"}:
                 raise ConflictError("任务已有待处理人工单")
             nrow = db.execute("SELECT * FROM rd_nodes WHERE task_id=? AND node=?", (task_id, node)).fetchone()
             if not nrow or nrow["status"] not in {"queued", "waiting_info", "waiting_user", "waiting_approval"}:
                 raise ConflictError("当前节点不可开始")
-            running = db.execute("SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)).fetchone()
+            running = db.execute(
+                "SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)
+            ).fetchone()
             if running:
                 raise ConflictError("任务已有运行中的尝试")
             employee = self._employee_row(db, company, task["employee_id"])
             missing = self._missing_configuration(db, company, employee, _loads(task["overrides_json"], {}))
             if missing and node != "cleanup":
                 now = _now()
-                db.execute("UPDATE rd_tasks SET status='waiting_info',blocked_reason=?,updated=? WHERE id=?", ("缺少配置：" + ", ".join(missing), now, task_id))
-                db.execute("UPDATE rd_nodes SET status='waiting_info',updated=? WHERE task_id=? AND node=?", (now, task_id, node))
-                self._event(db, task_id, "dispatch_blocked_missing_config", {"node": node, "missing": missing}, node=node)
+                db.execute(
+                    "UPDATE rd_tasks SET status='waiting_info',blocked_reason=?,updated=? WHERE id=?",
+                    ("缺少配置：" + ", ".join(missing), now, task_id),
+                )
+                db.execute(
+                    "UPDATE rd_nodes SET status='waiting_info',updated=? WHERE task_id=? AND node=?",
+                    (now, task_id, node),
+                )
+                self._event(
+                    db, task_id, "dispatch_blocked_missing_config", {"node": node, "missing": missing}, node=node
+                )
                 blocked = ConflictError("缺少配置，任务已阻塞")
             else:
                 settings = db.execute("SELECT * FROM rd_platform_settings WHERE company=?", (company,)).fetchone()
@@ -1167,33 +1282,87 @@ class RdStore:
                         self._assert_auth(auth_check, company, task, employee, snapshot)
                     except PermissionError as exc:
                         now = _now()
-                        db.execute("UPDATE rd_tasks SET status='waiting_approval',blocked_reason=?,updated=? WHERE id=?", ("当前授权不允许执行此节点", now, task_id))
-                        db.execute("UPDATE rd_nodes SET status='waiting_approval',updated=? WHERE task_id=? AND node=?", (now, task_id, node))
+                        db.execute(
+                            "UPDATE rd_tasks SET status='waiting_approval',blocked_reason=?,updated=? WHERE id=?",
+                            ("当前授权不允许执行此节点", now, task_id),
+                        )
+                        db.execute(
+                            "UPDATE rd_nodes SET status='waiting_approval',updated=? WHERE task_id=? AND node=?",
+                            (now, task_id, node),
+                        )
                         self._event(db, task_id, "dispatch_blocked_authorization", {"node": node}, node=node)
                         blocked = exc
                 if blocked is None:
                     now = _now()
-                    next_version = int(db.execute(
-                        "SELECT COALESCE(MAX(version),0)+1 FROM rd_config_versions WHERE company=? AND scope='attempt' AND scope_id=?",
-                        (company, task_id),
-                    ).fetchone()[0])
-                    version_id = int(db.execute(
-                        "INSERT INTO rd_config_versions(company,scope,scope_id,version,config_json,created) VALUES(?,?,?,?,?,?) RETURNING id",
-                        (company, "attempt", task_id, next_version, _json(snapshot), now),
-                    ).fetchone()[0])
-                    attempt_no = int(db.execute("SELECT COALESCE(MAX(attempt_no),0)+1 FROM rd_attempts WHERE task_id=? AND node=?", (task_id, node)).fetchone()[0])
+                    next_version = int(
+                        db.execute(
+                            "SELECT COALESCE(MAX(version),0)+1 FROM rd_config_versions WHERE company=? AND scope='attempt' AND scope_id=?",
+                            (company, task_id),
+                        ).fetchone()[0]
+                    )
+                    version_id = int(
+                        db.execute(
+                            "INSERT INTO rd_config_versions(company,scope,scope_id,version,config_json,created) VALUES(?,?,?,?,?,?) RETURNING id",
+                            (company, "attempt", task_id, next_version, _json(snapshot), now),
+                        ).fetchone()[0]
+                    )
+                    attempt_no = int(
+                        db.execute(
+                            "SELECT COALESCE(MAX(attempt_no),0)+1 FROM rd_attempts WHERE task_id=? AND node=?",
+                            (task_id, node),
+                        ).fetchone()[0]
+                    )
                     attempt_id = secrets.token_hex(16)
                     db.execute(
                         "INSERT INTO rd_attempts(id,task_id,node,attempt_no,trigger,status,config_version_id,config_json,code_sha,image_digest,executor_version,lease_token,started) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (attempt_id, task_id, node, attempt_no, _text(trigger, "trigger", limit=128), "running", version_id, _json(snapshot), code_sha, image_digest, executor_version, lease_token, now),
+                        (
+                            attempt_id,
+                            task_id,
+                            node,
+                            attempt_no,
+                            _text(trigger, "trigger", limit=128),
+                            "running",
+                            version_id,
+                            _json(snapshot),
+                            code_sha,
+                            image_digest,
+                            executor_version,
+                            lease_token,
+                            now,
+                        ),
                     )
-                    db.execute("UPDATE rd_nodes SET status='running',latest_config_version=?,latest_attempt_id=?,entered=COALESCE(entered,?),updated=? WHERE task_id=? AND node=?", (version_id, attempt_id, now, now, task_id, node))
-                    dispatch_status = "cancelling" if task["status"] == "cancelling" and node == "cleanup" else "running"
-                    db.execute("UPDATE rd_tasks SET status=?,blocked_reason='',updated=? WHERE id=?", (dispatch_status, now, task_id))
+                    db.execute(
+                        "UPDATE rd_nodes SET status='running',latest_config_version=?,latest_attempt_id=?,entered=COALESCE(entered,?),updated=? WHERE task_id=? AND node=?",
+                        (version_id, attempt_id, now, now, task_id, node),
+                    )
+                    dispatch_status = (
+                        "cancelling" if task["status"] == "cancelling" and node == "cleanup" else "running"
+                    )
+                    db.execute(
+                        "UPDATE rd_tasks SET status=?,blocked_reason='',updated=? WHERE id=?",
+                        (dispatch_status, now, task_id),
+                    )
                     if node in {"delivery", "knowledge"}:
                         db.execute(f"UPDATE rd_tasks SET {node}_status='running' WHERE id=?", (task_id,))
-                    self._event(db, task_id, "attempt_started", {"attempt_id": attempt_id, "node": node, "config_version_id": version_id}, node=node, attempt_id=attempt_id, lease_token=lease_token)
-                    result = {"id": attempt_id, "task_id": task_id, "node": node, "attempt_no": attempt_no, "status": "running", "config_version_id": version_id, "config": snapshot, "lease_token": lease_token}
+                    self._event(
+                        db,
+                        task_id,
+                        "attempt_started",
+                        {"attempt_id": attempt_id, "node": node, "config_version_id": version_id},
+                        node=node,
+                        attempt_id=attempt_id,
+                        lease_token=lease_token,
+                    )
+                    result = {
+                        "id": attempt_id,
+                        "task_id": task_id,
+                        "node": node,
+                        "attempt_no": attempt_no,
+                        "status": "running",
+                        "config_version_id": version_id,
+                        "config": snapshot,
+                        "lease_token": lease_token,
+                    }
         # Raise only after committing the blocking state and event.
         if blocked is not None:
             raise blocked
@@ -1222,7 +1391,9 @@ class RdStore:
             if node is not None and node not in NODE_NAMES:
                 raise ValueError("节点名称无效")
             if attempt_id is not None:
-                attempt = db.execute("SELECT node,status,lease_token FROM rd_attempts WHERE id=? AND task_id=?", (attempt_id, task_id)).fetchone()
+                attempt = db.execute(
+                    "SELECT node,status,lease_token FROM rd_attempts WHERE id=? AND task_id=?", (attempt_id, task_id)
+                ).fetchone()
                 if not attempt or attempt["status"] != "running" or (node is not None and attempt["node"] != node):
                     raise ConflictError("事件不属于当前运行中的尝试")
                 if attempt["lease_token"] != lease_token:
@@ -1277,9 +1448,21 @@ class RdStore:
                 now = _now()
                 message = "无进展超时，等待确认旧进程已停止"
                 db.execute("UPDATE rd_tasks SET blocked_reason=?,updated=? WHERE id=?", (message, now, task_id))
-                self._event(db, task_id, "timeout_stop_pending", {"message": message}, node=node, attempt_id=attempt_id, lease_token=lease_token)
+                self._event(
+                    db,
+                    task_id,
+                    "timeout_stop_pending",
+                    {"message": message},
+                    node=node,
+                    attempt_id=attempt_id,
+                    lease_token=lease_token,
+                )
                 return self._task_dict(db, self._task_row(db, company, task_id))
-            if node == "checks" and status == "failed" and outcome not in {"verdict_failed", "infrastructure_failure", "timeout"}:
+            if (
+                node == "checks"
+                and status == "failed"
+                and outcome not in {"verdict_failed", "infrastructure_failure", "timeout"}
+            ):
                 raise ValueError("固定检查失败须区分验收未通过、执行故障或超时")
             if task["status"] == "cancelling" and node != "cleanup" and status != "cancelled":
                 # Cancellation wins over a late process result. Keep the
@@ -1287,37 +1470,90 @@ class RdStore:
                 status = "cancelled"
                 error = error or "取消请求已生效"
             now = _now()
-            db.execute("UPDATE rd_attempts SET status=?,finished=?,error=? WHERE id=? AND status='running'", (status, now, _text(error, "error", required=False, limit=32_000), attempt_id))
-            self._event(db, task_id, "attempt_finished", {"attempt_id": attempt_id, "status": status, "outcome": outcome, "error": error, "result": result}, node=node, attempt_id=attempt_id, lease_token=lease_token)
+            db.execute(
+                "UPDATE rd_attempts SET status=?,finished=?,error=? WHERE id=? AND status='running'",
+                (status, now, _text(error, "error", required=False, limit=32_000), attempt_id),
+            )
+            self._event(
+                db,
+                task_id,
+                "attempt_finished",
+                {"attempt_id": attempt_id, "status": status, "outcome": outcome, "error": error, "result": result},
+                node=node,
+                attempt_id=attempt_id,
+                lease_token=lease_token,
+            )
             if node in {"delivery", "knowledge"}:
                 db.execute(f"UPDATE rd_tasks SET {node}_status=? WHERE id=?", (status, task_id))
             if status == "failed" and outcome == "timeout":
                 message = "旧进程已停止。该节点的超时恢复规则待确认，请人工处理。"
-                db.execute("UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?", (now, task_id, node))
-                self._open_human(db, task_id, node, "timeout", node, now, {"message": message, "error": error}, lease_token=lease_token)
+                db.execute(
+                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?", (now, task_id, node)
+                )
+                self._open_human(
+                    db,
+                    task_id,
+                    node,
+                    "timeout",
+                    node,
+                    now,
+                    {"message": message, "error": error},
+                    lease_token=lease_token,
+                )
                 return self._task_dict(db, self._task_row(db, company, task_id))
             if node == "cleanup" and status in {"failed", "cancelled"}:
-                db.execute("UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node='cleanup'", (now, task_id))
-                self._open_human(db, task_id, node, "cleanup_failed", node, now, {"error": error}, lease_token=lease_token)
+                db.execute(
+                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node='cleanup'", (now, task_id)
+                )
+                self._open_human(
+                    db, task_id, node, "cleanup_failed", node, now, {"error": error}, lease_token=lease_token
+                )
                 return self._task_dict(db, self._task_row(db, company, task_id))
             if status == "succeeded" or status == "skipped":
-                db.execute("UPDATE rd_nodes SET status=?,updated=? WHERE task_id=? AND node=?", (status, now, task_id, node))
+                db.execute(
+                    "UPDATE rd_nodes SET status=?,updated=? WHERE task_id=? AND node=?", (status, now, task_id, node)
+                )
                 following = self._next_node(node)
                 if following is None:
-                    terminal = task["terminal_status"] or ("cancelled" if task["status"] == "cancelling" and node == "cleanup" else "succeeded")
+                    terminal = task["terminal_status"] or (
+                        "cancelled" if task["status"] == "cancelling" and node == "cleanup" else "succeeded"
+                    )
                     if terminal == "succeeded":
-                        changed = db.execute("UPDATE rd_nodes SET status='skipped',updated=? WHERE task_id=? AND node='human' AND status='not_started'", (now, task_id))
+                        changed = db.execute(
+                            "UPDATE rd_nodes SET status='skipped',updated=? WHERE task_id=? AND node='human' AND status='not_started'",
+                            (now, task_id),
+                        )
                         if changed.rowcount:
-                            self._event(db, task_id, "node_skipped", {"message": "本任务无需人工处理"}, node="human", lease_token=lease_token)
-                    db.execute("UPDATE rd_tasks SET status=?,current_node=?,updated=? WHERE id=?", (terminal, node, now, task_id))
+                            self._event(
+                                db,
+                                task_id,
+                                "node_skipped",
+                                {"message": "本任务无需人工处理"},
+                                node="human",
+                                lease_token=lease_token,
+                            )
+                    db.execute(
+                        "UPDATE rd_tasks SET status=?,current_node=?,updated=? WHERE id=?",
+                        (terminal, node, now, task_id),
+                    )
                 else:
                     self._queue_node(db, task_id, following, now)
-                    db.execute("UPDATE rd_tasks SET status='queued',current_node=?,updated=? WHERE id=?", (following, now, task_id))
-                    self._event(db, task_id, "node_queued", {"node": following}, node=following, lease_token=lease_token)
+                    db.execute(
+                        "UPDATE rd_tasks SET status='queued',current_node=?,updated=? WHERE id=?",
+                        (following, now, task_id),
+                    )
+                    self._event(
+                        db, task_id, "node_queued", {"node": following}, node=following, lease_token=lease_token
+                    )
             elif status == "cancelled":
-                db.execute("UPDATE rd_nodes SET status='cancelled',updated=? WHERE task_id=? AND node=?", (now, task_id, node))
+                db.execute(
+                    "UPDATE rd_nodes SET status='cancelled',updated=? WHERE task_id=? AND node=?", (now, task_id, node)
+                )
                 self._queue_node(db, task_id, "cleanup", now)
-                db.execute("UPDATE rd_tasks SET status='cancelling',current_node='cleanup',terminal_status=COALESCE(terminal_status,'cancelled'),updated=? WHERE id=?", (now, task_id))
+                db.execute(
+                    "UPDATE rd_tasks SET status='cancelling',current_node='cleanup',terminal_status=COALESCE(terminal_status,'cancelled'),updated=? WHERE id=?",
+                    (now, task_id),
+                )
             else:
                 nrow = db.execute("SELECT * FROM rd_nodes WHERE task_id=? AND node=?", (task_id, node)).fetchone()
                 next_retry = int(nrow["retry_count"]) + 1
@@ -1329,21 +1565,64 @@ class RdStore:
                     rework_limit = snapshot["effective"]["rework_limit"]
                     next_rework = int(task["rework_used"]) + 1
                     if next_rework <= rework_limit:
-                        db.execute("UPDATE rd_nodes SET status='failed',rework_count=rework_count+1,updated=? WHERE task_id=? AND node=?", (now, task_id, node))
+                        db.execute(
+                            "UPDATE rd_nodes SET status='failed',rework_count=rework_count+1,updated=? WHERE task_id=? AND node=?",
+                            (now, task_id, node),
+                        )
                         self._queue_node(db, task_id, "execute", now)
-                        db.execute("UPDATE rd_tasks SET status='queued',current_node='execute',rework_used=?,updated=? WHERE id=?", (next_rework, now, task_id))
-                        self._event(db, task_id, "rework_queued", {"from": "checks", "to": "execute", "rework_used": next_rework}, node="execute", lease_token=lease_token)
+                        db.execute(
+                            "UPDATE rd_tasks SET status='queued',current_node='execute',rework_used=?,updated=? WHERE id=?",
+                            (next_rework, now, task_id),
+                        )
+                        self._event(
+                            db,
+                            task_id,
+                            "rework_queued",
+                            {"from": "checks", "to": "execute", "rework_used": next_rework},
+                            node="execute",
+                            lease_token=lease_token,
+                        )
                     else:
-                        db.execute("UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?", (now, task_id, node))
-                        self._open_human(db, task_id, "checks", "rework_exhausted", "checks", now, {"error": error}, lease_token=lease_token)
+                        db.execute(
+                            "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
+                            (now, task_id, node),
+                        )
+                        self._open_human(
+                            db,
+                            task_id,
+                            "checks",
+                            "rework_exhausted",
+                            "checks",
+                            now,
+                            {"error": error},
+                            lease_token=lease_token,
+                        )
                 elif next_retry <= allowed:
-                    db.execute("UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?", (next_retry, now, task_id, node))
+                    db.execute(
+                        "UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?",
+                        (next_retry, now, task_id, node),
+                    )
                     self._queue_node(db, task_id, node, now)
-                    db.execute("UPDATE rd_tasks SET status='queued',retry_used=?,updated=? WHERE id=?", (int(task["retry_used"]) + 1, now, task_id))
-                    self._event(db, task_id, "retry_queued", {"node": node, "retry_used": int(task["retry_used"]) + 1}, node=node, lease_token=lease_token)
+                    db.execute(
+                        "UPDATE rd_tasks SET status='queued',retry_used=?,updated=? WHERE id=?",
+                        (int(task["retry_used"]) + 1, now, task_id),
+                    )
+                    self._event(
+                        db,
+                        task_id,
+                        "retry_queued",
+                        {"node": node, "retry_used": int(task["retry_used"]) + 1},
+                        node=node,
+                        lease_token=lease_token,
+                    )
                 else:
-                    db.execute("UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?", (next_retry, now, task_id, node))
-                    self._open_human(db, task_id, node, "retry_exhausted", node, now, {"error": error}, lease_token=lease_token)
+                    db.execute(
+                        "UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?",
+                        (next_retry, now, task_id, node),
+                    )
+                    self._open_human(
+                        db, task_id, node, "retry_exhausted", node, now, {"error": error}, lease_token=lease_token
+                    )
             return self._task_dict(db, self._task_row(db, company, task_id))
 
     def _open_human(
@@ -1363,10 +1642,25 @@ class RdStore:
             "INSERT INTO rd_human_tasks(id,task_id,node,kind,status,context_json,return_node,created,updated) VALUES(?,?,?,?,?,?,?,?,?)",
             (human_id, task_id, node, kind, "open", _json(context), return_node, now, now),
         )
-        task_status = {"sql_feedback": "waiting_user", "missing_information": "waiting_info"}.get(kind, "waiting_approval")
-        db.execute("UPDATE rd_tasks SET status=?,current_node='human',blocked_reason=?,updated=? WHERE id=?", (task_status, "等待人工处理：" + kind, now, task_id))
-        db.execute("UPDATE rd_nodes SET status=?,entered=COALESCE(entered,?),updated=? WHERE task_id=? AND node='human'", (task_status, now, now, task_id))
-        self._event(db, task_id, "human_requested", {"human_id": human_id, "kind": kind, "return_node": return_node, "context": context}, node="human", lease_token=lease_token)
+        task_status = {"sql_feedback": "waiting_user", "missing_information": "waiting_info"}.get(
+            kind, "waiting_approval"
+        )
+        db.execute(
+            "UPDATE rd_tasks SET status=?,current_node='human',blocked_reason=?,updated=? WHERE id=?",
+            (task_status, "等待人工处理：" + kind, now, task_id),
+        )
+        db.execute(
+            "UPDATE rd_nodes SET status=?,entered=COALESCE(entered,?),updated=? WHERE task_id=? AND node='human'",
+            (task_status, now, now, task_id),
+        )
+        self._event(
+            db,
+            task_id,
+            "human_requested",
+            {"human_id": human_id, "kind": kind, "return_node": return_node, "context": context},
+            node="human",
+            lease_token=lease_token,
+        )
         return human_id
 
     def request_human(
@@ -1394,10 +1688,22 @@ class RdStore:
             if db.execute("SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)).fetchone():
                 raise ConflictError("请先结束当前尝试，再转人工")
             node = return_node or task["current_node"]
-            existing = db.execute("SELECT * FROM rd_human_tasks WHERE task_id=? AND status='open' ORDER BY created DESC LIMIT 1", (task_id,)).fetchone()
+            existing = db.execute(
+                "SELECT * FROM rd_human_tasks WHERE task_id=? AND status='open' ORDER BY created DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
             if existing:
                 raise ConflictError("任务已有待处理人工单")
-            human_id = self._open_human(db, task_id, task["current_node"], _text(kind, "人工单类型", limit=128), node, _now(), context, lease_token=lease_token)
+            human_id = self._open_human(
+                db,
+                task_id,
+                task["current_node"],
+                _text(kind, "人工单类型", limit=128),
+                node,
+                _now(),
+                context,
+                lease_token=lease_token,
+            )
             row = db.execute("SELECT * FROM rd_human_tasks WHERE id=?", (human_id,)).fetchone()
         return self._human_dict(row)
 
@@ -1426,7 +1732,7 @@ class RdStore:
             raise ConflictError("租约围栏令牌不一致")
         lease_token = lease_token if lease_token is not None else supplied_token
         with self._tx() as db:
-            task = self._task_row(db, company, task_id)
+            self._task_row(db, company, task_id)
             self._lease_guard(db, task_id, lease_token)
             attempt = db.execute("SELECT * FROM rd_attempts WHERE task_id=? AND id=?", (task_id, attempt_id)).fetchone()
             if not attempt or attempt["status"] != "running":
@@ -1469,9 +1775,17 @@ class RdStore:
     @staticmethod
     def _human_dict(row: sqlite3.Row) -> dict[str, Any]:
         return {
-            "id": row["id"], "task_id": row["task_id"], "node": row["node"], "kind": row["kind"], "status": row["status"],
-            "context": _loads(row["context_json"], {}), "feedback": row["feedback"], "feedback_source": row["feedback_source"],
-            "return_node": row["return_node"], "created": row["created"], "updated": row["updated"],
+            "id": row["id"],
+            "task_id": row["task_id"],
+            "node": row["node"],
+            "kind": row["kind"],
+            "status": row["status"],
+            "context": _loads(row["context_json"], {}),
+            "feedback": row["feedback"],
+            "feedback_source": row["feedback_source"],
+            "return_node": row["return_node"],
+            "created": row["created"],
+            "updated": row["updated"],
         }
 
     def decide(self, company: str, task_id: str, human_id: str, actor: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -1495,8 +1809,12 @@ class RdStore:
                 raise ConflictError("任务已经取消或结束，不能接受迟到的人工反馈")
             if feedback_source not in (None, "user_feedback"):
                 raise ValueError("SQL反馈来源必须是user_feedback")
-            if (decision == "sql_executed" and human["kind"] != "sql_feedback"
-                    or decision == "provide_info" and human["kind"] != "missing_information"):
+            if (
+                decision == "sql_executed"
+                and human["kind"] != "sql_feedback"
+                or decision == "provide_info"
+                and human["kind"] != "missing_information"
+            ):
                 raise ValueError("处理决定与人工单类型不匹配")
             if decision != "reject" and human["kind"] in {"sql_feedback", "missing_information"} and not feedback:
                 raise ValueError("请填写用户反馈")
@@ -1506,18 +1824,49 @@ class RdStore:
                 raise ValueError("请明确批准或拒绝当前人工单")
             feedback_source = "user_feedback" if feedback or decision == "sql_executed" else ""
             now = _now()
-            db.execute("UPDATE rd_human_tasks SET status=?,feedback=?,feedback_source=?,updated=? WHERE id=?", ("rejected" if decision == "reject" else "accepted", feedback, feedback_source, now, human_id))
+            db.execute(
+                "UPDATE rd_human_tasks SET status=?,feedback=?,feedback_source=?,updated=? WHERE id=?",
+                ("rejected" if decision == "reject" else "accepted", feedback, feedback_source, now, human_id),
+            )
             if decision != "reject":
                 return_node = human["return_node"]
-                db.execute("UPDATE rd_nodes SET status='succeeded',updated=? WHERE task_id=? AND node='human'", (now, task_id))
+                db.execute(
+                    "UPDATE rd_nodes SET status='succeeded',updated=? WHERE task_id=? AND node='human'", (now, task_id)
+                )
                 self._queue_node(db, task_id, return_node, now)
-                db.execute("UPDATE rd_tasks SET status='queued',current_node=?,blocked_reason='',updated=? WHERE id=?", (return_node, now, task_id))
-                self._event(db, task_id, "human_decided", {"human_id": human_id, "actor": actor, "decision": decision, "feedback_source": feedback_source, "return_node": return_node}, node="human")
+                db.execute(
+                    "UPDATE rd_tasks SET status='queued',current_node=?,blocked_reason='',updated=? WHERE id=?",
+                    (return_node, now, task_id),
+                )
+                self._event(
+                    db,
+                    task_id,
+                    "human_decided",
+                    {
+                        "human_id": human_id,
+                        "actor": actor,
+                        "decision": decision,
+                        "feedback_source": feedback_source,
+                        "return_node": return_node,
+                    },
+                    node="human",
+                )
             else:
-                db.execute("UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node='human'", (now, task_id))
-                db.execute("UPDATE rd_tasks SET status='cancelling',current_node='cleanup',terminal_status='failed',blocked_reason=?,updated=? WHERE id=?", ("人工处理拒绝，正在清理", now, task_id))
+                db.execute(
+                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node='human'", (now, task_id)
+                )
+                db.execute(
+                    "UPDATE rd_tasks SET status='cancelling',current_node='cleanup',terminal_status='failed',blocked_reason=?,updated=? WHERE id=?",
+                    ("人工处理拒绝，正在清理", now, task_id),
+                )
                 self._queue_node(db, task_id, "cleanup", now)
-                self._event(db, task_id, "human_rejected", {"human_id": human_id, "actor": actor, "decision": decision, "feedback_source": feedback_source}, node="human")
+                self._event(
+                    db,
+                    task_id,
+                    "human_rejected",
+                    {"human_id": human_id, "actor": actor, "decision": decision, "feedback_source": feedback_source},
+                    node="human",
+                )
             return self._task_dict(db, self._task_row(db, company, task_id))
 
     def cancel(
@@ -1545,19 +1894,37 @@ class RdStore:
             if task["status"] in {"succeeded", "failed", "cancelling", "cancelled"}:
                 return self._task_dict(db, task)
             now = _now()
-            db.execute("UPDATE rd_tasks SET status='cancelling',current_node='cleanup',terminal_status='cancelled',blocked_reason='用户请求取消',updated=? WHERE id=?", (now, task_id))
-            db.execute("UPDATE rd_nodes SET status=CASE WHEN status='running' THEN 'cancelling' ELSE 'cancelled' END,updated=? WHERE task_id=? AND status IN ('queued','running','waiting_approval','waiting_user','waiting_info') AND node!='cleanup'", (now, task_id))
-            db.execute("UPDATE rd_human_tasks SET status='cancelled',updated=? WHERE task_id=? AND status='open'", (now, task_id))
+            db.execute(
+                "UPDATE rd_tasks SET status='cancelling',current_node='cleanup',terminal_status='cancelled',blocked_reason='用户请求取消',updated=? WHERE id=?",
+                (now, task_id),
+            )
+            db.execute(
+                "UPDATE rd_nodes SET status=CASE WHEN status='running' THEN 'cancelling' ELSE 'cancelled' END,updated=? WHERE task_id=? AND status IN ('queued','running','waiting_approval','waiting_user','waiting_info') AND node!='cleanup'",
+                (now, task_id),
+            )
+            db.execute(
+                "UPDATE rd_human_tasks SET status='cancelled',updated=? WHERE task_id=? AND status='open'",
+                (now, task_id),
+            )
             if current_lease is not None and current_lease["status"] == "active":
-                db.execute("UPDATE rd_leases SET status='cancelling',quarantine_reason=NULL WHERE task_id=?", (task_id,))
+                db.execute(
+                    "UPDATE rd_leases SET status='cancelling',quarantine_reason=NULL WHERE task_id=?", (task_id,)
+                )
                 lease_token = current_lease["fencing_token"]
             self._event(db, task_id, "cancel_requested", {"actor": actor}, node="cleanup", lease_token=lease_token)
             if not db.execute("SELECT 1 FROM rd_attempts WHERE task_id=? LIMIT 1", (task_id,)).fetchone():
                 reason = "任务还未进入执行，无需清理执行环境"
-                db.execute("UPDATE rd_nodes SET status='skipped',updated=? WHERE task_id=? AND node='cleanup'", (now, task_id))
-                db.execute("UPDATE rd_tasks SET status='cancelled',blocked_reason=?,updated=? WHERE id=?", (reason, now, task_id))
+                db.execute(
+                    "UPDATE rd_nodes SET status='skipped',updated=? WHERE task_id=? AND node='cleanup'", (now, task_id)
+                )
+                db.execute(
+                    "UPDATE rd_tasks SET status='cancelled',blocked_reason=?,updated=? WHERE id=?",
+                    (reason, now, task_id),
+                )
                 self._event(db, task_id, "node_skipped", {"message": reason}, node="cleanup", lease_token=lease_token)
-            elif not db.execute("SELECT 1 FROM rd_attempts WHERE task_id=? AND node='cleanup' AND status='running'", (task_id,)).fetchone():
+            elif not db.execute(
+                "SELECT 1 FROM rd_attempts WHERE task_id=? AND node='cleanup' AND status='running'", (task_id,)
+            ).fetchone():
                 self._queue_node(db, task_id, "cleanup", now)
             return self._task_dict(db, self._task_row(db, company, task_id))
 
@@ -1570,11 +1937,24 @@ class RdStore:
             raise ValueError("事件分页大小无效")
         with self._db() as db:
             self._task_row(db, company, task_id)
-            rows = db.execute("SELECT * FROM rd_events WHERE task_id=? AND seq>? ORDER BY seq LIMIT ?", (task_id, after, limit)).fetchall()
-            latest = int(db.execute("SELECT COALESCE(MAX(seq),0) FROM rd_events WHERE task_id=?", (task_id,)).fetchone()[0])
+            rows = db.execute(
+                "SELECT * FROM rd_events WHERE task_id=? AND seq>? ORDER BY seq LIMIT ?", (task_id, after, limit)
+            ).fetchall()
+            latest = int(
+                db.execute("SELECT COALESCE(MAX(seq),0) FROM rd_events WHERE task_id=?", (task_id,)).fetchone()[0]
+            )
         return {
             "events": [
-                {"seq": row["seq"], "task_id": row["task_id"], "node": row["node"], "attempt_id": row["attempt_id"], "kind": row["kind"], "payload": _loads(row["payload_json"], {}), "lease_token": row["lease_token"], "at": row["at"]}
+                {
+                    "seq": row["seq"],
+                    "task_id": row["task_id"],
+                    "node": row["node"],
+                    "attempt_id": row["attempt_id"],
+                    "kind": row["kind"],
+                    "payload": _loads(row["payload_json"], {}),
+                    "lease_token": row["lease_token"],
+                    "at": row["at"],
+                }
                 for row in rows
             ],
             "after": after,
