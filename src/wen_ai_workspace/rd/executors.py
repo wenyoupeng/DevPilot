@@ -56,13 +56,24 @@ class CodexProtocol:
     def arguments(binary: str, model: str, *, session_id: str | None = None) -> list[str]:
         model = _identifier(model)
         model_args = [] if model == "default" else ["--model", model]
+        # 任务容器本身就是隔离边界（非 root、无 capability、纯内网），codex 内部再用
+        # bwrap 建 userns 在受限容器里不可用，故按容器内全权限模式运行。
         if session_id is None:
-            return [binary, "exec", "--sandbox", "workspace-write", "--json", *model_args, "--ignore-user-config", "-"]
+            return [
+                binary,
+                "exec",
+                "--sandbox",
+                "danger-full-access",
+                "--json",
+                *model_args,
+                "--ignore-user-config",
+                "-",
+            ]
         return [
             binary,
             "exec",
             "--sandbox",
-            "workspace-write",
+            "danger-full-access",
             "resume",
             "--json",
             *model_args,

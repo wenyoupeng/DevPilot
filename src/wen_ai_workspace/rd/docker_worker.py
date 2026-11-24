@@ -522,24 +522,32 @@ class DockerExecution:
         self._current(context)
         self.local.workspaces._verify_repo_shape(workspace)
         self._git(["add", "--all", "--", "."], workspace)
-        if self._git(["status", "--porcelain=v1", "--untracked-files=all"], workspace):
-            subject, body = self._commit_message(task, workspace)
-            self._git(
-                [
-                    "-c",
-                    "user.name=DevPilot RD",
-                    "-c",
-                    "user.email=rd@localhost",
-                    "-c",
-                    "commit.gpgSign=false",
-                    "commit",
-                    "-m",
-                    subject,
-                    "-m",
-                    body,
-                ],
-                workspace,
+        if not self._git(["status", "--porcelain=v1", "--untracked-files=all"], workspace):
+            return NodeResult(
+                pause_kind="execution_unavailable",
+                evidence={
+                    **result,
+                    "message": "执行结束但工作区没有任何代码变更，执行器可能未能正常工作。"
+                    "可在产物中查看执行转录摘要确认原因；「继续执行」将重新尝试。",
+                },
             )
+        subject, body = self._commit_message(task, workspace)
+        self._git(
+            [
+                "-c",
+                "user.name=DevPilot RD",
+                "-c",
+                "user.email=rd@localhost",
+                "-c",
+                "commit.gpgSign=false",
+                "commit",
+                "-m",
+                subject,
+                "-m",
+                body,
+            ],
+            workspace,
+        )
         return NodeResult(evidence=result)
 
     def _commit_message(self, task, workspace):

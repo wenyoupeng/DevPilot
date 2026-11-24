@@ -10,7 +10,7 @@ from wen_ai_workspace.rd.docker_worker import _WireTap
 
 
 def encoded(value):
-    return (json.dumps(value) + '\n').encode()
+    return (json.dumps(value) + "\n").encode()
 
 
 class Transport:
@@ -28,33 +28,57 @@ class Transport:
         if not self.acp:
             return
         request = json.loads(data)
-        method = request.get('method')
-        if method == 'initialize':
-            result = {'protocolVersion': 1, 'agentCapabilities': {'loadSession': self.load}}
-        elif method == 'session/new':
-            result = {'sessionId': 'session-123'}
-        elif method == 'session/load':
+        method = request.get("method")
+        if method == "initialize":
+            result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": self.load}}
+        elif method == "session/new":
+            result = {"sessionId": "session-123"}
+        elif method == "session/load":
             result = {}
-        elif method == 'session/set_mode':
+        elif method == "session/set_mode":
             result = {}
-        elif method == 'session/prompt':
+        elif method == "session/prompt":
             if self.permission:
-                self.lines.append(encoded({'jsonrpc': '2.0', 'id': 7, 'method': 'session/request_permission',
-                                           'params': {'sessionId': 'session-123'}}))
+                self.lines.append(
+                    encoded(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 7,
+                            "method": "session/request_permission",
+                            "params": {"sessionId": "session-123"},
+                        }
+                    )
+                )
                 return
-            self.lines.append(encoded({'method': 'session/update', 'params': {'update': {
-                'sessionUpdate': 'agent_thought_chunk', 'content': {'text': 'sensitive'}}}}))
-            self.lines.append(encoded({'method': 'session/update', 'params': {'update': {
-                'sessionUpdate': 'tool_call', 'status': 'completed', 'title': 'sensitive'}}}))
-            result = {'stopReason': 'end_turn'}
+            self.lines.append(
+                encoded(
+                    {
+                        "method": "session/update",
+                        "params": {
+                            "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "sensitive"}}
+                        },
+                    }
+                )
+            )
+            self.lines.append(
+                encoded(
+                    {
+                        "method": "session/update",
+                        "params": {
+                            "update": {"sessionUpdate": "tool_call", "status": "completed", "title": "sensitive"}
+                        },
+                    }
+                )
+            )
+            result = {"stopReason": "end_turn"}
         else:
             return
-        self.lines.append(encoded({'jsonrpc': '2.0', 'id': request['id'], 'result': result}))
+        self.lines.append(encoded({"jsonrpc": "2.0", "id": request["id"], "result": result}))
 
     def readline(self, timeout):
         if self.lines:
             return self.lines.popleft()
-        return b'' if not self.acp else None
+        return b"" if not self.acp else None
 
     def close_input(self):
         self.closed = True
@@ -67,131 +91,174 @@ class Transport:
 
 
 def test_codex_execution_and_resume_keep_prompt_out_of_arguments():
-    lines = [encoded({'type': 'thread.started', 'thread_id': 'thread-123'}),
-             encoded({'type': 'item.completed', 'item': {'type': 'reasoning', 'text': 'hidden'}}),
-             encoded({'type': 'item.completed', 'item': {'type': 'command_execution',
-                                                          'command': 'sensitive', 'status': 'completed'}}),
-             encoded({'type': 'turn.completed', 'usage': {}})]
+    lines = [
+        encoded({"type": "thread.started", "thread_id": "thread-123"}),
+        encoded({"type": "item.completed", "item": {"type": "reasoning", "text": "hidden"}}),
+        encoded(
+            {
+                "type": "item.completed",
+                "item": {"type": "command_execution", "command": "sensitive", "status": "completed"},
+            }
+        ),
+        encoded({"type": "turn.completed", "usage": {}}),
+    ]
     transport = Transport(lines)
     args = []
     sessions = []
     events = []
-    result = CliRuntime().run('codex', 'model', 'secret prompt', lambda argv: args.extend(argv) or transport,
-                              timeout_seconds=5, on_session=sessions.append, on_event=events.append)
-    assert result.session_id == 'thread-123' and sessions == ['thread-123']
-    assert transport.writes == [b'secret prompt'] and 'secret prompt' not in args
-    assert args[1:4] == ['exec', '--sandbox', 'workspace-write']
+    result = CliRuntime().run(
+        "codex",
+        "model",
+        "secret prompt",
+        lambda argv: args.extend(argv) or transport,
+        timeout_seconds=5,
+        on_session=sessions.append,
+        on_event=events.append,
+    )
+    assert result.session_id == "thread-123" and sessions == ["thread-123"]
+    assert transport.writes == [b"secret prompt"] and "secret prompt" not in args
+    assert args[1:4] == ["exec", "--sandbox", "danger-full-access"]
     assert transport.closed and not transport.stopped
-    assert [event.kind for event in events] == ['cli_command']
-    assert 'sensitive' not in repr(events)
+    assert [event.kind for event in events] == ["cli_command"]
+    assert "sensitive" not in repr(events)
 
     resumed = Transport(lines)
     args = []
-    result = CliRuntime().run('codex', 'model', 'continue', lambda argv: args.extend(argv) or resumed,
-                              timeout_seconds=5, session_id='thread-123')
-    assert result.session_id == 'thread-123' and 'resume' in args and 'thread-123' in args
-    assert args[1:5] == ['exec', '--sandbox', 'workspace-write', 'resume']
+    result = CliRuntime().run(
+        "codex",
+        "model",
+        "continue",
+        lambda argv: args.extend(argv) or resumed,
+        timeout_seconds=5,
+        session_id="thread-123",
+    )
+    assert result.session_id == "thread-123" and "resume" in args and "thread-123" in args
+    assert args[1:5] == ["exec", "--sandbox", "danger-full-access", "resume"]
 
 
-@pytest.mark.parametrize('lines, resumed', [
-    ([{'type': 'thread.started', 'thread_id': 'thread-123'}], None),
-    ([{'type': 'turn.completed', 'usage': {}}], 'thread-123'),
-    ([{'type': 'thread.started', 'thread_id': 'different'}, {'type': 'turn.completed', 'usage': {}}], 'thread-123'),
-])
+@pytest.mark.parametrize(
+    "lines, resumed",
+    [
+        ([{"type": "thread.started", "thread_id": "thread-123"}], None),
+        ([{"type": "turn.completed", "usage": {}}], "thread-123"),
+        ([{"type": "thread.started", "thread_id": "different"}, {"type": "turn.completed", "usage": {}}], "thread-123"),
+    ],
+)
 def test_codex_incomplete_or_mismatched_turn_cannot_succeed(lines, resumed):
     transport = Transport([encoded(line) for line in lines])
     with pytest.raises(CliRuntimeError):
-        CliRuntime().run('codex', 'model', 'work', lambda _: transport,
-                         timeout_seconds=5, session_id=resumed)
+        CliRuntime().run("codex", "model", "work", lambda _: transport, timeout_seconds=5, session_id=resumed)
     assert transport.stopped
 
 
 def test_codex_wait_rechecks_authorization_while_cli_exits():
     class SlowExit(Transport):
         def __init__(self):
-            super().__init__([encoded({'type': 'thread.started', 'thread_id': 'thread-123'}),
-                              encoded({'type': 'turn.completed', 'usage': {}})])
+            super().__init__(
+                [
+                    encoded({"type": "thread.started", "thread_id": "thread-123"}),
+                    encoded({"type": "turn.completed", "usage": {}}),
+                ]
+            )
             self.wait_calls = 0
 
         def wait(self, timeout):
             self.wait_calls += 1
             if self.wait_calls < 3:
-                raise subprocess.TimeoutExpired('docker', timeout)
+                raise subprocess.TimeoutExpired("docker", timeout)
             return 0
 
     transport = SlowExit()
     authorizations = []
-    CliRuntime().run('codex', 'model', 'work', lambda _: transport,
-                     timeout_seconds=5, authorize=lambda: authorizations.append(True))
+    CliRuntime().run(
+        "codex", "model", "work", lambda _: transport, timeout_seconds=5, authorize=lambda: authorizations.append(True)
+    )
     assert transport.wait_calls == 3 and len(authorizations) >= 6
 
 
-@pytest.mark.parametrize('value', [float('nan'), float('inf'), -1, 0, True])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1, 0, True])
 def test_invalid_timeouts_are_rejected(value):
     with pytest.raises(ValueError):
-        CliRuntime().run('codex', 'model', 'work', lambda _: Transport(), timeout_seconds=value)
+        CliRuntime().run("codex", "model", "work", lambda _: Transport(), timeout_seconds=value)
 
 
 def test_devin_new_load_and_filtered_tool_events():
     sessions = []
     events = []
     transport = Transport(acp=True)
-    result = CliRuntime().run('devin', 'model', 'work', lambda _: transport, timeout_seconds=5,
-                              on_session=sessions.append, on_event=events.append)
-    assert result.session_id == 'session-123' and sessions == ['session-123']
-    assert [event.kind for event in events] == ['cli_tool'] and 'sensitive' not in repr(events)
-    assert [json.loads(data)['method'] for data in transport.writes] == ['initialize', 'session/new', 'session/set_mode', 'session/prompt']
+    result = CliRuntime().run(
+        "devin",
+        "model",
+        "work",
+        lambda _: transport,
+        timeout_seconds=5,
+        on_session=sessions.append,
+        on_event=events.append,
+    )
+    assert result.session_id == "session-123" and sessions == ["session-123"]
+    assert [event.kind for event in events] == ["cli_tool"] and "sensitive" not in repr(events)
+    assert [json.loads(data)["method"] for data in transport.writes] == [
+        "initialize",
+        "session/new",
+        "session/set_mode",
+        "session/prompt",
+    ]
     resumed = Transport(acp=True)
-    CliRuntime().run('devin', 'model', 'continue', lambda _: resumed, timeout_seconds=5, session_id='session-123')
-    assert [json.loads(data)['method'] for data in resumed.writes] == ['initialize', 'session/load', 'session/set_mode', 'session/prompt']
+    CliRuntime().run("devin", "model", "continue", lambda _: resumed, timeout_seconds=5, session_id="session-123")
+    assert [json.loads(data)["method"] for data in resumed.writes] == [
+        "initialize",
+        "session/load",
+        "session/set_mode",
+        "session/prompt",
+    ]
 
 
 def test_devin_unsupported_resume_and_permission_stop_the_process():
     transport = Transport(acp=True, load=False)
     with pytest.raises(CliResumeUnsupported):
-        CliRuntime().run('devin', 'model', 'continue', lambda _: transport, timeout_seconds=5, session_id='old')
+        CliRuntime().run("devin", "model", "continue", lambda _: transport, timeout_seconds=5, session_id="old")
     assert transport.stopped
     transport = Transport(acp=True, permission=True)
     events = []
     with pytest.raises(CliPermissionRequired):
-        CliRuntime().run('devin', 'model', 'work', lambda _: transport, timeout_seconds=5, on_event=events.append)
+        CliRuntime().run("devin", "model", "work", lambda _: transport, timeout_seconds=5, on_event=events.append)
     assert transport.stopped and events[-1].requires_human
-    assert json.loads(transport.writes[-1])['result']['outcome']['outcome'] == 'cancelled'
+    assert json.loads(transport.writes[-1])["result"]["outcome"]["outcome"] == "cancelled"
 
 
 def test_invalid_or_failed_cli_output_does_not_expose_provider_data():
-    transport = Transport([encoded({'type': 'error', 'message': 'secret'})])
+    transport = Transport([encoded({"type": "error", "message": "secret"})])
     with pytest.raises(CliRuntimeError) as error:
-        CliRuntime().run('codex', 'model', 'work', lambda _: transport, timeout_seconds=5)
-    assert 'secret' not in str(error.value) and transport.stopped
+        CliRuntime().run("codex", "model", "work", lambda _: transport, timeout_seconds=5)
+    assert "secret" not in str(error.value) and transport.stopped
 
 
 def test_revoked_permission_stops_running_transport():
-    transport = Transport([encoded({'type': 'thread.started', 'thread_id': 'thread-123'})])
+    transport = Transport([encoded({"type": "thread.started", "thread_id": "thread-123"})])
     calls = 0
 
     def authorize():
         nonlocal calls
         calls += 1
         if calls == 3:
-            raise PermissionError('revoked')
+            raise PermissionError("revoked")
 
     with pytest.raises(PermissionError):
-        CliRuntime().run('codex', 'model', 'work', lambda _: transport, timeout_seconds=5, authorize=authorize)
+        CliRuntime().run("codex", "model", "work", lambda _: transport, timeout_seconds=5, authorize=authorize)
     assert transport.stopped
 
 
 def test_wire_tap_records_full_cli_conversation():
     stream = io.BytesIO()
-    transport = _WireTap(Transport(acp=True), stream, {'task': 'task-1', 'attempt': 'a-1'})
-    result = CliRuntime().run('devin', 'model', 'prompt-body', lambda _: transport, timeout_seconds=5)
-    assert result.session_id == 'session-123'
+    transport = _WireTap(Transport(acp=True), stream, {"task": "task-1", "attempt": "a-1"})
+    result = CliRuntime().run("devin", "model", "prompt-body", lambda _: transport, timeout_seconds=5)
+    assert result.session_id == "session-123"
     records = [json.loads(line) for line in stream.getvalue().splitlines()]
-    assert records[0]['dir'] == 'meta' and records[0]['attempt'] == 'a-1'
-    sent = [json.loads(item['data']) for item in records if item['dir'] == 'out']
-    assert [item['method'] for item in sent] == ['initialize', 'session/new', 'session/set_mode', 'session/prompt']
-    assert sent[-1]['params']['prompt'][0]['text'] == 'prompt-body'
-    received = [json.loads(item['data']) for item in records if item['dir'] == 'in']
-    assert any(item.get('result', {}).get('sessionId') == 'session-123' for item in received)
-    assert any(item.get('params', {}).get('update', {}).get('sessionUpdate') == 'tool_call' for item in received)
-    assert [item.get('op') for item in records if item['dir'] == 'ctrl'] == ['close_input', 'exit']
+    assert records[0]["dir"] == "meta" and records[0]["attempt"] == "a-1"
+    sent = [json.loads(item["data"]) for item in records if item["dir"] == "out"]
+    assert [item["method"] for item in sent] == ["initialize", "session/new", "session/set_mode", "session/prompt"]
+    assert sent[-1]["params"]["prompt"][0]["text"] == "prompt-body"
+    received = [json.loads(item["data"]) for item in records if item["dir"] == "in"]
+    assert any(item.get("result", {}).get("sessionId") == "session-123" for item in received)
+    assert any(item.get("params", {}).get("update", {}).get("sessionUpdate") == "tool_call" for item in received)
+    assert [item.get("op") for item in records if item["dir"] == "ctrl"] == ["close_input", "exit"]
