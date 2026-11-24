@@ -69,6 +69,33 @@ def test_build_uses_explicit_context_hash_and_actual_image_id(tmp_path):
     assert sum("build" in argv for argv, _ in calls) == 1
 
 
+def test_build_accepts_directory_dependency_and_rejects_missing(tmp_path):
+    project = tmp_path / "project"
+    runtime = project / "runtime-root" / "usr" / "bin"
+    runtime.mkdir(parents=True)
+    (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
+    (runtime / "git").write_text("git-binary", encoding="utf-8")
+    calls = []
+
+    def runner(argv, **kwargs):
+        calls.append(argv)
+        if "build" in argv:
+            return Result()
+        if "image" in argv and "inspect" in argv:
+            return Result(stdout=DIGEST + "\n")
+        raise AssertionError(argv)
+
+    host = DockerHost(("docker",), runner=runner, catalog=ImageCatalog(RdStore(tmp_path / "rd")))
+    inputs = ImageInputs(project, "Dockerfile", ("runtime-root",))
+    built = host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+    assert built.digest == DIGEST and not built.reused
+    assert any("build" in argv for argv in calls)
+
+    missing = ImageInputs(project, "Dockerfile", ("no-such-entry",))
+    with pytest.raises(ValueError, match="依赖文件必须是普通文件或目录"):
+        host._build(missing, policy(tmp_path), project, "rd-build-missing")
+
+
 def test_run_is_detached_and_stop_wait_inspect_is_controllable(tmp_path):
     root = tmp_path / "workspaces"
     workspace = root / ("f" * 32)
@@ -135,13 +162,13 @@ def test_invalid_actual_image_id_is_not_accepted(tmp_path):
 
 def test_fingerprint_covers_directory_contents(tmp_path):
     project = tmp_path / "project"
-    runtime = project / "alpine-root" / "usr" / "bin"
+    runtime = project / "runtime-root" / "usr" / "bin"
     runtime.mkdir(parents=True)
     (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
     (runtime / "git").write_text("git-binary", encoding="utf-8")
 
     def fingerprint():
-        return ImageInputs(project, "Dockerfile", ("alpine-root",)).fingerprint()
+        return ImageInputs(project, "Dockerfile", ("runtime-root",)).fingerprint()
 
     baseline = fingerprint()
     assert fingerprint() == baseline
@@ -162,14 +189,14 @@ def _symlink(link, target, *, directory=False):
 
 def test_fingerprint_covers_link_targets(tmp_path):
     project = tmp_path / "project"
-    runtime = project / "alpine-root" / "usr" / "bin"
+    runtime = project / "runtime-root" / "usr" / "bin"
     runtime.mkdir(parents=True)
     (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
     (runtime / "git").write_text("git-binary", encoding="utf-8")
     _symlink(runtime / "sh", "busybox")
 
     def fingerprint():
-        return ImageInputs(project, "Dockerfile", ("alpine-root",)).fingerprint()
+        return ImageInputs(project, "Dockerfile", ("runtime-root",)).fingerprint()
 
     baseline = fingerprint()
     (runtime / "sh").unlink()
@@ -182,13 +209,13 @@ def test_fingerprint_covers_link_targets(tmp_path):
 
 def test_fingerprint_rejects_empty_directory_and_symlinked_input(tmp_path):
     project = tmp_path / "project"
-    (project / "alpine-root").mkdir(parents=True)
+    (project / "runtime-root").mkdir(parents=True)
     (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
     with pytest.raises(ValueError, match="目录为空"):
-        ImageInputs(project, "Dockerfile", ("alpine-root",)).fingerprint()
-    (project / "alpine-root" / "file").write_text("one", encoding="utf-8")
+        ImageInputs(project, "Dockerfile", ("runtime-root",)).fingerprint()
+    (project / "runtime-root" / "file").write_text("one", encoding="utf-8")
     link = project / "linked"
-    _symlink(link, project / "alpine-root", directory=True)
+    _symlink(link, project / "runtime-root", directory=True)
     with pytest.raises(ValueError, match="符号链接"):
         ImageInputs(project, "Dockerfile", ("linked",)).fingerprint()
 

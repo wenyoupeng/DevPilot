@@ -42,6 +42,15 @@ class SavedExecution:
     stopped: bool
 
 
+class NodePause(Exception):
+    """Handler 主动请求转人工处理；Worker 保存现场并释放租约。"""
+
+    def __init__(self, kind: str, evidence: dict[str, Any]):
+        super().__init__(kind)
+        self.kind = kind
+        self.evidence = evidence
+
+
 class Worker:
     """Drive task nodes in a process separate from the web application."""
 
@@ -258,6 +267,8 @@ class Worker:
             if lost.is_set() or not cancelling():
                 raise
             result = NodeResult(status="cancelled", error="用户请求取消")
+        except NodePause as pause:
+            result = NodeResult(pause_kind=pause.kind, evidence=pause.evidence)
         except Exception as error:
             infrastructure_failure = True
             LOG.warning(
