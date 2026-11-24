@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import stat
 import time
@@ -47,15 +48,49 @@ class ImageInputs:
                 info = file.lstat()
                 if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x0400:
                     raise ValueError("镜像输入不能经过符号链接或联接目录")
-            if not file.is_file():
-                raise ValueError("镜像输入必须是常规文件")
-            with file.open("rb") as stream:
-                body_hash = hashlib.file_digest(stream, "sha256").digest()
+            if file.is_dir():
+                body = hashlib.sha256()
+                entries: list[tuple[bytes, bytes, bytes]] = []
+                self._walk(file, relative, entries)
+                if not entries:
+                    raise ValueError("镜像输入目录为空")
+                for kind, entry_name, payload in entries:
+                    key = kind + b"\0" + entry_name
+                    body.update(len(key).to_bytes(8, "big"))
+                    body.update(key)
+                    body.update(len(payload).to_bytes(8, "big"))
+                    body.update(payload)
+                payload_digest = body.digest()
+            elif file.is_file():
+                with file.open("rb") as stream:
+                    payload_digest = hashlib.file_digest(stream, "sha256").digest()
+            else:
+                raise ValueError("镜像输入必须是常规文件或目录")
             key = f"{role}\0{name}".encode("utf-8")
             digest.update(len(key).to_bytes(8, "big"))
             digest.update(key)
-            digest.update(body_hash)
+            digest.update(payload_digest)
         return digest.hexdigest()
+
+    @staticmethod
+    def _walk(directory: Path, prefix: PurePosixPath, entries: list[tuple[bytes, bytes, bytes]]) -> None:
+        """Record a dependency tree deterministically; symlinks are hashed by target, never followed."""
+        with os.scandir(directory) as children:
+            ordered = sorted(children, key=lambda item: os.fsencode(item.name))
+        for child in ordered:
+            info = child.stat(follow_symlinks=False)
+            relative = prefix / child.name
+            encoded = os.fsencode(relative.as_posix())
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x0400:
+                entries.append((b"l", encoded, os.fsencode(os.readlink(child.path))))
+            elif stat.S_ISDIR(info.st_mode):
+                entries.append((b"d", encoded, b""))
+                ImageInputs._walk(Path(child.path), relative, entries)
+            elif stat.S_ISREG(info.st_mode):
+                with open(child.path, "rb") as stream:
+                    entries.append((b"f", encoded, hashlib.file_digest(stream, "sha256").digest()))
+            else:
+                raise ValueError("镜像输入包含非常规文件")
 
 
 @dataclass(frozen=True)

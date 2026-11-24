@@ -92,6 +92,28 @@ if [[ ! -L "$context/usr/bin/codex" ]]; then
     $chown -h kb-mcp:kb-mcp "$context/usr/bin/codex"
 fi
 
+# sh 与常用命令链接到 busybox，执行器的 shell 工具才能工作；链接内容恒定不计入指纹。
+for app in $("$context/bin/busybox" --list 2>/dev/null); do
+    [[ "$app" == "busybox" || -e "$context/bin/$app" || -L "$context/bin/$app" ]] && continue
+    $ln -s busybox "$context/bin/$app"
+done
+$chown -h kb-mcp:kb-mcp "$context/bin/"* 2>/dev/null || true
+
+# git 与 python 在任务容器里默认可用：apk --root 生成自包含 musl 根树，整个目录计入镜像指纹。
+# /etc、/var 等会覆盖镜像自有账号或带 apk 元数据的目录必须剔除；刷新时删除 .apk-manifest 后重跑。
+alpine_root="$context/alpine-root"
+if [[ ! -f "$alpine_root/.apk-manifest" ]]; then
+    staging="$context/.alpine-root.tmp"
+    $rm -rf "$staging" "$alpine_root"
+    $install -d -o root -g root -m 755 "$staging"
+    $docker run --rm -v "$staging:/target" alpine:3.21 sh -c '
+        apk add --root /target --initdb --no-cache git python3 &&
+        rm -rf /target/etc /target/var /target/lib/apk /target/root /target/tmp /target/run /target/home &&
+        apk info --root /target -v | sort > /target/.apk-manifest'
+    mv "$staging" "$alpine_root"
+    $chown -R kb-mcp:kb-mcp "$alpine_root"
+fi
+
 # clone 源用 kb-mcp 可读的 /opt/agent-kb 副本；已存在的 origin 由管理员手动 fetch 刷新。
 rd_dir=/var/lib/kb-mcp/rd
 origin="$rd_dir/origin"

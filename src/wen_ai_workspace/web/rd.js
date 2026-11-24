@@ -605,13 +605,6 @@ function rdEmployeeForm(employee,epoch){
  const execPick=rdPick('默认执行器','executor',rdExecutorOptions(value.executor),value.executor||'');
  const modelPick=rdPick('默认模型','model',[],'');
  workGroup.append(execPick.wrapper,modelPick.wrapper);form.append(workGroup);
- const skillGroup=rdFormGroup('能用的能力','工具与 Skills 决定同事可以调用哪些外部能力。');
- const toolsField=rdChoices('允许工具','tools',rdAuthorized('allowed_tools',rdState.options?.tools),value.tools||[]);
- const skillsField=rdChoices('允许 Skills','skills',rdAuthorized('allowed_skills',rdState.options?.skills),value.skills||[]);
- skillGroup.append(toolsField.wrapper,skillsField.wrapper);
- if((rdState.options?.tools||[]).length||(rdState.options?.skills||[]).length)
-  skillGroup.append(rdGroup('p','guide',button('去办公室规则里授权工具与 Skills',()=>rdOpenRules(null,{returnTo:editing?editingId:'new'}),'text-button')));
- form.append(skillGroup);
  const checkGroup=rdFormGroup('干完怎么检查','固定检查在交付前运行；失败后按返工次数重做。');
  const checksPick=rdPick('固定检查','check_commands',[],'');
  checkGroup.append(checksPick.wrapper);
@@ -653,7 +646,7 @@ function rdEmployeeForm(employee,epoch){
   event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
   try{
    const body={project_id:projectId(),memory:memoryField.control.value,prompt:promptField.control.value,
-    tools:toolsField.values(),skills:skillsField.values(),check_commands:checkProfiles.find(item=>item.id===checksPick.value())?.commands||[]};
+    tools:[],skills:[],check_commands:checkProfiles.find(item=>item.id===checksPick.value())?.commands||[]};
    if(branchPick.value().trim())body.baseline_branch=branchPick.value().trim();
    if(execPick.value().trim())body.executor=execPick.value().trim();
    if(modelPick.value().trim())body.model=modelPick.value().trim();
@@ -681,8 +674,7 @@ function rdTaskForm(employee,epoch){
  const exec=rdPick('执行器','override_executor',[...inherit,...rdExecutorOptions()],'');
  const model=rdPick('模型','override_model',[...inherit,...rdModels(employee.executor)],'');
  exec.onchange(()=>model.setOptions([...inherit,...rdModels(exec.value()||employee.executor)],''));
- const tools=rdChoices('工具','override_tools',rdAuthorized('allowed_tools',rdState.options?.tools),[]);overrides.append(exec.wrapper,model.wrapper,tools.wrapper);
- const skills=rdChoices('Skills','override_skills',rdAuthorized('allowed_skills',rdState.options?.skills),[]);overrides.append(skills.wrapper);
+ overrides.append(exec.wrapper,model.wrapper);
  const rework=rdStepper('返工次数','override_rework_limit','',{min:0,step:1,unit:'次'});overrides.append(rework.wrapper);
  details.append(overrides);form.append(details);
  const {actions,save}=rdFormActions('派给他');form.append(actions);
@@ -690,7 +682,6 @@ function rdTaskForm(employee,epoch){
   event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
   try{
    const overridesBody={};if(exec.value())overridesBody.executor=exec.value();if(model.value())overridesBody.model=model.value();
-   if(tools.values().length)overridesBody.tools=tools.values();if(skills.values().length)overridesBody.skills=skills.values();
    const limit=rdNumber(rework.control.value);if(limit!==undefined)overridesBody.rework_limit=limit;
    const body={requirements:requirements.control.value,acceptance:acceptance.control.value,overrides:overridesBody};
    const fingerprint=JSON.stringify(body);
@@ -730,7 +721,7 @@ function rdSettingsForm(epoch){
  form.append(fields);
  const lists=el('div','form-grid'),catalog=rdState.options||{},allModels=(catalog.executors||[]).flatMap(item=>item.models||[]);
  const choices={};
- for(const [name,label,items] of [['allowed_executors','授权执行器',catalog.executors],['allowed_models','授权模型',allModels],['allowed_tools','授权工具',catalog.tools],['allowed_skills','授权 Skills',catalog.skills]]){
+ for(const [name,label,items] of [['allowed_executors','授权执行器',catalog.executors],['allowed_models','授权模型',allModels]]){
   const field=rdChoices(label,name,items,settings[name]||[]);choices[name]=field;lists.append(field.wrapper);
  }
  form.append(lists);
@@ -744,6 +735,7 @@ function rdSettingsForm(epoch){
  const {actions,save}=rdFormActions('保存平台配置');form.append(actions);
  form.onsubmit=async event=>{event.preventDefault();save.disabled=true;const error=rdFormError(form);try{const body={node_retry_limits:{}};for(const [name,control] of Object.entries(controls)){const number=rdNumber(control.value.trim());if(number!==undefined)body[name]=number;}
   for(const [name,field] of Object.entries(choices))body[name]=field.values();
+  body.allowed_tools=settings.allowed_tools||[];body.allowed_skills=settings.allowed_skills||[];
   for(const [node,control] of Object.entries(retryControls)){const value=rdNumber(control.value);if(value!==undefined)body.node_retry_limits[node]=value;}
   const result=await api('rd/settings',body);if(!rdAlive(epoch))return;rdState.settings=result.settings||result;toast('平台配置已保存');rdRenderSettings(epoch);
  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'平台配置保存失败';}finally{save.disabled=false;}};return form;
