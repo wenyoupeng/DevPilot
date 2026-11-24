@@ -1,17 +1,17 @@
 """Image identity and guarded build coordination for a configured execution host."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import time
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 from .storage import ConflictError, RdStore
 
-
-_DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 
 @dataclass(frozen=True)
@@ -23,28 +23,36 @@ class ImageInputs:
     def fingerprint(self) -> str:
         for ancestor in (self.root, *self.root.parents):
             info = ancestor.lstat()
-            if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x0400:
-                raise ValueError('镜像构建根目录不能经过符号链接或联接目录')
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x0400:
+                raise ValueError("镜像构建根目录不能经过符号链接或联接目录")
         root = self.root.resolve(strict=True)
         digest = hashlib.sha256()
-        for role, name in [('dockerfile', self.dockerfile),
-                           *(('dependency', value) for value in sorted(set(self.dependencies)))]:
+        for role, name in [
+            ("dockerfile", self.dockerfile),
+            *(("dependency", value) for value in sorted(set(self.dependencies))),
+        ]:
             relative = PurePosixPath(name)
-            if (not name or relative.is_absolute() or relative.as_posix() != name or '\\' in name
-                    or ':' in name or any(x.casefold() in {'..', '.', '.git'} for x in relative.parts)):
-                raise ValueError('镜像输入文件必须是仓库内的相对路径')
+            if (
+                not name
+                or relative.is_absolute()
+                or relative.as_posix() != name
+                or "\\" in name
+                or ":" in name
+                or any(x.casefold() in {"..", ".", ".git"} for x in relative.parts)
+            ):
+                raise ValueError("镜像输入文件必须是仓库内的相对路径")
             file = root
             for part in relative.parts:
                 file = file / part
                 info = file.lstat()
-                if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x0400:
-                    raise ValueError('镜像输入不能经过符号链接或联接目录')
+                if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x0400:
+                    raise ValueError("镜像输入不能经过符号链接或联接目录")
             if not file.is_file():
-                raise ValueError('镜像输入必须是常规文件')
-            with file.open('rb') as stream:
-                body_hash = hashlib.file_digest(stream, 'sha256').digest()
-            key = f'{role}\0{name}'.encode('utf-8')
-            digest.update(len(key).to_bytes(8, 'big'))
+                raise ValueError("镜像输入必须是常规文件")
+            with file.open("rb") as stream:
+                body_hash = hashlib.file_digest(stream, "sha256").digest()
+            key = f"{role}\0{name}".encode("utf-8")
+            digest.update(len(key).to_bytes(8, "big"))
             digest.update(key)
             digest.update(body_hash)
         return digest.hexdigest()
@@ -68,19 +76,37 @@ class TaskContainer:
 
     def arguments(self, command: tuple[str, ...]) -> list[str]:
         workspace = str(self.workspace)
-        if (not self.workspace.is_absolute() or any(c in workspace for c in (',', '\x00', '\n'))
-                or not _DIGEST.fullmatch(self.image.digest)):
-            raise ValueError('容器需要已核验镜像和任务专用挂载路径')
-        if not isinstance(self.network, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', self.network) or self.network in {'host', 'default'}:
-            raise ValueError('需要显式批准的容器网络，宿主网络不可用')
-        if not isinstance(self.user, str) or not re.fullmatch(r'[1-9][0-9]*:[1-9][0-9]*', self.user):
-            raise ValueError('需要专用非 root 容器用户和组')
-        if not command or any(not isinstance(arg, str) or '\x00' in arg for arg in command):
-            raise ValueError('容器执行参数无效')
-        return ['run', '--network', self.network, '--user', self.user,
-                '--cap-drop=ALL', '--security-opt=no-new-privileges',
-                '--mount', f'type=bind,src={workspace},target=/workspace', '--workdir', '/workspace',
-                self.image.digest, *command]
+        if (
+            not self.workspace.is_absolute()
+            or any(c in workspace for c in (",", "\x00", "\n"))
+            or not _DIGEST.fullmatch(self.image.digest)
+        ):
+            raise ValueError("容器需要已核验镜像和任务专用挂载路径")
+        if (
+            not isinstance(self.network, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", self.network)
+            or self.network in {"host", "default"}
+        ):
+            raise ValueError("需要显式批准的容器网络，宿主网络不可用")
+        if not isinstance(self.user, str) or not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", self.user):
+            raise ValueError("需要专用非 root 容器用户和组")
+        if not command or any(not isinstance(arg, str) or "\x00" in arg for arg in command):
+            raise ValueError("容器执行参数无效")
+        return [
+            "run",
+            "--network",
+            self.network,
+            "--user",
+            self.user,
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--mount",
+            f"type=bind,src={workspace},target=/workspace",
+            "--workdir",
+            "/workspace",
+            self.image.digest,
+            *command,
+        ]
 
 
 class ImageCatalog:
@@ -93,45 +119,53 @@ class ImageCatalog:
         fingerprint = inputs.fingerprint()
         key = company, project_id, fingerprint
         with self.store._tx() as db:
-            found = db.execute('''SELECT status,digest FROM rd_image_builds
-                                  WHERE company=? AND project_id=? AND input_hash=?''', key).fetchone()
-            cached = found['digest'] if found and found['status'] == 'ready' else None
-            if found and found['status'] == 'building':
-                raise ConflictError('同一输入的镜像正在构建或等待核对')
-            if found and found['status'] == 'failed' and not retry:
-                raise ConflictError('该输入的镜像构建失败，等待显式重试')
+            found = db.execute(
+                """SELECT status,digest FROM rd_image_builds
+                                  WHERE company=? AND project_id=? AND input_hash=?""",
+                key,
+            ).fetchone()
+            cached = found["digest"] if found and found["status"] == "ready" else None
+            if found and found["status"] == "building":
+                raise ConflictError("同一输入的镜像正在构建或等待核对")
+            if found and found["status"] == "failed" and not retry:
+                raise ConflictError("该输入的镜像构建失败，等待显式重试")
             if cached is None:
-                db.execute('''INSERT INTO rd_image_builds(company,project_id,input_hash,status,updated)
+                db.execute(
+                    """INSERT INTO rd_image_builds(company,project_id,input_hash,status,updated)
                               VALUES(?,?,?,'building',?)
                               ON CONFLICT(company,project_id,input_hash) DO UPDATE SET
-                                  status='building',digest=NULL,error=NULL,updated=excluded.updated''', (*key, time.time()))
+                                  status='building',digest=NULL,error=NULL,updated=excluded.updated""",
+                    (*key, time.time()),
+                )
         if cached is not None:
             if inspect(cached) != cached:
-                raise ConflictError('记录的镜像在执行宿主不可用，等待镜像核对')
+                raise ConflictError("记录的镜像在执行宿主不可用，等待镜像核对")
             return BuiltImage(fingerprint, cached, True)
         try:
             actual = build(inputs)
             if not isinstance(actual, str) or not _DIGEST.fullmatch(actual) or inspect(actual) != actual:
-                raise ValueError('构建结果缺少可核验的镜像 digest')
+                raise ValueError("构建结果缺少可核验的镜像 digest")
             if inputs.fingerprint() != fingerprint:
-                raise ConflictError('构建期间输入变化，不能沿用该结果')
+                raise ConflictError("构建期间输入变化，不能沿用该结果")
         except Exception:
-            self._finish(key, 'failed', None, '镜像构建失败或输入无法核对')
+            self._finish(key, "failed", None, "镜像构建失败或输入无法核对")
             raise
-        self._finish(key, 'ready', actual, None)
+        self._finish(key, "ready", actual, None)
         return BuiltImage(fingerprint, actual, False)
 
     def _finish(self, key, status, digest, error):
         with self.store._tx() as db:
-            db.execute('''UPDATE rd_image_builds SET status=?,digest=?,error=?,updated=?
-                          WHERE company=? AND project_id=? AND input_hash=? AND status='building' ''',
-                       (status, digest, error, time.time(), *key))
+            db.execute(
+                """UPDATE rd_image_builds SET status=?,digest=?,error=?,updated=?
+                          WHERE company=? AND project_id=? AND input_hash=? AND status='building' """,
+                (status, digest, error, time.time(), *key),
+            )
 
     def reconcile_interrupted(self, company, project_id, input_hash, *, builder_stopped):
         """Make an orphaned build eligible for an explicit retry after host confirmation."""
-        if builder_stopped is not True or not re.fullmatch(r'[0-9a-f]{64}', input_hash):
-            raise ConflictError('需先确认旧构建进程退出并核对输入 hash')
-        self._finish((company, project_id, input_hash), 'failed', None, '中断后已确认旧构建进程退出')
+        if builder_stopped is not True or not re.fullmatch(r"[0-9a-f]{64}", input_hash):
+            raise ConflictError("需先确认旧构建进程退出并核对输入 hash")
+        self._finish((company, project_id, input_hash), "failed", None, "中断后已确认旧构建进程退出")
 
 
 def checkpoint_before_switch(previous: BuiltImage, replacement: BuiltImage, *, save_and_stop) -> bool:
@@ -140,5 +174,5 @@ def checkpoint_before_switch(previous: BuiltImage, replacement: BuiltImage, *, s
         return False
     receipt = save_and_stop()
     if not receipt.checkpointed or not receipt.stopped:
-        raise ConflictError('旧环境尚未确认保存和停止')
+        raise ConflictError("旧环境尚未确认保存和停止")
     return True
