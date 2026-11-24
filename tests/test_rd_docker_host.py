@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 from dataclasses import dataclass
 
 import pytest
@@ -130,6 +131,66 @@ def test_invalid_actual_image_id_is_not_accepted(tmp_path):
     inputs = ImageInputs(project, "Dockerfile", ())
     with pytest.raises(DockerHostError, match="digest"):
         host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+
+
+def test_fingerprint_covers_directory_contents(tmp_path):
+    project = tmp_path / "project"
+    runtime = project / "alpine-root" / "usr" / "bin"
+    runtime.mkdir(parents=True)
+    (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
+    (runtime / "git").write_text("git-binary", encoding="utf-8")
+
+    def fingerprint():
+        return ImageInputs(project, "Dockerfile", ("alpine-root",)).fingerprint()
+
+    baseline = fingerprint()
+    assert fingerprint() == baseline
+    (runtime / "git").write_text("git-binary-v2", encoding="utf-8")
+    assert fingerprint() != baseline
+    (runtime / "git").write_text("git-binary", encoding="utf-8")
+    assert fingerprint() == baseline
+    (runtime / "python3").write_text("python-binary", encoding="utf-8")
+    assert fingerprint() != baseline
+
+
+def _symlink(link, target, *, directory=False):
+    try:
+        os.symlink(target, link, target_is_directory=directory)
+    except OSError:
+        pytest.skip("当前平台不允许创建符号链接")
+
+
+def test_fingerprint_covers_link_targets(tmp_path):
+    project = tmp_path / "project"
+    runtime = project / "alpine-root" / "usr" / "bin"
+    runtime.mkdir(parents=True)
+    (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
+    (runtime / "git").write_text("git-binary", encoding="utf-8")
+    _symlink(runtime / "sh", "busybox")
+
+    def fingerprint():
+        return ImageInputs(project, "Dockerfile", ("alpine-root",)).fingerprint()
+
+    baseline = fingerprint()
+    (runtime / "sh").unlink()
+    _symlink(runtime / "sh", "python3")
+    assert fingerprint() != baseline
+    (runtime / "sh").unlink()
+    _symlink(runtime / "sh", "busybox")
+    assert fingerprint() == baseline
+
+
+def test_fingerprint_rejects_empty_directory_and_symlinked_input(tmp_path):
+    project = tmp_path / "project"
+    (project / "alpine-root").mkdir(parents=True)
+    (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
+    with pytest.raises(ValueError, match="目录为空"):
+        ImageInputs(project, "Dockerfile", ("alpine-root",)).fingerprint()
+    (project / "alpine-root" / "file").write_text("one", encoding="utf-8")
+    link = project / "linked"
+    _symlink(link, project / "alpine-root", directory=True)
+    with pytest.raises(ValueError, match="符号链接"):
+        ImageInputs(project, "Dockerfile", ("linked",)).fingerprint()
 
 
 def test_attached_container_scopes_mounts_environment_and_checkpoint(tmp_path):
