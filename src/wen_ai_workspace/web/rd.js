@@ -22,7 +22,7 @@ const RD_CONFIG_LABELS={
  'employee.rework_limit':'返工次数','employee.concurrency_limit':'员工并发上限',
  'platform.global_concurrency':'全局并发上限','platform.idle_timeout_seconds':'无进展超时时间',
  'platform.lease_duration_seconds':'租约期限','platform.lease_grace_seconds':'失联隔离宽限期',
- 'platform.retry_limit':'故障重试上限','platform.retention_days':'产物保留期限',
+ 'platform.retry_limit':'故障重试上限','platform.retention_days':'执行输出保留期限',
  'platform.allowed_executors':'授权执行器','platform.allowed_models':'授权模型',
  'platform.allowed_tools':'授权工具','platform.allowed_skills':'授权 Skills',
  'platform.node_retry_limits':'节点级重试上限'
@@ -36,7 +36,8 @@ const RD_EVENT_LABELS={
  dispatch_blocked_missing_config:'缺少执行配置',retry_queued:'故障重试已排队',rework_queued:'代码返工已排队',
  lease_claimed:'Worker 已领取',lease_quarantined:'租约过期 · 隔离中',lease_reconciled:'租约已恢复 · 重新排队',
  lease_checkpoint_confirmed:'现场已保存',lease_exit_confirmed:'进程已确认退出',lease_released:'租约已释放',
- attempt_fenced:'尝试被中止',checkpoint_blocked:'现场保存受阻',attempt_paused:'转人工处理',cli_progress:'执行进展'
+ attempt_fenced:'尝试被中止',checkpoint_blocked:'现场保存受阻',attempt_paused:'转人工处理',cli_progress:'执行进展',
+ cli_prompt:'下发提示词'
 };
 const RD_HUMAN_LABELS={sql_feedback:'等待用户执行 SQL',missing_information:'补充任务信息',
  timeout:'无进展超时',cleanup_failed:'清理失败',rework_exhausted:'返工次数已用尽',retry_exhausted:'故障重试已用尽',
@@ -92,6 +93,7 @@ function rdEventSummary(event){
  if(event?.kind==='cancel_requested')return '已请求取消任务';
  if(event?.kind==='human_decided')return '人工决定：'+rdValue(payload.decision||'已提交');
  if(event?.kind==='human_rejected')return '人工决定被拒绝';
+ if(event?.kind==='cli_prompt')return '';
  if(event?.kind==='attempt_finished'){
   const result=payload.result||{};
   const text=[result.message,result.reason,payload.error].find(value=>typeof value==='string'&&value);
@@ -640,17 +642,119 @@ function rdTaskBanner(data,epoch){
  return banner;
 }
 
-function rdFold(key,label,note,body){
+function rdFold(key,label,note,body,defaultOpen){
  const fold=el('details','rd-fold');
  const summary=el('summary','',label);if(note)summary.append(el('span','muted',' '+note));
  const inner=el('div','rd-fold-body');inner.append(...body);
  fold.append(summary,inner);
- fold.open=!!(rdState.openSections&&rdState.openSections.has(key));
+ rdWatchFold(fold,key,defaultOpen);
+ return fold;
+}
+
+function rdWatchFold(fold,key,defaultOpen){
+ fold.open=rdState.openSections&&rdState.openSections.has(key)?true:
+  rdState.closedSections&&rdState.closedSections.has(key)?false:!!defaultOpen;
  fold.addEventListener('toggle',()=>{
   if(!rdState.openSections)rdState.openSections=new Set();
-  if(fold.open)rdState.openSections.add(key);else rdState.openSections.delete(key);
+  if(!rdState.closedSections)rdState.closedSections=new Set();
+  if(fold.open){rdState.openSections.add(key);rdState.closedSections.delete(key);}
+  else{rdState.openSections.delete(key);rdState.closedSections.add(key);}
  });
- return fold;
+}
+
+const RD_FLOW_DESCS={
+ validate:'检查任务信息、员工配置和项目授权是否齐全。',
+ repository:'从项目仓库拉取基线分支，为任务建立独立的工作区和任务分支。',
+ environment:'构建或复用任务镜像，启动隔离容器。',
+ execute:'把下面的提示词交给执行器，由它在隔离容器里修改代码。',
+ checks:'在容器里逐条运行固定检查命令，全部通过才能交付。',
+ delivery:'经你批准后，把任务分支推送到任务所属项目的仓库。',
+ knowledge:'把本次任务中可复用的经验整理成知识草稿。',
+ cleanup:'停止容器并清理工作区。'
+};
+
+function rdFlowKv(label,value){
+ if(value===undefined||value===null||value==='')return null;
+ const cell=el('span','rd-flow-val');
+ if(value instanceof Node)cell.append(value);else cell.textContent=rdValue(value);
+ return rdGroup('div','rd-flow-kv',el('span','rd-flow-key',label),cell);
+}
+
+function rdFlowOutput(card,name,label,artifacts,taskId){
+ const usable=[...artifacts].reverse().find(item=>rdValue(item.kind)===name&&item.downloadable&&rdValue(item.status)==='available');
+ if(usable){
+  const url='/api/admin/rd/tasks/'+encodeURIComponent(taskId)+'/artifacts/'+encodeURIComponent(usable.id);
+  const outputs=rdState.flowOutputs||(rdState.flowOutputs={});
+  const entry=outputs[usable.id]||(outputs[usable.id]={open:false,key:String(usable.id)});
+  const view=button(label,()=>rdToggleTranscript(view,url,entry),'text-button');
+  card.append(view);
+  if(entry.open){const panel=el('pre','rd-transcript',entry.text!==undefined?entry.text:'正在读取…');panel.dataset.output=entry.key;card.append(panel);}
+  return;
+ }
+ const stale=[...artifacts].reverse().find(item=>rdValue(item.kind)===name);
+ if(stale&&rdValue(stale.status)==='expired')card.append(el('p','rd-flow-desc','输出已过期清理'));
+}
+
+function rdFlowSteps(data,taskId){
+ const task=data.task||{},attempts=Array.isArray(data.attempts)?data.attempts:[];
+ const artifacts=Array.isArray(data.artifacts)?data.artifacts:[];
+ const cards=[];
+ for(const node of Array.isArray(data.nodes)?data.nodes:[]){
+  const name=rdValue(node.node);
+  if(name==='human')continue;
+  const state=rdStepState(node,task);
+  const mine=attempts.filter(item=>item.node===name);
+  const last=mine[mine.length-1];
+  const effective=last?.config?.effective||{},result=last?.result||{};
+  const card=el('div','rd-flow-step '+state.cls);card._flowNode=name;
+  const head=el('div','rd-flow-head');
+  const dot=el('span','rd-step-dot',state.mark);dot.setAttribute('aria-hidden','true');
+  head.append(dot,el('strong','rd-flow-name',rdNode(name)),el('span','rd-flow-state',state.text));
+  const seconds=Number(node.duration_seconds)||0;
+  if(seconds>0)head.append(el('span','muted',rdDuration(seconds)));
+  if(mine.length>1)head.append(el('span','muted','共 '+mine.length+' 次'));
+  card.append(head);
+  if(RD_FLOW_DESCS[name])card.append(el('p','rd-flow-desc',RD_FLOW_DESCS[name]));
+  if(name==='repository')card.append(...[
+   rdFlowKv('基线分支',rdValue(effective.baseline_branch||result.baseline_branch)),
+   rdFlowKv('任务分支',rdValue(result.task_branch)),
+   rdFlowKv('基线提交',rdValue(result.baseline_sha).slice(0,12))].filter(Boolean));
+  else if(name==='execute'){
+   card.append(...[rdFlowKv('执行器',[rdValue(effective.executor),rdValue(effective.model)].filter(Boolean).join(' · '))].filter(Boolean));
+   const prompted=[...mine].reverse().find(item=>typeof item.prompt==='string'&&item.prompt);
+   if(prompted)card.append(rdFlowKv('提示词',el('pre','rd-flow-prompt',prompted.prompt)));
+   else if(mine.length)card.append(el('p','rd-flow-desc','这次执行发生在提示词记录功能上线之前，未保存提示词。'));
+  }else if(name==='checks'){
+   const commands=Array.isArray(effective.check_commands)?effective.check_commands:[];
+   if(commands.length){
+    const list=el('span','rd-flow-cmds');
+    for(const command of commands)list.append(el('code','',rdValue(command)));
+    card.append(rdFlowKv('检查命令',list));
+   }
+  }else if(name==='delivery')card.append(...[
+   rdFlowKv('目标仓库',rdValue(result.remote)),
+   rdFlowKv('分支',rdValue(result.remote_sha||result.status)?'rd/'+rdValue(taskId):''),
+   rdFlowKv('远端提交',rdValue(result.remote_sha).slice(0,12))].filter(Boolean));
+  if(last){
+   const text=rdAttemptError(last)||rdAttemptResult(last);
+   if(text)card.append(el('p','rd-flow-result'+(['failed','paused'].includes(rdValue(last.status))?' warn':''),text));
+  }
+  if(name==='execute')rdFlowOutput(card,'cli_transcript','查看执行输出',artifacts,taskId);
+  if(name==='checks')rdFlowOutput(card,'check_transcript','查看检查输出',artifacts,taskId);
+  if(mine.length>1){
+   const history=el('details','rd-flow-history');
+   history.append(el('summary','','历次记录（'+mine.length+'）'));
+   rdWatchFold(history,'flow-history:'+name,false);
+   const rows=mine.slice(-30).reverse().map(item=>['#'+rdValue(item.attempt_no??'—'),rdBadge(item.status),
+    item.finished!=null&&item.started!=null?rdDuration(item.finished-item.started)||'—':'—',
+    rdAttemptError(item)||rdAttemptResult(item)||'—']);
+   history.append(rdTable('', ['次数','状态','耗时','结果'],rows,'rd-attempt-table'));
+   if(mine.length>30)history.append(el('p','muted','仅显示最近 30 条'));
+   card.append(history);
+  }
+  cards.push(card);
+ }
+ return cards;
 }
 
 function rdTaskFolds(data,taskId,epoch){
@@ -663,14 +767,11 @@ function rdTaskFolds(data,taskId,epoch){
   folds.push(rdFold('req','任务要求','',body));
  }
  const attempts=Array.isArray(data.attempts)?data.attempts:[];
- if(attempts.length){
+ const nodes=Array.isArray(data.nodes)?data.nodes:[];
+ if(nodes.length){
   const effective=attempts[attempts.length-1]?.config?.effective||{};
   const note=[effective.executor,effective.model].map(rdValue).filter(Boolean).join(' · ');
-  const rows=attempts.slice(-30).reverse().map(item=>[rdNode(item.node),'#'+rdValue(item.attempt_no??'—'),rdBadge(item.status),
-   item.finished!=null&&item.started!=null?rdDuration(item.finished-item.started)||'—':'—',rdAttemptError(item)||rdAttemptResult(item)||'—']);
-  const body=[rdTable('',['节点','次数','状态','耗时','结果'],rows,'rd-attempt-table')];
-  if(attempts.length>30)body.push(el('p','muted','仅显示最近 30 条'));
-  folds.push(rdFold('attempts','执行记录（'+attempts.length+'）',note?'· '+note:'',body));
+  folds.push(rdFold('flow','办公流程',note?'· '+note:'',rdFlowSteps(data,taskId),true));
  }
  const closed=(Array.isArray(data.human_tasks)?data.human_tasks:[]).filter(item=>item.status!=='open');
  if(closed.length){
@@ -685,44 +786,29 @@ function rdTaskFolds(data,taskId,epoch){
   }
   folds.push(rdFold('human','处理记录（'+closed.length+'）','',body));
  }
- const artifacts=Array.isArray(data.artifacts)?data.artifacts:[];
- if(artifacts.length){
-  const labels={available:'可用',expired:'产物已过期清理',deleting:'清理中',delete_failed:'清理失败'},body=[];
-  for(const item of artifacts){
-   const row=el('div','rd-artifact-row');if(item.sha256)row.title='sha256 '+item.sha256;
-   row.append(el('strong','',item.kind),el('span','',labels[item.status]||item.status));
-   if(item.downloadable){
-    const link=el('a','text-button','下载');
-    link.href='/api/admin/rd/tasks/'+encodeURIComponent(taskId)+'/artifacts/'+encodeURIComponent(item.id);
-    link.download='';row.append(link);
-    if(item.kind==='cli_transcript'||item.kind==='check_transcript'){
-     const view=el('a','text-button','摘要');
-     view.href=link.href;view.onclick=event=>{event.preventDefault();rdToggleTranscript(row,link.href);};
-     row.append(view);
-    }
-   }
-   body.push(row);
-  }
-  folds.push(rdFold('artifacts','产物（'+artifacts.length+'）','',body));
- }
  if((Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[]).length)
   folds.push(rdFold('events','事件日志','',[rdTimeline(data,epoch)]));
  return folds;
 }
 
-async function rdToggleTranscript(row,url){
- const next=row.nextElementSibling;
- if(next&&next.classList.contains('rd-transcript')){next.remove();return;}
- if(row._loading)return;
- row._loading=true;
- const panel=el('pre','rd-transcript','正在读取…');
- row.after(panel);
- try{
-  const res=await fetch(url,{credentials:'same-origin'});
-  if(!res.ok)throw new Error('读取失败（'+res.status+'）');
-  panel.textContent=rdTranscriptSummary(await res.text());
- }catch(err){panel.textContent=err.message||'读取失败';}
- finally{row._loading=false;}
+async function rdToggleTranscript(anchor,url,entry){
+ const next=anchor.nextElementSibling;
+ if(next&&next.classList.contains('rd-transcript')){next.remove();entry.open=false;if(entry.failed){delete entry.text;entry.failed=false;}return;}
+ if(anchor._loading)return;
+ anchor._loading=true;
+ const panel=el('pre','rd-transcript',entry.text!==undefined?entry.text:'正在读取…');
+ panel.dataset.output=entry.key;
+ anchor.after(panel);
+ entry.open=true;
+ if(entry.text===undefined){
+  try{
+   const res=await fetch(url,{credentials:'same-origin'});
+   if(!res.ok)throw new Error('读取失败（'+res.status+'）');
+   entry.text=rdTranscriptSummary(await res.text());
+  }catch(err){entry.text=err.message||'读取失败';entry.failed=true;}
+  for(const item of document.querySelectorAll('.rd-transcript'))if(item.dataset.output===entry.key)item.textContent=entry.text;
+ }
+ anchor._loading=false;
 }
 
 function rdTranscriptSummary(text){
@@ -963,7 +1049,7 @@ function rdRenderSettingsError(message){if(rdState?.settingsPanel)rdState.settin
 function rdSettingsForm(epoch){
  const settings=rdState.settings||{};const form=el('form','rd-form rd-settings-form');const fields=el('div','rd-stepper-grid');
  const scalar=[['global_concurrency','全局并发上限',1,'个'],['idle_timeout_seconds','无进展超时时间',1,'秒'],
-  ['retry_limit','故障重试上限',0,'次'],['retention_days','产物保留期限',0,'天'],
+  ['retry_limit','故障重试上限',0,'次'],['retention_days','执行输出保留期限',0,'天'],
   ['lease_duration_seconds','Worker 租约期限',1,'秒'],['lease_grace_seconds','失联隔离宽限期',1,'秒']];
  const controls={};
  for(const [name,label,min,unit] of scalar){const field=rdStepper(label,name,settings[name],{min,step:1,unit});controls[name]=field.control;fields.append(field.wrapper);}
@@ -1019,7 +1105,7 @@ async function renderRDOffice(root){
  disposeRD();const epoch=rdEpoch;
  rdState={employees:[],projects:[],options:null,settings:null,selectedEmployee:null,selectedTask:null,
   employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,timelinePaged:false,
-  taskRaw:'',taskReadAt:null,taskStamp:null,openSections:new Set(),pollTimer:null,polling:false,pollTick:0,
+  taskRaw:'',taskReadAt:null,taskStamp:null,openSections:new Set(),closedSections:new Set(),flowOutputs:{},pollTimer:null,polling:false,pollTick:0,
   floor:null,guide:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null};
  root.classList.add('rd-root');
  const readAt=el('span','muted studio-readat','尚未读取');rdState.readAtNode=readAt;

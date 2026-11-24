@@ -227,7 +227,7 @@ def _options(auth, company, actor, skills=None, store=None):
             "global_concurrency": 1,
             "idle_timeout_seconds": 300,
             "retry_limit": 1,
-            "retention_days": 7,
+            "retention_days": 1,
             "lease_duration_seconds": 60,
             "lease_grace_seconds": 15,
             "node_retry_limits": {},
