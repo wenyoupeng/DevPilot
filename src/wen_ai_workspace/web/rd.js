@@ -1,17 +1,17 @@
 'use strict';
 
 /*
- * 研发组页面只读取请求时快照。页面没有后台轮询，所有刷新、翻页、恢复和取消
- * 都由用户触发，避免把协议测试误显示成实时执行结果。
+ * 研发组页面每 3 秒静默轮询一次：只更新进行中的任务详情、员工任务列表与
+ * 工位汇总，不重建表单，也不打断正在输入的内容；轮询失败一律静默。
  * 「数字工作室」把员工渲染成办公室工位上的小人，点小人打开抽屉完成
  * 派活、看任务、改配置；小人动画只是对上次读取快照的表现（见 studio.js）。
  */
 let rdEpoch=0,rdState=null;
 
 const RD_STATUS_LABELS={
- not_started:'未开始',queued:'排队',running:'运行',waiting_approval:'等待审批',
+ not_started:'未开始',queued:'排队中',running:'运行中',waiting_approval:'等待审批',
  waiting_user:'等待用户执行',waiting_info:'等待补信息',succeeded:'成功',failed:'失败',
- cancelling:'取消中',cancelled:'已取消',skipped:'跳过'
+ cancelling:'取消中',cancelled:'已取消',skipped:'跳过',paused:'已暂停'
 };
 const RD_PHASE_LABELS={pending:'待处理',running:'处理中',succeeded:'已完成',failed:'失败',skipped:'已跳过',cancelled:'已取消'};
 const RD_CONFIG_LABELS={
@@ -33,7 +33,10 @@ const RD_EVENT_LABELS={
  node_queued:'节点已排队',node_skipped:'节点已跳过',attempt_started:'开始尝试',attempt_finished:'尝试结束',
  timeout_stop_pending:'等待确认进程停止',configuration_revalidated:'配置已补齐',
  dispatch_blocked_authorization:'执行授权阻塞',task_blocked_authorization:'任务授权阻塞',
- dispatch_blocked_missing_config:'缺少执行配置',retry_queued:'故障重试已排队',rework_queued:'代码返工已排队'
+ dispatch_blocked_missing_config:'缺少执行配置',retry_queued:'故障重试已排队',rework_queued:'代码返工已排队',
+ lease_claimed:'Worker 已领取',lease_quarantined:'租约过期 · 隔离中',lease_reconciled:'租约已恢复 · 重新排队',
+ lease_checkpoint_confirmed:'现场已保存',lease_exit_confirmed:'进程已确认退出',lease_released:'租约已释放',
+ attempt_fenced:'尝试被中止',checkpoint_blocked:'现场保存受阻',attempt_paused:'转人工处理',cli_progress:'执行进展'
 };
 const RD_HUMAN_LABELS={sql_feedback:'等待用户执行 SQL',missing_information:'补充任务信息',
  timeout:'无进展超时',cleanup_failed:'清理失败',rework_exhausted:'返工次数已用尽',retry_exhausted:'故障重试已用尽',
@@ -43,7 +46,8 @@ const RD_NODE_LABELS={
  validate:'校验任务',repository:'准备仓库',environment:'准备执行环境',execute:'执行任务',
  checks:'固定检查',human:'人工处理',delivery:'交付结果',knowledge:'知识沉淀',cleanup:'清理环境'
 };
-const RD_STATUS_BADGES={succeeded:'',running:'board',queued:'gray',not_started:'gray',waiting_approval:'warn',waiting_user:'warn',waiting_info:'warn',failed:'bad',cancelling:'warn',cancelled:'gray',skipped:'gray'};
+const RD_STATUS_BADGES={succeeded:'',running:'board',queued:'gray',not_started:'gray',waiting_approval:'warn',waiting_user:'warn',waiting_info:'warn',failed:'bad',cancelling:'warn',cancelled:'gray',skipped:'gray',paused:'warn'};
+const RD_TERMINAL=['succeeded','failed','cancelled','skipped'];
 const RD_DRAWER_TABS=[['assign','派活'],['tasks','任务'],['config','配置']];
 const RD_PROMPT_PHRASES=['改动尽量小，不做无关重构','先补测试，再改实现','提交说明使用中文'];
 let rdDrawerSeq=0;
@@ -52,6 +56,7 @@ function disposeRD(){
  rdEpoch++;
  if(rdState){
   if(rdState.idleTimer)clearInterval(rdState.idleTimer);
+  if(rdState.pollTimer)clearInterval(rdState.pollTimer);
   if(rdState.drawer)rdState.drawer.close();
  }
  rdState=null;
@@ -87,7 +92,8 @@ function rdEventSummary(event){
  if(event?.kind==='cancel_requested')return '已请求取消任务';
  if(event?.kind==='human_decided')return '人工决定：'+rdValue(payload.decision||'已提交');
  if(event?.kind==='human_rejected')return '人工决定被拒绝';
- return rdReadable(event?.message||event?.summary||event?.error||payload.message||payload.summary||payload.error||payload||'');
+ return [event?.message,event?.summary,event?.error,payload.message,payload.summary,payload.error,payload.reason]
+  .find(value=>typeof value==='string'&&value)||'';
 }
 function rdItems(value){
  if(Array.isArray(value))return value.map(x=>String(x).trim()).filter(Boolean);
@@ -431,8 +437,20 @@ async function rdOpenRules(trigger,{returnTo}={}){
 
 function rdTaskRow(task,epoch){
  const id=rdTaskId(task),row=button('',()=>rdLoadTask(id,epoch),'rd-task-row'+(id===rdState.selectedTask?' selected':''));row.type='button';row.setAttribute('aria-pressed',String(id===rdState.selectedTask));
- const title=rdValue(task.title||task.requirements||'未命名任务').split('\n')[0].slice(0,120);row.append(el('strong','',title),rdBadge(task.status),el('small','',rdValue(task.current_node?rdNode(task.current_node):task.node?rdNode(task.node):'')));
+ const title=rdValue(task.title||task.requirements||'未命名任务').split('\n')[0].slice(0,120),status=rdValue(task.status);
+ const line=status.startsWith('waiting_')?'等你处理'+(task.blocked_reason?' · '+rdConfigReason(task.blocked_reason):''):rdValue(task.current_node?rdNode(task.current_node):task.node?rdNode(task.node):'');
+ row.append(el('strong','',title),rdBadge(task.status),el('small','',line));
  if(task.created||task.updated)row.append(el('small','muted',task.updated?timeText(task.updated):timeText(task.created)));return row;
+}
+
+/* 任务快照落库：手动读取与后台轮询共用；已翻页的事件折叠区保留已读页。 */
+function rdApplyTaskDetail(data,{events=true}={}){
+ rdState.taskDetail=data;rdState.taskRaw=JSON.stringify(data);rdState.taskReadAt=new Date();
+ if(!events)return;
+ rdState.timelineEvents=Array.isArray(data.events)?data.events.slice():[];
+ rdState.timelineCursor=data.next_cursor??data.next??null;
+ rdState.timelineCanPage=rdState.timelineEvents.length>=50&&rdState.timelineCursor!==null&&rdState.timelineCursor!==undefined;
+ rdState.timelinePaged=false;
 }
 
 async function rdLoadTask(id,epoch){
@@ -440,9 +458,7 @@ async function rdLoadTask(id,epoch){
  try{
   const data=await api('rd/tasks/'+encodeURIComponent(id));
   if(!rdAlive(epoch)||rdState.selectedTask!==id)return;
-  rdState.taskDetail=data;rdState.timelineEvents=Array.isArray(data.events)?data.events.slice():[];
-  rdState.timelineCursor=data.next_cursor??data.next??null;
-  rdState.timelineCanPage=rdState.timelineEvents.length>=50&&rdState.timelineCursor!==null&&rdState.timelineCursor!==undefined;
+  rdApplyTaskDetail(data);
   rdRenderTasksPane(epoch);rdRenderDrawerTabs();
  }catch(err){if(rdAlive(epoch)&&rdState.selectedTask===id)toast(err.message||'任务详情读取失败');}
 }
@@ -458,97 +474,275 @@ async function rdCancelTask(id,epoch){
  }catch(err){if(rdAlive(epoch))toast(err.message||'取消任务失败');}
 }
 
+function rdTaskStampText(){
+ const status=rdValue(rdState?.taskDetail?.task?.status||rdState?.taskDetail?.status);
+ const at=rdState?.taskReadAt?rdState.taskReadAt.toLocaleTimeString('zh-CN',{hour12:false}):'';
+ return RD_TERMINAL.includes(status)?'读取于 '+at:'自动刷新 · '+at;
+}
+function rdUpdateTaskStamp(){const node=rdState?.taskStamp;if(node&&node.isConnected)node.textContent=rdTaskStampText();}
+
 function rdTaskDetailPanel(epoch){
  const data=rdState.taskDetail||{},task=data.task||{};const wrap=el('div','rd-task-detail');
  const taskId=rdTaskId(task)||rdState.selectedTask,status=rdValue(task.status||data.status);
- const head=el('div','rd-task-detail-head');head.append(rdGroup('div','',rdGroup('h3','',rdValue(task.title||task.requirements||'任务详情')),rdBadge(status),rdLeaseBadge(task.lease||data.lease)),button('重新读取任务',()=>rdLoadTask(taskId,epoch),'secondary'));
- const terminal=['succeeded','failed','cancelled','cancelling','skipped'];
- if(!terminal.includes(status))head.append(button('取消任务',()=>rdCancelTask(taskId,epoch),'secondary'));
- wrap.append(head);
- if(task.acceptance)wrap.append(rdGroup('div','rd-detail-value',el('small','muted','验收条件'),el('p','',task.acceptance)));
- if(task.message||task.blocked_reason||data.message||data.blocked_reason)wrap.append(el('p','guide',rdConfigReason(task.message||task.blocked_reason||data.message||data.blocked_reason)));
- const delivery=task.delivery_status||data.delivery_status,knowledge=task.knowledge_status||data.knowledge_status;
- if(delivery||knowledge){const states=el('div','rd-detail-grid');if(delivery)states.append(rdGroup('div','rd-detail-value',el('small','muted','交付状态'),el('strong','',rdPhaseStatus(delivery))));if(knowledge)states.append(rdGroup('div','rd-detail-value',el('small','muted','知识入库状态'),el('strong','',rdPhaseStatus(knowledge))));wrap.append(states);}
- wrap.append(rdNodeTable(data.nodes),rdAttemptsTable(data.attempts),rdHumanTasks(data.human_tasks,epoch),rdArtifacts(taskId,data.artifacts),rdTimeline(data,epoch));
+ const title=rdValue(task.title||task.requirements||'任务详情').split('\n')[0];
+ const head=el('div','rd-task-detail-head');
+ head.append(rdGroup('div','',rdGroup('h3','',title),rdBadge(status),rdLeaseBadge(task.lease||data.lease)));
+ const side=el('div','rd-task-head-side');
+ const stamp=el('span','muted rd-task-readat',rdTaskStampText());rdState.taskStamp=stamp;side.append(stamp);
+ if(!RD_TERMINAL.includes(status)&&status!=='cancelling')side.append(button('取消任务',()=>rdCancelTask(taskId,epoch),'secondary'));
+ head.append(side);wrap.append(head);
+ wrap.append(rdPipeline(data.nodes,task),rdTaskBanner(data,epoch));
+ for(const fold of rdTaskFolds(data,taskId,epoch))wrap.append(fold);
  return wrap;
 }
 
-function rdNodeTable(nodes){
- const list=Array.isArray(nodes)?nodes:[],rows=list.map(node=>[rdNode(node.node),rdBadge(node.status),node.latest_attempt_id&&node.duration_seconds!=null?`${node.duration_seconds} 秒`:'—',node.latest_config_version?`版本 ${node.latest_config_version}`:'—']);
- const section=rdTable('节点状态',['节点','状态','耗时','配置快照'],rows,'rd-node-table');
- section.classList.add('rd-node-section');
- return section;
+function rdDuration(seconds){
+ const s=Math.max(0,Math.round(Number(seconds)||0));if(!s)return '';
+ const m=Math.floor(s/60),h=Math.floor(m/60);
+ if(h)return h+'小时'+(m%60?m%60+'分':'');
+ if(m)return m+'分'+(s%60?s%60+'秒':'');
+ return s+'秒';
 }
 
-function rdAttemptsTable(attempts){
- const list=Array.isArray(attempts)?attempts:[];if(!list.length)return el('p','empty rd-subempty','暂无 Attempt 记录。');
- const rows=list.map(item=>[rdNode(item.node),rdBadge(item.status),rdValue(item.trigger||'—'),rdValue(item.config_version_id??'—'),
-  rdValue(item.config?.effective?.model||'—'),rdValue(item.code_sha||'—'),rdValue(item.image_digest||'—'),rdValue(item.error||'')]);
- return rdTable('执行尝试',['节点','状态','触发原因','配置快照','模型','代码 SHA','镜像 digest','结果'],rows,'rd-attempt-table');
+function rdStepState(node,task){
+ const status=rdValue(node?.status),taskStatus=rdValue(task?.status),current=rdValue(task?.current_node);
+ if(status==='succeeded')return{cls:'done',mark:'✓',text:'已完成'};
+ if(status==='running')return{cls:'running',mark:'',text:'运行中'};
+ if(status==='failed')return ['queued','running'].includes(taskStatus)?{cls:'retrying',mark:'↻',text:'失败后重试中'}:{cls:'failed',mark:'✕',text:'失败'};
+ if(status.startsWith('waiting_')||(taskStatus.startsWith('waiting_')&&rdValue(node?.node)===current))return{cls:'waiting',mark:'!',text:'等待处理'};
+ if(status==='skipped'||status==='cancelled')return{cls:'skipped',mark:'—',text:'已跳过'};
+ return{cls:'pending',mark:'',text:'未开始'};
 }
 
-function rdHumanTasks(items,epoch){
- const wrap=el('section','rd-detail-section');wrap.append(el('h4','','人工处理'));
- const list=Array.isArray(items)?items:[];if(!list.length){wrap.append(el('p','empty rd-subempty','暂无待处理人工单。'));return wrap;}
- for(const item of list){
-  const box=el('div','rd-human-task');wrap.append(box);
-  const isSql=item.kind==='sql_feedback';
-  box.append(rdGroup('div','rd-human-head',el('strong','',RD_HUMAN_LABELS[item.kind]||'人工处理'),rdHumanBadge(item.status)));
-  if(item.return_node)box.append(el('p','muted',`继续后返回 ${rdNode(item.return_node)}`));
-  if(item.context)box.append(el('p','muted',rdReadable(item.context)));
-  if(item.feedback)box.append(rdGroup('div','rd-detail-value',el('small','muted','用户反馈'),el('p','',item.feedback)));
-  if(isSql)box.append(el('p','guide','SQL 执行结果由用户提供，平台未验证数据库变更。'));
-  if(item.status!=='open')continue;
-  const next=isSql?{value:'sql_executed',label:'提交 SQL 执行反馈'}:
-   item.kind==='missing_information'?{value:'provide_info',label:'补充信息并继续'}:
-   item.kind==='delivery_review'?{value:'approve',label:'批准隔离交付'}:
-   item.kind==='knowledge_governance'?{value:'approve',label:'保留草稿并结束'}:{value:'resume',label:'继续执行'};
-  const form=el('form','rd-human-form');
-  const decision=rdControl('处理决定','decision','',{select:true,options:[{value:'',label:'选择决定'},next,{value:'reject',label:'拒绝'}],required:true});
-  const feedback=rdControl('反馈','feedback','',{multiline:true,rows:3});form.append(decision.wrapper,feedback.wrapper);
-  const {actions,save}=rdFormActions('提交反馈');form.append(actions);
-  form.onsubmit=async event=>{
-   event.preventDefault();save.disabled=true;const taskId=item.task_id;
-   try{
-    await api('rd/tasks/'+encodeURIComponent(taskId)+'/human/'+encodeURIComponent(item.id)+'/decision',
-     {decision:decision.control.value,feedback:feedback.control.value});
-    if(!rdAlive(epoch)||rdState.selectedTask!==taskId)return;
-    toast('人工反馈已提交');await rdRefreshFloor(epoch);await rdLoadTask(taskId,epoch);
-   }catch(err){if(rdAlive(epoch))rdFormError(form).textContent=err.message||'人工反馈提交失败';}
-   finally{save.disabled=false;}
-  };
-  box.append(form);
+function rdPipeline(nodes,task){
+ const strip=el('div','rd-pipeline'),current=rdValue(task?.current_node);
+ for(const node of Array.isArray(nodes)?nodes:[]){
+  const status=rdValue(node.status);
+  if(node.node==='human'&&(!status||status==='not_started'||status==='skipped'))continue;
+  const state=rdStepState(node,task);
+  const step=el('span','rd-step '+state.cls+(rdValue(node.node)===current?' current':''));
+  step.setAttribute('aria-label',rdNode(node.node)+'：'+state.text);
+  const dot=el('span','rd-step-dot',state.mark);dot.setAttribute('aria-hidden','true');
+  step.append(dot,el('span','rd-step-label',rdNode(node.node)));
+  const seconds=Number(node.duration_seconds)||0;
+  if(seconds>0)step.append(el('span','rd-step-time',rdDuration(seconds)));
+  strip.append(step);
  }
+ return strip;
+}
+
+function rdHumanAction(item){
+ return item.kind==='sql_feedback'?{value:'sql_executed',label:'提交 SQL 执行反馈'}:
+  item.kind==='missing_information'?{value:'provide_info',label:'补充信息并继续'}:
+  item.kind==='delivery_review'?{value:'approve',label:'批准隔离交付'}:
+  item.kind==='knowledge_governance'?{value:'approve',label:'保留草稿并结束'}:{value:'resume',label:'继续执行'};
+}
+function rdAttemptError(attempt){const text=rdValue(attempt?.error);return text?RD_HUMAN_LABELS[text]||text:'';}
+function rdHumanMessage(item){
+ const context=item?.context;
+ if(context&&typeof context.message==='string')return context.message;
+ return rdReadable(context);
+}
+function rdRecentFailures(attempts,node){
+ let count=0,error='';
+ for(const item of [...attempts].reverse()){
+  if(item.node!==node)continue;
+  if(item.status==='running')continue;
+  if(item.status!=='failed')break;
+  count++;if(!error)error=rdAttemptError(item);
+ }
+ return{count,error};
+}
+
+function rdBannerActions(item,taskId,epoch){
+ const wrap=el('div','rd-banner-actions'),error=el('p','error rd-banner-error');
+ const feedback=el('textarea','rd-banner-feedback');feedback.rows=3;feedback.placeholder='处理反馈（可选）';feedback.setAttribute('aria-label','处理反馈');
+ const next=rdHumanAction(item);
+ const primary=el('button','primary',next.label);primary.type='button';
+ const reject=el('button','secondary','拒绝并终止任务');reject.type='button';
+ const submit=async decision=>{
+  if(decision==='reject'&&!window.confirm('拒绝后任务将终止，确定吗？'))return;
+  primary.disabled=reject.disabled=true;error.textContent='';
+  try{
+   await api('rd/tasks/'+encodeURIComponent(taskId)+'/human/'+encodeURIComponent(item.id)+'/decision',{decision,feedback:feedback.value});
+   if(!rdAlive(epoch)||rdState.selectedTask!==taskId)return;
+   toast('人工反馈已提交');await rdRefreshFloor(epoch);await rdLoadTask(taskId,epoch);
+  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'人工反馈提交失败';}
+  finally{if(rdAlive(epoch)){primary.disabled=reject.disabled=false;}}
+ };
+ primary.onclick=()=>submit(next.value);reject.onclick=()=>submit('reject');
+ wrap.append(rdGroup('div','rd-banner-buttons',primary,reject));
+ if(item.kind==='sql_feedback'||item.kind==='missing_information')wrap.append(feedback);
+ else{const extra=el('details','rd-banner-more');extra.append(el('summary','','补充说明（可选）'),feedback);wrap.append(extra);}
+ wrap.append(error);
  return wrap;
 }
 
-function rdArtifacts(taskId,items){
- const wrap=el('section','rd-detail-section');wrap.append(el('h4','','产物'));const list=Array.isArray(items)?items:[];
- if(!list.length){wrap.append(el('p','empty rd-subempty','暂无产物索引。'));return wrap;}
- for(const item of list){
-  const row=el('div','rd-artifact-row');
-  const labels={available:'可用',expired:'产物已过期清理',deleting:'清理中',delete_failed:'清理失败'};
-  row.append(el('strong','',item.kind),el('span','',labels[item.status]||item.status),el('small','muted',item.sha256));
-  if(item.downloadable){
-   const link=el('a','text-button','下载');
-   link.href='/api/admin/rd/tasks/'+encodeURIComponent(taskId)+'/artifacts/'+encodeURIComponent(item.id);
-   link.download='';row.append(link);
+function rdTaskBanner(data,epoch){
+ const task=data.task||{},taskId=rdTaskId(task)||rdState.selectedTask;
+ const attempts=Array.isArray(data.attempts)?data.attempts:[];
+ const status=rdValue(task.status||data.status),current=rdValue(task.current_node);
+ const open=(Array.isArray(data.human_tasks)?data.human_tasks:[]).find(item=>item.status==='open');
+ const line=(text,cls)=>el('p','rd-banner-line'+(cls?' '+cls:''),text);
+ let tone='info',headline='';const lines=[];
+ if(open){
+  tone='warn';headline='需要你处理：'+(RD_HUMAN_LABELS[open.kind]||open.kind||'人工处理');
+  const message=rdHumanMessage(open);if(message)lines.push(line(message));
+  if(open.kind==='sql_feedback')lines.push(line('SQL 执行结果由用户提供，平台未验证数据库变更。','muted'));
+  if(open.return_node)lines.push(line('处理后回到「'+rdNode(open.return_node)+'」','muted'));
+ }else if(status==='failed'){
+  tone='bad';
+  const lastFailed=[...attempts].reverse().find(item=>item.status==='failed');
+  headline='任务失败 · 停在「'+rdNode(current||lastFailed?.node)+'」';
+  const error=rdAttemptError([...attempts].reverse().find(item=>rdValue(item.error)));
+  if(error)lines.push(line(error));
+  if(task.blocked_reason)lines.push(line(rdConfigReason(task.blocked_reason),'muted'));
+ }else if(status==='cancelled'||status==='cancelling'){
+  headline=status==='cancelling'?'正在取消…':'任务已取消';
+ }else if(status==='succeeded'){
+  tone='ok';headline='任务完成';
+  lines.push(line('交付：'+rdPhaseStatus(task.delivery_status||data.delivery_status)+' · 知识沉淀：'+rdPhaseStatus(task.knowledge_status||data.knowledge_status),'muted'));
+ }else{
+  if(status==='running'){
+   headline='正在「'+rdNode(current)+'」';
+   const running=[...attempts].reverse().find(item=>item.status==='running'&&item.node===current)||[...attempts].reverse().find(item=>item.status==='running');
+   const bits=['第 '+attempts.filter(item=>item.node===current).length+' 次尝试'];
+   if(running&&running.started){const elapsed=rdDuration(Date.now()/1000-running.started);if(elapsed)bits.push('已运行 '+elapsed);}
+   lines.push(line(bits.join(' · '),'muted'));
+  }else if(status.startsWith('waiting_')){
+   tone='warn';headline='等待人工处理';
+   if(task.blocked_reason)lines.push(line(rdConfigReason(task.blocked_reason),'muted'));
+  }else{
+   headline='排队中，等待 Worker 领取';
+   if(task.blocked_reason)lines.push(line(rdConfigReason(task.blocked_reason),'muted'));
   }
-  wrap.append(row);
+  const failures=rdRecentFailures(attempts,current);
+  if(failures.count>=1)lines.push(line('上一次失败：'+(failures.error||'未记录错误'),'warn'));
+  if(failures.count>=3){tone='bad';lines.push(line('已连续失败 '+failures.count+' 次，可能在空转。建议取消任务后排查。'));}
  }
- return wrap;
+ const banner=el('div','rd-banner '+tone);
+ banner.append(el('strong','rd-banner-title',headline),...lines);
+ if(open)banner.append(rdBannerActions(open,taskId,epoch));
+ return banner;
+}
+
+function rdFold(key,label,note,body){
+ const fold=el('details','rd-fold');
+ const summary=el('summary','',label);if(note)summary.append(el('span','muted',' '+note));
+ const inner=el('div','rd-fold-body');inner.append(...body);
+ fold.append(summary,inner);
+ fold.open=!!(rdState.openSections&&rdState.openSections.has(key));
+ fold.addEventListener('toggle',()=>{
+  if(!rdState.openSections)rdState.openSections=new Set();
+  if(fold.open)rdState.openSections.add(key);else rdState.openSections.delete(key);
+ });
+ return fold;
+}
+
+function rdTaskFolds(data,taskId,epoch){
+ const task=data.task||{},folds=[];
+ const requirements=rdValue(task.requirements),acceptance=rdValue(task.acceptance);
+ if(requirements||acceptance){
+  const body=[];
+  if(requirements)body.push(rdGroup('div','rd-detail-value',el('small','muted','需求'),el('p','rd-pre',requirements)));
+  if(acceptance)body.push(rdGroup('div','rd-detail-value',el('small','muted','验收条件'),el('p','rd-pre',acceptance)));
+  folds.push(rdFold('req','任务要求','',body));
+ }
+ const attempts=Array.isArray(data.attempts)?data.attempts:[];
+ if(attempts.length){
+  const effective=attempts[attempts.length-1]?.config?.effective||{};
+  const note=[effective.executor,effective.model].map(rdValue).filter(Boolean).join(' · ');
+  const rows=attempts.slice(-30).reverse().map(item=>[rdNode(item.node),'#'+rdValue(item.attempt_no??'—'),rdBadge(item.status),
+   item.finished!=null&&item.started!=null?rdDuration(item.finished-item.started)||'—':'—',rdAttemptError(item)||'—']);
+  const body=[rdTable('',['节点','次数','状态','耗时','结果'],rows,'rd-attempt-table')];
+  if(attempts.length>30)body.push(el('p','muted','仅显示最近 30 条'));
+  folds.push(rdFold('attempts','执行记录（'+attempts.length+'）',note?'· '+note:'',body));
+ }
+ const closed=(Array.isArray(data.human_tasks)?data.human_tasks:[]).filter(item=>item.status!=='open');
+ if(closed.length){
+  const body=[];
+  for(const item of closed){
+   const box=el('div','rd-human-task');
+   box.append(rdGroup('div','rd-human-head',el('strong','',RD_HUMAN_LABELS[item.kind]||'人工处理'),rdHumanBadge(item.status)));
+   const message=rdHumanMessage(item);if(message)box.append(el('p','muted',message));
+   if(item.feedback)box.append(rdGroup('div','rd-detail-value',el('small','muted','用户反馈'),el('p','',item.feedback)));
+   if(item.updated)box.append(el('p','muted',timeText(item.updated)));
+   body.push(box);
+  }
+  folds.push(rdFold('human','处理记录（'+closed.length+'）','',body));
+ }
+ const artifacts=Array.isArray(data.artifacts)?data.artifacts:[];
+ if(artifacts.length){
+  const labels={available:'可用',expired:'产物已过期清理',deleting:'清理中',delete_failed:'清理失败'},body=[];
+  for(const item of artifacts){
+   const row=el('div','rd-artifact-row');if(item.sha256)row.title='sha256 '+item.sha256;
+   row.append(el('strong','',item.kind),el('span','',labels[item.status]||item.status));
+   if(item.downloadable){
+    const link=el('a','text-button','下载');
+    link.href='/api/admin/rd/tasks/'+encodeURIComponent(taskId)+'/artifacts/'+encodeURIComponent(item.id);
+    link.download='';row.append(link);
+   }
+   body.push(row);
+  }
+  folds.push(rdFold('artifacts','产物（'+artifacts.length+'）','',body));
+ }
+ if((Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[]).length)
+  folds.push(rdFold('events','事件日志','',[rdTimeline(data,epoch)]));
+ return folds;
 }
 
 function rdTimeline(data,epoch){
- const wrap=el('section','rd-detail-section rd-timeline');const head=el('div','rd-section-head');head.append(el('h4','','事件与日志'));
- const events=Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[];if(rdState.timelineCanPage)head.append(button('读取下一页',()=>rdLoadTimeline(epoch),'secondary'));wrap.append(head);
- if(!events.length)wrap.append(el('p','empty rd-subempty','暂无事件记录。'));else wrap.append(rdTable('', ['时间','节点','事件','摘要'], events.map(event=>[event.at?timeText(event.at):'—',rdNode(event.node||event.node_key),rdEventLabel(event.kind||event.type||'状态'),rdEventSummary(event)]),'rd-event-table'));
+ const wrap=el('section','rd-detail-section rd-timeline');
+ const events=Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[];
+ if(rdState.timelineCanPage){const head=el('div','rd-section-head');head.append(el('span',''),button('读取下一页',()=>rdLoadTimeline(epoch),'secondary'));wrap.append(head);}
+ if(events.length)wrap.append(rdTable('', ['时间','节点','事件','摘要'], events.map(event=>[event.at?timeText(event.at):'—',rdNode(event.node||event.node_key),rdEventLabel(event.kind||event.type||'状态'),rdEventSummary(event)]),'rd-event-table'));
  return wrap;
 }
 
 async function rdLoadTimeline(epoch){
  if(!rdState.timelineCanPage||rdState.timelineCursor===null||rdState.timelineCursor===undefined)return;const taskId=rdState.selectedTask;if(!taskId)return;
- try{const query='?after='+encodeURIComponent(rdState.timelineCursor)+'&limit=50';const data=await api('rd/tasks/'+encodeURIComponent(taskId)+'/timeline'+query);if(!rdAlive(epoch)||rdState.selectedTask!==taskId)return;const page=Array.isArray(data.events)?data.events:[];rdState.timelineEvents=[...(rdState.timelineEvents||[]),...page];const next=data.next_cursor??data.next??null;rdState.timelineCursor=next;rdState.timelineCanPage=page.length>=50&&next!==null&&next!==undefined&&page.length>0;rdRenderTasksPane(epoch);rdRenderDrawerTabs();}catch(err){if(rdAlive(epoch)&&rdState.selectedTask===taskId)toast(err.message||'事件分页读取失败');}
+ try{const query='?after='+encodeURIComponent(rdState.timelineCursor)+'&limit=50';const data=await api('rd/tasks/'+encodeURIComponent(taskId)+'/timeline'+query);if(!rdAlive(epoch)||rdState.selectedTask===taskId)return;const page=Array.isArray(data.events)?data.events:[];rdState.timelineEvents=[...(rdState.timelineEvents||[]),...page];const next=data.next_cursor??data.next??null;rdState.timelineCursor=next;rdState.timelineCanPage=page.length>=50&&next!==null&&next!==undefined&&page.length>0;rdState.timelinePaged=true;rdRenderTasksPane(epoch);rdRenderDrawerTabs();}catch(err){if(rdAlive(epoch)&&rdState.selectedTask===taskId)toast(err.message||'事件分页读取失败');}
+}
+
+/* ---------- 后台轮询 ---------- */
+
+async function rdPollTask(epoch){
+ const id=rdState.selectedTask,before=rdValue(rdState.taskDetail?.task?.status||rdState.taskDetail?.status);
+ const data=await api('rd/tasks/'+encodeURIComponent(id));
+ if(!rdAlive(epoch)||rdState.selectedTask!==id)return;
+ if(JSON.stringify(data)===rdState.taskRaw){rdState.taskReadAt=new Date();rdUpdateTaskStamp();return;}
+ const area=rdState.drawer?.panes?.tasks?.querySelector('.rd-banner textarea');
+ if(area&&(area===document.activeElement||area.value))return;
+ rdApplyTaskDetail(data,{events:!rdState.timelinePaged});
+ const pane=rdState.drawer?.panes?.tasks,scroll=pane?pane.scrollTop:0;
+ rdRenderTasksPane(epoch);
+ if(pane&&pane.isConnected)pane.scrollTop=scroll;
+ if(rdValue(rdState.taskDetail?.task?.status||rdState.taskDetail?.status)!==before)await rdRefreshFloor(epoch);
+}
+
+async function rdPollTick(epoch){
+ if(!rdAlive(epoch)||document.hidden||rdState.polling)return;
+ rdState.polling=true;rdState.pollTick=(rdState.pollTick||0)+1;const tick=rdState.pollTick;
+ try{
+  const d=rdState.drawer;
+  if(d?.kind==='employee'&&rdState.taskDetail&&rdState.selectedTask){
+   const status=rdValue(rdState.taskDetail.task?.status||rdState.taskDetail.status);
+   if(RD_TERMINAL.includes(status))return;
+   if(status.startsWith('waiting_')&&tick%5)return;
+   await rdPollTask(epoch);
+  }else if(d?.kind==='employee'){
+   if(!(rdState.employeeTasks||[]).some(item=>['queued','running','cancelling'].includes(rdValue(item.status))))return;
+   const data=await api('rd/employees/'+encodeURIComponent(d.employeeId));
+   if(!rdAlive(epoch)||rdState.drawer!==d)return;
+   rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];
+   rdRenderTasksPane(epoch);rdRenderDrawerTabs();
+  }else{
+   if(tick%4)return;
+   if((rdState.employees||[]).some(item=>{const s=item.summary||{};return (s.running||0)>0||(s.queued||0)>0;}))
+    await rdRefreshFloor(epoch);
+  }
+ }catch{/* 轮询失败静默 */}
+ finally{if(rdState)rdState.polling=false;}
 }
 
 function rdTable(title,headings,rows,className){
@@ -769,7 +963,8 @@ function rdRenderSettings(epoch){if(!rdState?.settingsPanel)return;rdState.setti
 async function renderRDOffice(root){
  disposeRD();const epoch=rdEpoch;
  rdState={employees:[],projects:[],options:null,settings:null,selectedEmployee:null,selectedTask:null,
-  employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,
+  employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,timelinePaged:false,
+  taskRaw:'',taskReadAt:null,taskStamp:null,openSections:new Set(),pollTimer:null,polling:false,pollTick:0,
   floor:null,guide:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null};
  root.classList.add('rd-root');
  const readAt=el('span','muted studio-readat','尚未读取');rdState.readAtNode=readAt;
@@ -782,6 +977,7 @@ async function renderRDOffice(root){
  floorWrap.append(rdState.floor,rdState.guide);root.append(floorWrap);
  try{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);}catch(err){if(rdAlive(epoch))root.append(el('p','error',err.message||'研发组读取失败'));}
  if(rdAlive(epoch)&&!studioReduced())rdState.idleTimer=setInterval(()=>{if(rdAlive(epoch)&&rdState.floor)studioIdleTick(rdState.floor);},1000);
+ if(rdAlive(epoch))rdState.pollTimer=setInterval(()=>{rdPollTick(epoch);},3000);
 }
 
 async function renderDigitalStudio(root){
