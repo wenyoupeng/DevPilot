@@ -486,6 +486,7 @@ class DockerExecution:
             if task.get("rework_used"):
                 prompt += "\n固定检查未通过。请检查之前的改动与验收条件并修复。"
             try:
+                context.progress("cli_prompt", {"prompt": _clip_text(prompt, 100_000)})
                 CliRuntime().run(
                     provider,
                     model,
@@ -529,7 +530,7 @@ class DockerExecution:
                 evidence={
                     **result,
                     "message": "执行结束但工作区没有任何代码变更，执行器可能未能正常工作。"
-                    "可在产物中查看执行转录摘要确认原因；「继续执行」将重新尝试。",
+                    "可在办公流程的「执行任务」步骤查看执行输出确认原因；「继续执行」将重新尝试。",
                 },
             )
         subject, body = self._commit_message(task, workspace)

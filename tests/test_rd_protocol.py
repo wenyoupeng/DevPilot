@@ -216,6 +216,30 @@ def test_nine_nodes_attempt_history_and_paged_timeline(tmp_path):
     assert page2["latest"] >= page2["events"][-1]["seq"]
 
 
+def test_cli_prompt_event_is_attached_to_its_attempt_in_task_detail(tmp_path):
+    store = configured_store(tmp_path)
+    task = new_task(store)
+    for node in ("validate", "repository", "environment"):
+        done = store.begin_attempt(COMPANY, task["id"], node=node, auth_check=lambda *_: True)
+        store.finish_attempt(COMPANY, task["id"], done["id"], status="succeeded")
+    attempt = store.begin_attempt(COMPANY, task["id"], node="execute", auth_check=lambda *_: True)
+    store.record_event(
+        COMPANY,
+        task["id"],
+        "cli_prompt",
+        {"prompt": "需求：先做登录页"},
+        node="execute",
+        attempt_id=attempt["id"],
+    )
+    store.finish_attempt(COMPANY, task["id"], attempt["id"], status="succeeded")
+    other = store.begin_attempt(COMPANY, task["id"], node="checks", auth_check=lambda *_: True)
+    detail = store.task(COMPANY, task["id"])
+    prompted = next(item for item in detail["attempts"] if item["id"] == attempt["id"])
+    assert prompted["prompt"] == "需求：先做登录页"
+    plain = next(item for item in detail["attempts"] if item["id"] == other["id"])
+    assert "prompt" not in plain
+
+
 def test_check_failure_uses_rework_budget_and_infrastructure_failure_uses_retry_budget(tmp_path):
     store = configured_store(tmp_path, rework_limit=1, retry_limit=1)
     task = new_task(store)
