@@ -3,14 +3,12 @@
 这些测试只验证存储和状态协议，使用临时目录，不触发 Git、Docker、CLI 或远端副作用。
 """
 
-import json
 import sqlite3
 
 import pytest
 
 from wen_ai_workspace.rd import ConflictError, RdStore
 from wen_ai_workspace.rd.storage import NODE_NAMES, SCHEMA_VERSION
-
 
 COMPANY = "个人项目"
 PROJECT = "demo"
@@ -86,10 +84,7 @@ def test_fresh_reopen_version_guard_and_transactional_migration(tmp_path):
     store = RdStore(tmp_path / "fresh")
     with sqlite3.connect(store.path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
-        tables = {
-            row[0]
-            for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
-        }
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"rd_employees", "rd_tasks", "rd_nodes", "rd_attempts", "rd_events"} <= tables
 
     reopened = RdStore(tmp_path / "fresh")
@@ -132,11 +127,16 @@ def test_one_project_has_one_persistent_employee_and_idempotent_task(tmp_path):
     replay = new_task(store, request_id="request-1")
     assert replay["id"] == task["id"]
     with pytest.raises(ConflictError, match="内容不同"):
-        store.create_task(COMPANY, EMPLOYEE, "owner", {
-            "requirements": "changed",
-            "acceptance": "different",
-            "request_id": "request-1",
-        })
+        store.create_task(
+            COMPANY,
+            EMPLOYEE,
+            "owner",
+            {
+                "requirements": "changed",
+                "acceptance": "different",
+                "request_id": "request-1",
+            },
+        )
 
 
 def test_missing_configuration_blocks_with_explanation(tmp_path):
@@ -273,16 +273,28 @@ def test_manual_sql_feedback_is_labeled_and_resumes_to_return_node(tmp_path):
         return_node="execute",
     )
     with pytest.raises(ValueError, match="user_feedback"):
-        store.decide(COMPANY, task["id"], human["id"], "owner", {
+        store.decide(
+            COMPANY,
+            task["id"],
+            human["id"],
+            "owner",
+            {
+                "decision": "resume",
+                "feedback": "已执行",
+                "feedback_source": "platform_verified",
+            },
+        )
+    resumed = store.decide(
+        COMPANY,
+        task["id"],
+        human["id"],
+        "owner",
+        {
             "decision": "resume",
-            "feedback": "已执行",
-            "feedback_source": "platform_verified",
-        })
-    resumed = store.decide(COMPANY, task["id"], human["id"], "owner", {
-        "decision": "resume",
-        "feedback": "用户已执行并反馈结果",
-        "feedback_source": "user_feedback",
-    })
+            "feedback": "用户已执行并反馈结果",
+            "feedback_source": "user_feedback",
+        },
+    )
     assert resumed["status"] == "queued"
     assert resumed["current_node"] == "execute"
     assert resumed["human_tasks"][0]["feedback_source"] == "user_feedback"
@@ -328,8 +340,9 @@ def test_timeout_requires_observed_stop_then_waits_for_human(tmp_path):
     assert "等待确认旧进程" in stopped["blocked_reason"]
     with pytest.raises(ConflictError):
         store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
-    waiting = store.finish_attempt(COMPANY, task["id"], running["id"], status="failed",
-                                   outcome="timeout", process_stopped=True)
+    waiting = store.finish_attempt(
+        COMPANY, task["id"], running["id"], status="failed", outcome="timeout", process_stopped=True
+    )
     assert waiting["status"] == "waiting_approval" and waiting["current_node"] == "human"
     assert waiting["retry_used"] == 0 and waiting["human_tasks"][-1]["return_node"] == "execute"
     with pytest.raises(ConflictError):
