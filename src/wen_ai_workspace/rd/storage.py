@@ -667,7 +667,7 @@ class RdStore:
             db.execute("BEGIN")
             employee = self._employee_dict(self._employee_row(db, company, employee_id))
             rows = db.execute(
-                "SELECT id,substr(requirements,1,500) AS requirements,status,current_node,created,updated FROM rd_tasks WHERE company=? AND employee_id=? ORDER BY created DESC,id LIMIT 50",
+                "SELECT id,substr(requirements,1,500) AS requirements,status,current_node,blocked_reason,created,updated FROM rd_tasks WHERE company=? AND employee_id=? ORDER BY created DESC,id LIMIT 50",
                 (company, employee_id),
             ).fetchall()
         return {"employee": employee, "tasks": [dict(row) for row in rows]}
