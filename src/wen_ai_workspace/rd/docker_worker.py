@@ -624,7 +624,7 @@ class DockerExecution:
             summary = stat.splitlines()[-1].strip() if stat else ""
             message = (
                 f"确认将已通过检查的提交推送到{scope}。任务：{title}；"
-                f"提交：{evidence.identity.sha[:12]}；变更：{summary or '见提交差异'}"
+                f"提交：{evidence.identity.sha[:12]}；变更：{summary or '无代码变更（与基线一致）'}"
             )
             return NodeResult(
                 pause_kind="delivery_review",

@@ -1092,6 +1092,18 @@ class RdStore:
         nodes = task.pop("nodes")
         attempts = task.pop("attempts")
         human_tasks = task.pop("human_tasks")
+        attempt_results = {
+            event["attempt_id"]: _loads(event["payload_json"], {}).get("result")
+            for event in db.execute(
+                "SELECT attempt_id,payload_json FROM rd_events WHERE task_id=? AND kind='attempt_finished'",
+                (row["id"],),
+            ).fetchall()
+            if event["attempt_id"]
+        }
+        for attempt in attempts:
+            result = attempt_results.get(attempt["id"])
+            if isinstance(result, dict) and result:
+                attempt["result"] = result
         artifact_rows = db.execute(
             "SELECT * FROM rd_artifacts WHERE task_id=? ORDER BY created,id", (row["id"],)
         ).fetchall()

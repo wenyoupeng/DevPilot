@@ -92,6 +92,11 @@ function rdEventSummary(event){
  if(event?.kind==='cancel_requested')return '已请求取消任务';
  if(event?.kind==='human_decided')return '人工决定：'+rdValue(payload.decision||'已提交');
  if(event?.kind==='human_rejected')return '人工决定被拒绝';
+ if(event?.kind==='attempt_finished'){
+  const result=payload.result||{};
+  const text=[result.message,result.reason,payload.error].find(value=>typeof value==='string'&&value);
+  return text?rdStatus(payload.status)+'：'+text:rdStatus(payload.status);
+ }
  return [event?.message,event?.summary,event?.error,payload.message,payload.summary,payload.error,payload.reason]
   .find(value=>typeof value==='string'&&value)||'';
 }
@@ -538,6 +543,11 @@ function rdHumanAction(item){
   item.kind==='knowledge_governance'?{value:'approve',label:'保留草稿并结束'}:{value:'resume',label:'继续执行'};
 }
 function rdAttemptError(attempt){const text=rdValue(attempt?.error);return text?RD_HUMAN_LABELS[text]||text:'';}
+function rdAttemptResult(attempt){
+ const result=attempt?.result;
+ if(!result||typeof result!=='object')return '';
+ return rdValue(result.message||result.reason||'');
+}
 function rdHumanMessage(item){
  const context=item?.context;
  if(context&&typeof context.message==='string')return context.message;
@@ -600,8 +610,12 @@ function rdTaskBanner(data,epoch){
  }else if(status==='cancelled'||status==='cancelling'){
   headline=status==='cancelling'?'正在取消…':'任务已取消';
  }else if(status==='succeeded'){
-  tone='ok';headline='任务完成';
-  lines.push(line('交付：'+rdPhaseStatus(task.delivery_status||data.delivery_status)+' · 知识沉淀：'+rdPhaseStatus(task.knowledge_status||data.knowledge_status),'muted'));
+  const delivery=task.delivery_status||data.delivery_status,knowledge=task.knowledge_status||data.knowledge_status;
+  const receipt=[...attempts].reverse().find(item=>item.node==='delivery'&&item.result);
+  const reason=receipt?.result?.reason||receipt?.result?.message;
+  if(delivery==='skipped'){tone='warn';headline='任务结束 · 未交付代码变更';}
+  else{tone='ok';headline='任务完成';}
+  lines.push(line('交付：'+rdPhaseStatus(delivery)+(reason?' · '+rdValue(reason):'')+' · 知识沉淀：'+rdPhaseStatus(knowledge),'muted'));
  }else{
   if(status==='running'){
    headline='正在「'+rdNode(current)+'」';
@@ -653,7 +667,7 @@ function rdTaskFolds(data,taskId,epoch){
   const effective=attempts[attempts.length-1]?.config?.effective||{};
   const note=[effective.executor,effective.model].map(rdValue).filter(Boolean).join(' · ');
   const rows=attempts.slice(-30).reverse().map(item=>[rdNode(item.node),'#'+rdValue(item.attempt_no??'—'),rdBadge(item.status),
-   item.finished!=null&&item.started!=null?rdDuration(item.finished-item.started)||'—':'—',rdAttemptError(item)||'—']);
+   item.finished!=null&&item.started!=null?rdDuration(item.finished-item.started)||'—':'—',rdAttemptError(item)||rdAttemptResult(item)||'—']);
   const body=[rdTable('',['节点','次数','状态','耗时','结果'],rows,'rd-attempt-table')];
   if(attempts.length>30)body.push(el('p','muted','仅显示最近 30 条'));
   folds.push(rdFold('attempts','执行记录（'+attempts.length+'）',note?'· '+note:'',body));
@@ -681,6 +695,11 @@ function rdTaskFolds(data,taskId,epoch){
     const link=el('a','text-button','下载');
     link.href='/api/admin/rd/tasks/'+encodeURIComponent(taskId)+'/artifacts/'+encodeURIComponent(item.id);
     link.download='';row.append(link);
+    if(item.kind==='cli_transcript'||item.kind==='check_transcript'){
+     const view=el('a','text-button','摘要');
+     view.href=link.href;view.onclick=event=>{event.preventDefault();rdToggleTranscript(row,link.href);};
+     row.append(view);
+    }
    }
    body.push(row);
   }
@@ -689,6 +708,42 @@ function rdTaskFolds(data,taskId,epoch){
  if((Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[]).length)
   folds.push(rdFold('events','事件日志','',[rdTimeline(data,epoch)]));
  return folds;
+}
+
+async function rdToggleTranscript(row,url){
+ const next=row.nextElementSibling;
+ if(next&&next.classList.contains('rd-transcript')){next.remove();return;}
+ if(row._loading)return;
+ row._loading=true;
+ const panel=el('pre','rd-transcript','正在读取…');
+ row.after(panel);
+ try{
+  const res=await fetch(url,{credentials:'same-origin'});
+  if(!res.ok)throw new Error('读取失败（'+res.status+'）');
+  panel.textContent=rdTranscriptSummary(await res.text());
+ }catch(err){panel.textContent=err.message||'读取失败';}
+ finally{row._loading=false;}
+}
+
+function rdTranscriptSummary(text){
+ const items=[],raw=[];
+ for(const entry of String(text).split('\n')){
+  if(!entry.trim())continue;
+  let record;try{record=JSON.parse(entry);}catch{continue;}
+  if(record?.dir!=='in'||typeof record.data!=='string')continue;
+  for(const piece of record.data.split('\n')){
+   if(!piece.trim())continue;
+   let handled=false;
+   try{
+    const event=JSON.parse(piece),item=event?.item||{};
+    if(event?.type==='item.completed'&&(item.type==='error'||item.type==='agent_message')){items.push(rdValue(item.message||item.text));handled=true;}
+   }catch{/* 非 JSON 行按原文处理 */}
+   if(!handled)raw.push(piece);
+  }
+ }
+ const picked=(items.length?items:raw).filter(Boolean);
+ if(!picked.length)return '（没有可显示的输出）';
+ return picked.slice(-20).map(text=>text.length>300?text.slice(0,297)+'…':text).join('\n');
 }
 
 function rdTimeline(data,epoch){
