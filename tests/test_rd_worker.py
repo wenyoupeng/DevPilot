@@ -8,15 +8,20 @@ import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from wen_ai_workspace.api.rd import authorize_rd_project
 from wen_ai_workspace.auth.store import AuthStore
 from wen_ai_workspace.rd import RdStore
 from wen_ai_workspace.rd.delivery import ExecutionIdentity, deliver_task_branch, run_fixed_checks
+from wen_ai_workspace.rd.docker_host import DockerHost, DockerPolicy
+from wen_ai_workspace.rd.docker_worker import DockerExecution
 from wen_ai_workspace.rd.images import ImageCatalog, ImageInputs
 from wen_ai_workspace.rd.local_worker import LocalWorkspace
 from wen_ai_workspace.rd.queue import LeaseQueue
-from wen_ai_workspace.rd.worker import NodeResult, SavedExecution, Worker
+from wen_ai_workspace.rd.worker import ExecutionContext, NodePause, NodeResult, SavedExecution, Worker
 
 COMPANY = "个人项目"
 PASSWORD = "fixture-password-only-2026"
@@ -383,3 +388,88 @@ def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp
             }
         )
     )
+
+
+def test_node_pause_suspends_attempt_and_releases_lease(tmp_path):
+    auth, store, task_id, project_id, origin, _sha = fixture(tmp_path)
+    local = LocalWorkspace(store, project_id, origin)
+
+    def paused(context):
+        raise NodePause("execution_unavailable", {"message": "fixture pause"})
+
+    worker = Worker(
+        store,
+        COMPANY,
+        "fixture-worker",
+        lease_seconds=30,
+        grace_seconds=5,
+        heartbeat_seconds=1,
+        authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        handlers={"validate": paused},
+        prepare=local.prepare,
+        suspend=local.suspend,
+    )
+    assert worker.run_once() == task_id
+    trace = store.task(COMPANY, task_id)
+    assert trace["task"]["status"] == "waiting_approval"
+    attempt = next(item for item in trace["attempts"] if item["node"] == "validate")
+    assert attempt["status"] == "paused"
+    human = trace["human_tasks"][0]
+    assert human["status"] == "open" and human["kind"] == "execution_unavailable"
+    assert human["context"] == {"message": "fixture pause"}
+    assert human["return_node"] == "validate"
+    assert LeaseQueue(store).lease(COMPANY, task_id)["status"] == "released"
+
+
+def test_image_build_failure_pauses_then_explicit_retry_rebuilds(tmp_path):
+    project = tmp_path / "image-context"
+    project.mkdir()
+    (project / "Dockerfile").write_text("FROM fixture", encoding="utf-8")
+    (project / "requirements.txt").write_text("one", encoding="utf-8")
+    store = RdStore(tmp_path / "rd")
+    digest = "sha256:" + "b" * 64
+    builds = []
+    healthy = {"build": False}
+
+    def runner(argv, **kwargs):
+        if "build" in argv:
+            builds.append(argv)
+            return SimpleNamespace(returncode=0 if healthy["build"] else 1, stdout="", stderr="")
+        if "image" in argv and "inspect" in argv:
+            return SimpleNamespace(returncode=0, stdout=digest + "\n", stderr="")
+        raise AssertionError(argv)
+
+    host = DockerHost(("docker",), runner=runner, catalog=ImageCatalog(store))
+    worker = object.__new__(DockerExecution)
+    worker.local = SimpleNamespace(project_id="fixture")
+    worker.inputs = ImageInputs(project, "Dockerfile", ("requirements.txt",))
+    worker.policy = DockerPolicy(
+        network="none",
+        build_network="none",
+        user="1000:1000",
+        workspace_root=tmp_path,
+        build_timeout_seconds=30,
+        stop_timeout_seconds=5,
+    )
+    worker.context = project
+    worker.host = host
+    context = ExecutionContext(
+        task={"company": COMPANY, "id": "task-fixture"},
+        attempt={},
+        lease={},
+        progress=lambda kind, payload: None,
+        authorize=lambda: None,
+        stop_requested=lambda: False,
+    )
+    with pytest.raises(NodePause) as paused:
+        worker._image(context)
+    assert paused.value.kind == "execution_unavailable"
+    assert paused.value.evidence["message"].startswith("任务镜像不可用")
+    with store._db() as db:
+        row = db.execute("SELECT status FROM rd_image_builds").fetchone()
+    assert row["status"] == "failed"
+
+    healthy["build"] = True
+    rebuilt = worker._image(context)
+    assert rebuilt.digest == digest and not rebuilt.reused
+    assert len(builds) == 2

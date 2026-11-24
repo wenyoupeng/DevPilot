@@ -99,19 +99,29 @@ for app in $("$context/bin/busybox" --list 2>/dev/null); do
 done
 $chown -h kb-mcp:kb-mcp "$context/bin/"* 2>/dev/null || true
 
-# git 与 python 在任务容器里默认可用：apk --root 生成自包含 musl 根树，整个目录计入镜像指纹。
-# /etc、/var 等会覆盖镜像自有账号或带 apk 元数据的目录必须剔除；刷新时删除 .apk-manifest 后重跑。
-alpine_root="$context/alpine-root"
-if [[ ! -f "$alpine_root/.apk-manifest" ]]; then
-    staging="$context/.alpine-root.tmp"
-    $rm -rf "$staging" "$alpine_root"
+# git 与 python 在任务容器里默认可用：复制宿主机已核实的二进制、运行库目录和 ldd 解析出的
+# 全部动态库（按 ldd 输出路径实体化为普通文件，绕开 usrmerge 链接层），整个目录计入镜像指纹。
+# 刷新时删除 .runtime-manifest 后重跑。
+runtime_root="$context/runtime-root"
+if [[ ! -f "$runtime_root/.runtime-manifest" ]]; then
+    for anchor in /usr/bin/git /usr/bin/python3.12 /usr/lib/python3.12 /usr/lib/git-core; do
+        [[ -e "$anchor" ]] || { printf '缺少运行库锚点：%s\n' "$anchor" >&2; exit 1; }
+    done
+    staging="$context/.runtime-root.tmp"
+    $rm -rf "$staging" "$runtime_root"
     $install -d -o root -g root -m 755 "$staging"
-    $docker run --rm -v "$staging:/target" alpine:3.21 sh -c '
-        apk add --root /target --initdb --no-cache git python3 &&
-        rm -rf /target/etc /target/var /target/lib/apk /target/root /target/tmp /target/run /target/home &&
-        apk info --root /target -v | sort > /target/.apk-manifest'
-    mv "$staging" "$alpine_root"
-    $chown -R kb-mcp:kb-mcp "$alpine_root"
+    cp -a --parents /usr/bin/git /usr/bin/python3 /usr/bin/python3.12 \
+        /usr/lib/git-core /usr/lib/python3.12 /usr/share/git-core "$staging"
+    find "$staging" \( -type f -o -type l \) -print0 | \
+    while IFS= read -r -d '' elf; do ldd "$elf" 2>/dev/null || :; done | \
+    awk '{for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i}' | sort -u | \
+    while IFS= read -r resolved; do
+        $install -D -m 755 "$($readlink -f "$resolved")" "$staging$resolved"
+    done
+    $install -d -o root -g root -m 1777 "$staging/tmp"
+    dpkg-query -W -f='${Package}=${Version}\n' git python3.12 2>/dev/null | sort > "$staging/.runtime-manifest" || :
+    mv "$staging" "$runtime_root"
+    $chown -R kb-mcp:kb-mcp "$runtime_root"
 fi
 
 # clone 源用 kb-mcp 可读的 /opt/agent-kb 副本；已存在的 origin 由管理员手动 fetch 刷新。

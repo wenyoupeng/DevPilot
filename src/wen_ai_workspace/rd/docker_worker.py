@@ -23,10 +23,10 @@ from .delivery import (
     knowledge_candidate,
     run_fixed_checks,
 )
-from .docker_host import ContainerHandle, DockerHost, DockerPolicy
+from .docker_host import ContainerHandle, DockerHost, DockerHostError, DockerPolicy
 from .images import ImageCatalog, ImageInputs
 from .storage import ConflictError
-from .worker import NodeResult, SavedExecution
+from .worker import NodePause, NodeResult, SavedExecution
 
 LOG = logging.getLogger(__name__)
 _TRACE_LIMIT = 32 * 1024 * 1024
@@ -195,9 +195,20 @@ class DockerExecution:
 
     def _image(self, context):
         self._current(context)
-        image = self.host.ensure_image(
-            context.task["company"], self.local.project_id, self.inputs, policy=self.policy, context=self.context
-        )
+        try:
+            image = self.host.ensure_image(
+                context.task["company"],
+                self.local.project_id,
+                self.inputs,
+                policy=self.policy,
+                context=self.context,
+                retry=True,
+            )
+        except (ValueError, DockerHostError) as error:
+            self._current(context)  # 取消/停止/失租优先于镜像问题
+            raise NodePause(
+                "execution_unavailable", {"message": f"任务镜像不可用：{error}。修复后选择「继续执行」会重新构建"}
+            ) from error
         self._current(context)
         return image
 

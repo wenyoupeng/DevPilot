@@ -245,6 +245,19 @@ def _relative_file(root: Path, name: str, label: str) -> Path:
     return candidate
 
 
+def _relative_entry(root: Path, name: str, label: str) -> Path:
+    if not isinstance(name, str) or not name or "\\" in name or ":" in name or name.startswith(("/", "\\")):
+        raise ValueError(f"{label}必须是仓库内相对路径")
+    relative = Path(name)
+    if any(part in {"", ".", ".."} for part in relative.parts):
+        raise ValueError(f"{label}必须是仓库内相对路径")
+    candidate = _inside((root / relative).resolve(strict=False), root, label)
+    if not (candidate.is_file() or candidate.is_dir()):
+        raise ValueError(f"{label}必须是普通文件或目录")
+    _safe_directory(candidate.parent, label, must_exist=True)
+    return candidate
+
+
 def _output(result: Any) -> tuple[int, str, str]:
     """Read a subprocess.CompletedProcess-like fake without trusting output."""
     try:
@@ -346,7 +359,7 @@ class DockerHost:
         dockerfile = _relative_file(root, inputs.dockerfile, "Dockerfile")
         _inside(dockerfile, context, "Dockerfile")
         for dependency in inputs.dependencies:
-            _inside(_relative_file(root, dependency, "依赖文件"), context, "依赖文件")
+            _inside(_relative_entry(root, dependency, "依赖文件"), context, "依赖文件")
         tag = _safe_name(tag, "镜像临时 tag")
         self._call(
             (
