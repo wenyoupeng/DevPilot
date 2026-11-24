@@ -756,15 +756,15 @@ class RdStore:
         with self._tx() as db:
             previous = db.execute("SELECT * FROM rd_platform_settings WHERE company=?", (company,)).fetchone()
             saved = self._settings_dict(previous) if previous else {}
-            if defaults is None:
-                config = self._platform_config(body)
-            else:
-                values_by_name = {**defaults, **{key: value for key, value in saved.items() if value is not None}}
-                if not missing_only:
-                    values_by_name.update(body)
-                config = self._platform_config(values_by_name)
-                if previous and all(saved[key] == config[key] for key in PLATFORM_FIELDS):
-                    return saved
+            values_by_name = {
+                **(defaults or {}),
+                **{key: value for key, value in saved.items() if value is not None},
+            }
+            if not missing_only:
+                values_by_name.update(body)
+            config = self._platform_config(values_by_name)
+            if previous and all(saved[key] == config[key] for key in PLATFORM_FIELDS):
+                return saved
             version = int(previous["config_version"]) + 1 if previous else 1
             values = (
                 company,
@@ -841,16 +841,31 @@ class RdStore:
         return missing
 
     def _requeue_configuration_blocked(self, db: sqlite3.Connection, company: str) -> None:
-        """配置补齐后只恢复由配置缺失阻塞的任务。"""
+        """配置或授权修复后，恢复仍满足条件的配置缺失/授权阻塞任务。"""
         rows = db.execute(
-            "SELECT * FROM rd_tasks WHERE company=? AND status='waiting_info' AND blocked_reason LIKE '缺少配置：%'",
+            "SELECT * FROM rd_tasks WHERE company=? AND ("
+            "(status='waiting_info' AND blocked_reason LIKE '缺少配置：%') OR "
+            "(status='waiting_approval' AND blocked_reason LIKE '授权阻塞：%') OR "
+            "(status='waiting_approval' AND blocked_reason='当前授权不允许执行此节点')"
+            ")",
             (company,),
         ).fetchall()
         now = _now()
         for task in rows:
-            employee = self._employee_row(db, company, task["employee_id"])
-            missing = self._missing_configuration(db, company, employee, _loads(task["overrides_json"], {}))
+            try:
+                employee = self._employee_row(db, company, task["employee_id"])
+            except KeyError:
+                continue
+            overrides = _loads(task["overrides_json"], {})
+            missing = self._missing_configuration(db, company, employee, overrides)
             if missing:
+                continue
+            if self._authorization_violations(db, company, employee, overrides):
+                continue
+            open_human = db.execute(
+                "SELECT 1 FROM rd_human_tasks WHERE task_id=? AND status='open' LIMIT 1", (task["id"],)
+            ).fetchone()
+            if open_human:
                 continue
             db.execute("UPDATE rd_tasks SET status='queued',blocked_reason='',updated=? WHERE id=?", (now, task["id"]))
             self._queue_node(db, task["id"], task["current_node"], now)

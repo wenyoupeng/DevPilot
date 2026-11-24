@@ -399,3 +399,53 @@ def test_inflight_check_resolves_using_its_snapshot(tmp_path):
     assert result["rework_used"] == 1 and result["current_node"] == "execute"
     next_attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
     assert next_attempt["config"]["effective"]["rework_limit"] == 0
+
+
+def test_save_settings_without_defaults_keeps_saved_fields(tmp_path):
+    store = configured_store(tmp_path)
+    saved = store.settings(COMPANY)
+    updated = store.save_settings(COMPANY, {"retention_days": 2})
+    assert updated["retention_days"] == 2
+    for key in (
+        "global_concurrency",
+        "idle_timeout_seconds",
+        "retry_limit",
+        "allowed_executors",
+        "allowed_models",
+        "allowed_tools",
+        "allowed_skills",
+        "node_retry_limits",
+        "lease_duration_seconds",
+        "lease_grace_seconds",
+    ):
+        assert updated[key] == saved[key]
+
+
+def test_settings_save_resumes_authorization_blocked_tasks(tmp_path):
+    store = configured_store(tmp_path)
+    # 创建时已知的覆盖越权：授权阻塞，修复期间仍越权则不放行。
+    blocked = new_task(store, overrides={"executor": "devin"})
+    assert blocked["status"] == "waiting_approval"
+    assert blocked["blocked_reason"].startswith("授权阻塞：")
+
+    # 派发时平台授权拒绝：同样的 waiting_approval 但无人工单。
+    dispatched = new_task(store)
+    store.save_settings(COMPANY, {**platform_config(), "allowed_executors": []})
+    with pytest.raises(PermissionError, match="授权"):
+        store.begin_attempt(COMPANY, dispatched["id"], auth_check=lambda *_: True)
+    denied = store.task(COMPANY, dispatched["id"])
+    assert denied["status"] == "waiting_approval"
+    assert denied["blocked_reason"] == "当前授权不允许执行此节点"
+
+    store.save_settings(COMPANY, {**platform_config(), "allowed_executors": ["codex"]})
+
+    restored = store.task(COMPANY, dispatched["id"])
+    assert restored["status"] == "queued"
+    assert restored["blocked_reason"] == ""
+    validate = next(item for item in restored["nodes"] if item["node"] == "validate")
+    assert validate["status"] == "queued"
+    assert any(event["kind"] == "configuration_revalidated" for event in restored["events"])
+
+    still_blocked = store.task(COMPANY, blocked["id"])
+    assert still_blocked["status"] == "waiting_approval"
+    assert still_blocked["blocked_reason"].startswith("授权阻塞：")
