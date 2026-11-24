@@ -76,7 +76,7 @@ codex_vendor=$($dirname -- "$($dirname -- "$($readlink -f "$codex_link" 2>/dev/n
 # 目录在镜像内归 root 所有，任务容器以非 root 运行，必须允许其它用户穿越。
 $install -d -o kb-mcp -g kb-mcp -m 755 "$context/opt" "$context/opt/codex" "$context/opt/codex/bin" "$context/opt/codex/codex-path" "$context/opt/codex/codex-resources"
 if [[ -f "$codex_vendor/bin/codex" ]]; then
-    for item in bin/codex codex-path/rg codex-resources/bwrap; do
+    for item in bin/codex bin/codex-code-mode-host codex-path/rg codex-resources/bwrap; do
         if [[ ! -f "$context/opt/codex/$item" || "$codex_vendor/$item" -nt "$context/opt/codex/$item" ]]; then
             $install -o kb-mcp -g kb-mcp -m 755 "$codex_vendor/$item" "$context/opt/codex/$item"
         fi
