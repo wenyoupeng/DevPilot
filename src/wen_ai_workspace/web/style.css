@@ -621,3 +621,18 @@ summary{cursor:pointer;font-size:11px;color:#5A5546;padding:5px 0;letter-spacing
 @media(max-width:700px){.prompt-layout{grid-template-columns:1fr}.prompt-catalog{max-height:350px;overflow:auto}.prompt-detail{padding:18px}.prompt-heading h2{font-size:21px}.content-toolbar>input{max-width:none;width:100%}.prompt-preview{padding:15px}.todo-row{padding:18px}.todo-quick{gap:8px}.todo-summary{gap:18px}}
 @media(max-width:900px){.employee-work{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* ---------- 公司与项目仓库状态 ---------- */
+.account-project-list{margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
+.account-project-list-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:10px}
+.account-project-list-head h3{margin:0;font-size:13px;letter-spacing:.5px}
+.account-project-list-head .muted,.account-project-meta{font-size:11px;color:var(--muted)}
+.account-project-row{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line-soft)}
+.account-project-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.account-project-title{display:flex;align-items:center;gap:9px;min-width:0}
+.account-project-title strong{overflow-wrap:anywhere}
+.account-project-remote{display:block;max-width:100%;overflow-wrap:anywhere;font-size:11px;color:var(--muted)}
+.account-project-actions{display:flex;gap:8px;flex-shrink:0}
+.account-branch-list{display:flex;gap:6px;flex-wrap:wrap;max-height:92px;overflow:auto}
+.account-project-message{margin:0;font-size:11px;color:var(--bad)}
+.account-project-message:empty{display:none}

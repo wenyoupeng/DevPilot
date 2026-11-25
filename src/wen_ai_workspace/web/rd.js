@@ -196,6 +196,22 @@ function rdModels(executor,selected){
 function rdProjectCatalog(projectId){
  return (rdState.options?.projects||[]).find(item=>item.id===projectId)||{};
 }
+function rdBranchNames(info){
+ return [...new Set((Array.isArray(info?.branches)?info.branches:[]).map(item=>rdValue(item.id??item)).filter(Boolean))].sort();
+}
+function rdRenderRepositoryPanel(panel,info){
+ if(!panel)return;
+ panel.replaceChildren();
+ const status=rdValue(info?.repository_status||'unmapped');
+ const labels={available:'分支可用',empty:'空仓库',unmapped:'未拉取'};
+ const style=status==='available'?'':status==='empty'?'warn':'gray';
+ const names=rdBranchNames(info),head=el('div','rd-repo-head');
+ head.append(badge(labels[status]||status,style),el('span','muted',names.length+' 个分支'+(info?.default_branch?' · 默认 '+info.default_branch:'')));
+ panel.append(head);
+ const list=el('div','rd-branch-list');
+ if(!names.length)list.append(el('span','muted','暂无分支'));else for(const branch of names)list.append(badge(branch,branch===info?.default_branch?'':'gray'));
+ panel.append(list);
+}
 async function rdLoadOptions(epoch){
  const data=await api('rd/options');if(!rdAlive(epoch))return;
  rdState.options=data;
@@ -916,23 +932,23 @@ function rdEmployeeForm(employee,epoch){
    return list;};
   projectPick=rdPick('所属 Git 项目','project_id',options(),currentProject,{required:true});
   projectGroup.append(projectPick.wrapper);
-  const syncRow=el('div','rd-project-sync'),syncMsg=el('p','guide');
-  const syncBtn=button('同步项目仓库',async()=>{
-   syncBtn.disabled=true;syncMsg.textContent='正在同步所有已登记项目仓库…';
-   try{
-    const r=await api('rd/projects/refresh',{});
-    await Promise.all([rdLoadOptions(epoch),rdLoadEmployees(epoch)]);if(!rdAlive(epoch))return;
-    projectPick.setOptions(options(),projectId());updateProject(false);
-    const parts=['已同步 '+(r.updated||[]).length+' 个项目'];
-    if(r.failed?.length)parts.push('失败：'+r.failed.join('、'));
-    if(r.skipped?.length)parts.push('缺 SSH 地址：'+r.skipped.join('、'));
-    syncMsg.textContent=parts.join('；');
-   }catch(err){if(rdAlive(epoch))syncMsg.textContent=err.message||'同步项目仓库失败';}
-   finally{if(rdAlive(epoch))syncBtn.disabled=false;}
-  },'text-button');
-  syncRow.append(syncBtn,syncMsg);projectGroup.append(syncRow);
  }
- const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支；点「同步项目仓库」拉取。');discoveryNote.hidden=true;
+ const syncRow=el('div','rd-project-sync'),syncMsg=el('p','guide'),repoPanel=el('div','rd-repo-panel');
+ const syncBtn=button('重新拉取项目仓库',async()=>{
+  const pid=projectId();
+  if(!pid){syncMsg.textContent='请先选择项目';return;}
+  syncBtn.disabled=true;syncMsg.textContent='正在重新拉取项目全部分支…';
+  try{
+   const r=await api('rd/projects/'+encodeURIComponent(pid)+'/refresh',{});
+   await rdLoadOptions(epoch);if(!rdAlive(epoch))return;
+   updateProject(false);
+   const project=r.project||{},count=(project.branches||[]).length;
+   syncMsg.textContent=project.error?'拉取失败：'+project.error:'已拉取 '+count+' 个分支'+(project.default_branch?'，默认分支 '+project.default_branch:'');
+  }catch(err){if(rdAlive(epoch))syncMsg.textContent=err.message||'重新拉取项目仓库失败';}
+  finally{if(rdAlive(epoch))syncBtn.disabled=false;}
+ },'text-button');
+ syncRow.append(syncBtn,syncMsg);projectGroup.append(syncRow,repoPanel);
+ const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支；点「重新拉取项目仓库」拉取。');discoveryNote.hidden=true;
  const branchPick=rdPick('从哪个分支开工','baseline_branch',[],'');
  projectGroup.append(branchPick.wrapper,discoveryNote);
  form.append(projectGroup);
@@ -961,7 +977,10 @@ function rdEmployeeForm(employee,epoch){
  let checkProfiles=[];
  function updateProject(initial=false){
   const pid=projectId(),info=rdProjectCatalog(pid),branches=Array.isArray(info.branches)?info.branches:[];
-  discoveryNote.hidden=!(pid&&info.repository_status!=='available');
+  if(pid)rdRenderRepositoryPanel(repoPanel,info);else repoPanel.replaceChildren();
+  discoveryNote.hidden=true;
+  if(pid&&info.repository_status==='unmapped'){discoveryNote.textContent='服务器尚未找到该项目的工作目录，暂时无法列出分支；点「重新拉取项目仓库」拉取。';discoveryNote.hidden=false;}
+  if(pid&&info.repository_status==='empty'){discoveryNote.textContent='远端仓库当前没有任何分支；先推送首个提交，再重新拉取。';discoveryNote.hidden=false;}
   branchPick.setOptions(branches.map(item=>({value:rdValue(item.id??item),label:rdValue(item.label??item.id??item)})),
    initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'');
   checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];
