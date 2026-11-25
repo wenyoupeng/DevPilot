@@ -1,4 +1,5 @@
 """Stage B routes exercised through actual sessions and isolated SQLite stores."""
+
 import contextvars
 import os
 from urllib.parse import quote
@@ -12,34 +13,38 @@ from wen_ai_workspace.auth.store import AuthStore
 from wen_ai_workspace.rd import RdStore
 from wen_ai_workspace.rd.artifacts import ArtifactStore
 
-
-ORIGIN = 'http://127.0.0.1'
-PERSONAL = '个人项目'
-PASSWORD = 'Synthetic-RD-Demo-Password-2026'
-RD = '/api/admin/rd/'
+ORIGIN = "http://127.0.0.1"
+PERSONAL = "个人项目"
+PASSWORD = "Synthetic-RD-Demo-Password-2026"
+RD = "/api/admin/rd/"
 
 
 @pytest.fixture
 def rd_app(tmp_path, monkeypatch):
-    if os.name == 'nt':
-        monkeypatch.setattr(os, 'geteuid', lambda: -1, raising=False)
-    monkeypatch.setenv('KB_STATE', str(tmp_path / 'state'))
-    monkeypatch.setenv('KB_RD_ROOT', str(tmp_path / 'rd'))
-    monkeypatch.setenv('KB_SKILLS_OUTBOX', str(tmp_path / 'skills-outbox'))
-    monkeypatch.delenv('KB_SKILLS_REQUIRE_PINNED', raising=False)
-    monkeypatch.setattr('wen_ai_workspace.rd.catalog._executor_options', lambda: [])
-    auth = AuthStore(tmp_path / 'state', tmp_path / 'unused.json')
-    platform = auth.create_user('rd_platform', PASSWORD, 'admin')
+    if os.name == "nt":
+        monkeypatch.setattr(os, "geteuid", lambda: -1, raising=False)
+    monkeypatch.setenv("KB_STATE", str(tmp_path / "state"))
+    monkeypatch.setenv("KB_RD_ROOT", str(tmp_path / "rd"))
+    monkeypatch.setenv("KB_SKILLS_OUTBOX", str(tmp_path / "skills-outbox"))
+    monkeypatch.delenv("KB_SKILLS_REQUIRE_PINNED", raising=False)
+    monkeypatch.setattr("wen_ai_workspace.rd.catalog._executor_options", lambda: [])
+    auth = AuthStore(tmp_path / "state", tmp_path / "unused.json")
+    platform = auth.create_user("rd_platform", PASSWORD, "admin")
     actor = auth.identity(platform)
-    auth.configure_company_with_git(actor['username'], PERSONAL, {'sample': '演示项目'},
-                                    {'演示项目': ['https://example.invalid/example/sample.git']})
-    auth.create_user('rd_owner', PASSWORD, 'owner', PERSONAL, actor)
-    auth.create_user('rd_backup_owner', PASSWORD, 'owner', PERSONAL, actor)
-    auth.create_user('rd_member', PASSWORD, 'viewer', PERSONAL, actor)
-    auth.create_user('rd_other_owner', PASSWORD, 'owner', '中国旅游集团', actor)
-    web = AdminWeb(None, auth, {}, contextvars.ContextVar('role'), ORIGIN, lambda: {}, None,
-                   contextvars.ContextVar('principal'))
-    project_id = auth.registered_git_projects('rd_owner', PERSONAL)[0]['id']
+    auth.configure_company_with_git(
+        actor["username"],
+        PERSONAL,
+        {"sample": "演示项目"},
+        {"演示项目": ["https://example.invalid/example/sample.git"]},
+    )
+    auth.create_user("rd_owner", PASSWORD, "owner", PERSONAL, actor)
+    auth.create_user("rd_backup_owner", PASSWORD, "owner", PERSONAL, actor)
+    auth.create_user("rd_member", PASSWORD, "viewer", PERSONAL, actor)
+    auth.create_user("rd_other_owner", PASSWORD, "owner", "中国旅游集团", actor)
+    web = AdminWeb(
+        None, auth, {}, contextvars.ContextVar("role"), ORIGIN, lambda: {}, None, contextvars.ContextVar("principal")
+    )
+    project_id = auth.registered_git_projects("rd_owner", PERSONAL)[0]["id"]
     return web, auth, actor, project_id
 
 
@@ -48,170 +53,275 @@ def client(web):
 
 
 async def login(browser, username, company=PERSONAL):
-    response = await browser.post('/api/admin/login', headers={'Origin': ORIGIN},
-                                  json={'username': username, 'password': PASSWORD})
+    response = await browser.post(
+        "/api/admin/login", headers={"Origin": ORIGIN}, json={"username": username, "password": PASSWORD}
+    )
     assert response.status_code == 200, response.text
-    browser.headers['X-Knowledge-Path'] = quote(company)
-    return {'Origin': ORIGIN, 'X-CSRF-Token': response.json()['csrf']}
+    browser.headers["X-Knowledge-Path"] = quote(company)
+    return {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf"]}
 
 
 async def test_rd_routes_require_personal_owner_and_csrf(rd_app):
     web, _, _, project_id = rd_app
     async with client(web) as browser:
-        assert (await browser.get(RD + 'employees')).status_code == 401
-        assert (await browser.get(RD + 'options')).status_code == 401
-        for username, company in [('rd_member', PERSONAL), ('rd_other_owner', '中国旅游集团'),
-                                  ('rd_platform', PERSONAL)]:
+        assert (await browser.get(RD + "employees")).status_code == 401
+        assert (await browser.get(RD + "options")).status_code == 401
+        for username, company in [
+            ("rd_member", PERSONAL),
+            ("rd_other_owner", "中国旅游集团"),
+            ("rd_platform", PERSONAL),
+        ]:
             headers = await login(browser, username, company)
-            assert (await browser.get(RD + 'employees')).status_code == 403
-            assert (await browser.get(RD + 'options')).status_code == 403
-            assert (await browser.post(RD + 'settings', headers=headers, json={})).status_code == 403
-        headers = await login(browser, 'rd_owner')
-        response = await browser.get(RD + 'employees')
+            assert (await browser.get(RD + "employees")).status_code == 403
+            assert (await browser.get(RD + "options")).status_code == 403
+            assert (await browser.post(RD + "settings", headers=headers, json={})).status_code == 403
+        headers = await login(browser, "rd_owner")
+        response = await browser.get(RD + "employees")
         assert response.status_code == 200, response.text
-        assert response.json() == {'employees': [], 'projects': [{'id': project_id, 'name': '演示项目'}]}
-        assert (await browser.get(RD + 'employees', params={'knowledge_path': '中国旅游集团'})).status_code == 403
-        assert (await browser.post(RD + 'employees', headers={'Origin': ORIGIN},
-                                   json={'project_id': project_id})).status_code == 403
-        assert (await browser.post(RD + 'employees', headers=headers,
-                                   json={'project_id': 'missing'})).status_code == 403
+        assert response.json() == {"employees": [], "projects": [{"id": project_id, "name": "演示项目"}]}
+        assert (await browser.get(RD + "employees", params={"knowledge_path": "中国旅游集团"})).status_code == 403
+        assert (
+            await browser.post(RD + "employees", headers={"Origin": ORIGIN}, json={"project_id": project_id})
+        ).status_code == 403
+        assert (
+            await browser.post(RD + "employees", headers=headers, json={"project_id": "missing"})
+        ).status_code == 403
 
 
 async def test_detected_options_and_defaults_work_without_saving_platform_first(rd_app, monkeypatch):
     web, _, _, project_id = rd_app
-    checks = ['python -m pytest']
+    checks = ["python -m pytest"]
 
     def catalog(projects, *, skills, project_paths=None):
-        assert projects == [{'id': project_id, 'name': '演示项目',
-                             'remotes': ['https://example.invalid/example/sample.git']}]
+        assert projects == [
+            {"id": project_id, "name": "演示项目", "remotes": ["https://example.invalid/example/sample.git"]}
+        ]
         assert project_paths == {}
-        return {'executors': [{'id': 'codex', 'models': [{'id': 'default'}]}],
-                'tools': [], 'skills': list(skills), 'projects': [
-                    {'id': project_id, 'default_branch': 'main', 'checks': [{'commands': checks}]}]}
+        return {
+            "executors": [{"id": "codex", "models": [{"id": "default"}]}],
+            "tools": [],
+            "skills": list(skills),
+            "projects": [{"id": project_id, "default_branch": "main", "checks": [{"commands": checks}]}],
+        }
 
-    monkeypatch.setattr('wen_ai_workspace.api.rd.discover_catalog', catalog)
-    monkeypatch.setattr(web.skills, 'listing', lambda *args, **kw: {'items': [{'slug': 'review'}]})
+    monkeypatch.setattr("wen_ai_workspace.api.rd.discover_catalog", catalog)
+    monkeypatch.setattr(web.skills, "listing", lambda *args, **kw: {"items": [{"slug": "review"}]})
     async with client(web) as browser:
-        headers = await login(browser, 'rd_owner')
-        options = (await browser.get(RD + 'options')).json()
-        assert options['skills'] == [{'slug': 'review'}]
-        assert options['defaults']['employee']['model'] == 'default'
-        assert options['defaults']['settings']['global_concurrency'] == 1
+        headers = await login(browser, "rd_owner")
+        options = (await browser.get(RD + "options")).json()
+        assert options["skills"] == [{"slug": "review"}]
+        assert options["defaults"]["employee"]["model"] == "default"
+        assert options["defaults"]["settings"]["global_concurrency"] == 1
         with pytest.raises(KeyError):
             RdStore().settings(PERSONAL)
-        response = await browser.post(RD + 'employees', headers=headers, json={'project_id': project_id})
+        response = await browser.post(RD + "employees", headers=headers, json={"project_id": project_id})
         assert response.status_code == 200, response.text
-        employee = response.json()['employee']
-        assert (employee['baseline_branch'], employee['executor'], employee['model']) == ('main', 'codex', 'default')
-        assert employee['check_commands'] == checks
-        response = await browser.post(RD + f"employees/{employee['id']}/tasks", headers=headers,
-                                      json={'requirements': '检查项目配置', 'acceptance': '检查通过'})
-        assert response.json()['task']['status'] == 'queued'
-        await browser.post(RD + 'settings', headers=headers, json={'allowed_executors': []})
-        assert (await browser.get(RD + 'options')).json()['defaults']['employee']['executor'] is None
-        assert RdStore().settings(PERSONAL)['allowed_executors'] == []
+        employee = response.json()["employee"]
+        assert (employee["baseline_branch"], employee["executor"], employee["model"]) == ("main", "codex", "default")
+        assert employee["check_commands"] == checks
+        response = await browser.post(
+            RD + f"employees/{employee['id']}/tasks",
+            headers=headers,
+            json={"requirements": "检查项目配置", "acceptance": "检查通过"},
+        )
+        assert response.json()["task"]["status"] == "queued"
+        await browser.post(RD + "settings", headers=headers, json={"allowed_executors": []})
+        assert (await browser.get(RD + "options")).json()["defaults"]["employee"]["executor"] is None
+        assert RdStore().settings(PERSONAL)["allowed_executors"] == []
 
 
 async def test_rd_employee_task_timeline_and_project_revocation(rd_app):
     web, auth, _, project_id = rd_app
     async with client(web) as browser:
-        headers = await login(browser, 'rd_owner')
-        assert (await browser.get(RD + 'settings')).status_code == 200
-        employee = {'project_id': project_id, 'memory': '人工维护：先读验收条件', 'baseline_branch': 'develop'}
-        response = await browser.post(RD + 'employees', headers=headers, json=employee)
+        headers = await login(browser, "rd_owner")
+        assert (await browser.get(RD + "settings")).status_code == 200
+        employee = {"project_id": project_id, "memory": "人工维护：先读验收条件", "baseline_branch": "develop"}
+        response = await browser.post(RD + "employees", headers=headers, json=employee)
         assert response.status_code == 200, response.text
-        employee_id = response.json()['employee']['id']
-        response = await browser.post(RD + 'employees', headers=headers, json=employee)
-        assert response.json()['employee']['id'] == employee_id
-        path = RD + 'employees/' + employee_id
-        assert (await browser.get(path)).json()['employee']['project_name'] == '演示项目'
-        task = {'requirements': '补齐接口测试', 'acceptance': '本地接口测试通过', 'request_id': 'test-request-1'}
-        response = await browser.post(path + '/tasks', headers=headers, json=task)
+        employee_id = response.json()["employee"]["id"]
+        response = await browser.post(RD + "employees", headers=headers, json=employee)
+        assert response.json()["employee"]["id"] == employee_id
+        path = RD + "employees/" + employee_id
+        assert (await browser.get(path)).json()["employee"]["project_name"] == "演示项目"
+        task = {"requirements": "补齐接口测试", "acceptance": "本地接口测试通过", "request_id": "test-request-1"}
+        response = await browser.post(path + "/tasks", headers=headers, json=task)
         assert response.status_code == 200, response.text
-        task_id = response.json()['task']['id']
-        response = await browser.post(path + '/tasks', headers=headers, json=task)
-        assert response.json()['task']['id'] == task_id
-        task_path = RD + 'tasks/' + task_id
+        task_id = response.json()["task"]["id"]
+        response = await browser.post(path + "/tasks", headers=headers, json=task)
+        assert response.json()["task"]["id"] == task_id
+        task_path = RD + "tasks/" + task_id
         snapshot = (await browser.get(task_path)).json()
-        assert snapshot['task']['id'] == task_id
-        assert snapshot['task']['status'] == 'waiting_info'
-        assert len(snapshot['nodes']) == 9
-        page = await browser.get(task_path + '/timeline', params={'limit': 1})
-        assert page.status_code == 200 and len(page.json()['events']) == 1
-        assert (await browser.get(task_path + '/timeline', params={'after': 'abc'})).status_code == 400
-        assert (await browser.get(RD + 'tasks/unknown')).status_code == 404
-        cancelled = await browser.post(task_path + '/cancel', headers=headers, json={})
-        assert cancelled.status_code == 200 and cancelled.json()['task']['status'] == 'cancelled'
+        assert snapshot["task"]["id"] == task_id
+        assert snapshot["task"]["status"] == "waiting_info"
+        assert len(snapshot["nodes"]) == 9
+        page = await browser.get(task_path + "/timeline", params={"limit": 1})
+        assert page.status_code == 200 and len(page.json()["events"]) == 1
+        assert (await browser.get(task_path + "/timeline", params={"after": "abc"})).status_code == 400
+        assert (await browser.get(RD + "tasks/unknown")).status_code == 404
+        cancelled = await browser.post(task_path + "/cancel", headers=headers, json={})
+        assert cancelled.status_code == 200 and cancelled.json()["task"]["status"] == "cancelled"
 
-        auth.configure_git_aliases('rd_owner', PERSONAL, {})
-        assert (await browser.get(path)).json()['employee']['project_authorized'] is False
-        assert (await browser.post(path + '/tasks', headers=headers, json={**task, 'request_id': 'new'})).status_code == 403
+        auth.configure_git_aliases("rd_owner", PERSONAL, {})
+        assert (await browser.get(path)).json()["employee"]["project_authorized"] is False
+        assert (
+            await browser.post(path + "/tasks", headers=headers, json={**task, "request_id": "new"})
+        ).status_code == 403
 
 
 async def test_rd_protocol_revalidates_registered_remote_and_accepts_user_sql_feedback(rd_app):
     web, auth, _, project_id = rd_app
     rd = RdStore()
     async with client(web) as browser:
-        headers = await login(browser, 'rd_owner')
-        employee = {'project_id': project_id, 'memory': '', 'prompt': '', 'baseline_branch': 'develop',
-                    'executor': 'codex', 'model': 'dev', 'tools': [], 'skills': [], 'check_commands': ['pytest'],
-                    'rework_limit': 0, 'concurrency_limit': 1}
-        response = await browser.post(RD + 'employees', headers=headers, json=employee)
+        headers = await login(browser, "rd_owner")
+        employee = {
+            "project_id": project_id,
+            "memory": "",
+            "prompt": "",
+            "baseline_branch": "develop",
+            "executor": "codex",
+            "model": "dev",
+            "tools": [],
+            "skills": [],
+            "check_commands": ["pytest"],
+            "rework_limit": 0,
+            "concurrency_limit": 1,
+        }
+        response = await browser.post(RD + "employees", headers=headers, json=employee)
         assert response.status_code == 200, response.text
-        employee_id = response.json()['employee']['id']
-        settings = {'global_concurrency': 1, 'idle_timeout_seconds': 60, 'retry_limit': 0, 'retention_days': 1,
-                    'allowed_executors': ['codex'], 'allowed_models': ['dev'], 'allowed_tools': [], 'allowed_skills': []}
-        assert (await browser.post(RD + 'settings', headers=headers, json=settings)).status_code == 200
-        response = await browser.post(RD + f'employees/{employee_id}/tasks', headers=headers,
-                                      json={'requirements': '生成待执行 SQL', 'acceptance': '收到用户反馈'})
-        task = response.json()['task']
-        assert task['status'] == 'queued'
-        human = rd.request_human(PERSONAL, task['id'], kind='sql_feedback', context={'sql': 'SELECT 1'})
-        path = RD + f'tasks/{task["id"]}/human/{human["id"]}/decision'
-        response = await browser.post(path, headers=headers, json={'decision': 'sql_executed', 'feedback': '手动完成'})
+        employee_id = response.json()["employee"]["id"]
+        settings = {
+            "global_concurrency": 1,
+            "idle_timeout_seconds": 60,
+            "retry_limit": 0,
+            "retention_days": 1,
+            "allowed_executors": ["codex"],
+            "allowed_models": ["dev"],
+            "allowed_tools": [],
+            "allowed_skills": [],
+        }
+        assert (await browser.post(RD + "settings", headers=headers, json=settings)).status_code == 200
+        response = await browser.post(
+            RD + f"employees/{employee_id}/tasks",
+            headers=headers,
+            json={"requirements": "生成待执行 SQL", "acceptance": "收到用户反馈"},
+        )
+        task = response.json()["task"]
+        assert task["status"] == "queued"
+        human = rd.request_human(PERSONAL, task["id"], kind="sql_feedback", context={"sql": "SELECT 1"})
+        path = RD + f"tasks/{task['id']}/human/{human['id']}/decision"
+        response = await browser.post(path, headers=headers, json={"decision": "sql_executed", "feedback": "手动完成"})
         assert response.status_code == 200, response.text
-        assert response.json()['task']['human_tasks'][0]['feedback_source'] == 'user_feedback'
-        auth.configure_git_aliases('rd_owner', PERSONAL, {})
-        with pytest.raises(PermissionError, match='授权'):
-            rd.begin_attempt(PERSONAL, task['id'],
-                             auth_check=lambda company, actor, project: authorize_rd_project(auth, company, actor, project))
+        assert response.json()["task"]["human_tasks"][0]["feedback_source"] == "user_feedback"
+        auth.configure_git_aliases("rd_owner", PERSONAL, {})
+        with pytest.raises(PermissionError, match="授权"):
+            rd.begin_attempt(
+                PERSONAL,
+                task["id"],
+                auth_check=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+            )
 
 
 async def test_rd_role_changes_invalidate_existing_session(rd_app):
     web, auth, admin, _ = rd_app
     async with client(web) as browser:
-        await login(browser, 'rd_owner')
-        assert (await browser.get(RD + 'employees')).status_code == 200
-        account = next(row for row in auth.users() if row['username'] == 'rd_owner')
-        auth.set_user_role(admin, account['id'], 'viewer')
-        assert (await browser.get(RD + 'employees')).status_code == 401
-        await login(browser, 'rd_owner')
-        assert (await browser.get(RD + 'employees')).status_code == 403
+        await login(browser, "rd_owner")
+        assert (await browser.get(RD + "employees")).status_code == 200
+        account = next(row for row in auth.users() if row["username"] == "rd_owner")
+        auth.set_user_role(admin, account["id"], "viewer")
+        assert (await browser.get(RD + "employees")).status_code == 401
+        await login(browser, "rd_owner")
+        assert (await browser.get(RD + "employees")).status_code == 403
 
 
 async def test_rd_public_artifact_is_task_scoped_and_session_authenticated(rd_app):
     web, _, _, project_id = rd_app
     store = RdStore()
-    employee = store.save_employee(PERSONAL, project_id, 'rd_owner', {})
-    task = store.create_task(PERSONAL, employee['id'], 'rd_owner', {
-        'requirements': '检查文档', 'acceptance': '保存检查证据',
-    })
+    employee = store.save_employee(PERSONAL, project_id, "rd_owner", {})
+    task = store.create_task(
+        PERSONAL,
+        employee["id"],
+        "rd_owner",
+        {
+            "requirements": "检查文档",
+            "acceptance": "保存检查证据",
+        },
+    )
     artifacts = ArtifactStore(store)
-    report = artifacts.publish_bytes(PERSONAL, task['id'], 'test_report', b'local test report')
-    private = artifacts.publish_bytes(PERSONAL, task['id'], 'workspace_snapshot', b'internal')
-    task_path = RD + 'tasks/' + task['id']
+    report = artifacts.publish_bytes(PERSONAL, task["id"], "test_report", b"local test report")
+    private = artifacts.publish_bytes(PERSONAL, task["id"], "workspace_snapshot", b"internal")
+    task_path = RD + "tasks/" + task["id"]
     async with client(web) as browser:
-        assert (await browser.get(task_path + '/artifacts/' + report['id'])).status_code == 401
-        await login(browser, 'rd_member')
-        assert (await browser.get(task_path + '/artifacts/' + report['id'])).status_code == 403
-        await login(browser, 'rd_owner')
+        assert (await browser.get(task_path + "/artifacts/" + report["id"])).status_code == 401
+        await login(browser, "rd_member")
+        assert (await browser.get(task_path + "/artifacts/" + report["id"])).status_code == 403
+        await login(browser, "rd_owner")
         detail = (await browser.get(task_path)).json()
-        assert {item['id']: item['downloadable'] for item in detail['artifacts']} == {
-            report['id']: True, private['id']: False,
+        assert {item["id"]: item["downloadable"] for item in detail["artifacts"]} == {
+            report["id"]: True,
+            private["id"]: False,
         }
-        response = await browser.get(task_path + '/artifacts/' + report['id'])
-        assert response.status_code == 200 and response.content == b'local test report'
-        assert 'attachment' in response.headers['content-disposition']
-        assert (await browser.get(task_path + '/artifacts/' + private['id'])).status_code == 404
-        assert (await browser.get(RD + 'tasks/other/artifacts/' + report['id'])).status_code == 404
-    assert artifacts.metadata(PERSONAL, task['id'], report['id'])['ref_count'] == 0
+        response = await browser.get(task_path + "/artifacts/" + report["id"])
+        assert response.status_code == 200 and response.content == b"local test report"
+        assert "attachment" in response.headers["content-disposition"]
+        assert (await browser.get(task_path + "/artifacts/" + private["id"])).status_code == 404
+        assert (await browser.get(RD + "tasks/other/artifacts/" + report["id"])).status_code == 404
+    assert artifacts.metadata(PERSONAL, task["id"], report["id"])["ref_count"] == 0
+
+
+async def test_rd_project_refresh_reports_row_and_audit_does_not_break_route(rd_app):
+    web, _, _, project_id = rd_app
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        response = await browser.post(RD + f"projects/{project_id}/refresh", headers=headers, json={})
+        assert response.status_code == 200, response.text
+        row = response.json()["project"]
+        assert row["id"] == project_id
+        assert row["name"] == "演示项目"
+        assert row["status"] == "no_ssh_remote"
+        assert row["branches"] == []
+        bulk = await browser.post(RD + "projects/refresh", headers=headers, json={})
+        assert bulk.status_code == 200, bulk.text
+        assert bulk.json()["skipped"] == ["演示项目"]
+        assert bulk.json()["projects"][0]["status"] == "no_ssh_remote"
+
+
+async def test_account_git_project_rows_probe_and_pull_are_project_scoped(rd_app, monkeypatch):
+    web, auth, _, project_id = rd_app
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        response = await browser.get("/api/admin/git-projects", params={"name": PERSONAL})
+        assert response.status_code == 200, response.text
+        row = response.json()["projects"][0]
+        assert row["id"] == project_id and row["name"] == "演示项目"
+        assert row["rd_enabled"] is True and row["status"] == "no_ssh_remote"
+
+        auth.configure_git_aliases("rd_owner", PERSONAL, {"演示项目": ["git@example.invalid:team/sample.git"]})
+        monkeypatch.setattr(
+            "wen_ai_workspace.rd.sources.probe_remote",
+            lambda url, remote: {
+                "ok": True,
+                "empty": False,
+                "branches": ["develop", "main"],
+                "default_branch": "main",
+                "error": "",
+            },
+        )
+        response = await browser.post(
+            "/api/admin/git-projects/probe", headers=headers, json={"name": PERSONAL, "project": "演示项目"}
+        )
+        assert response.status_code == 200, response.text
+        row = response.json()["project"]
+        assert row["connectivity"] == "ok"
+        assert row["remote_branches"] == ["develop", "main"]
+        assert row["remote_default_branch"] == "main"
+
+        def failed_clone(root, project, url, remote):
+            raise RuntimeError("SSH 认证失败")
+
+        monkeypatch.setattr("wen_ai_workspace.rd.sources.ensure_clone", failed_clone)
+        response = await browser.post(
+            "/api/admin/git-projects/pull", headers=headers, json={"name": PERSONAL, "project": "演示项目"}
+        )
+        assert response.status_code == 200, response.text
+        row = response.json()["project"]
+        assert row["status"] == "failed" and row["error"] == "SSH 认证失败"

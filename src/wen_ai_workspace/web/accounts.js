@@ -1,5 +1,64 @@
 'use strict';
 const roleLabel={admin:'平台管理员',owner:'公司负责人',viewer:'公司普通成员'};
+const gitProjectStatusLabels={available:'分支可用',empty:'空仓库',missing:'未拉取',no_ssh_remote:'缺 SSH 地址',rd_disabled:'研发组未启用',failed:'拉取失败',error:'读取异常'};
+function gitProjectBadge(project){
+ const status=project.status||'missing';
+ const style=status==='available'?'':status==='empty'||status==='missing'||status==='no_ssh_remote'?'warn':status==='rd_disabled'?'gray':'bad';
+ return badge(gitProjectStatusLabels[status]||status,style);
+}
+function gitProjectBranches(project){
+ const values=[...new Set([...(project.branches||[]),...(project.remote_branches||[])])].sort();
+ const wrap=el('div','account-branch-list');
+ if(!values.length){wrap.append(el('span','muted','暂无分支'));return wrap;}
+ for(const branch of values)wrap.append(badge(branch,branch===(project.default_branch||project.remote_default_branch)?'':'gray'));
+ return wrap;
+}
+function accountProjectRow(company,project){
+ const row=el('div','account-project-row');
+ const head=el('div','account-project-head'),title=el('div','account-project-title');
+ title.append(el('strong','',project.name),gitProjectBadge(project));
+ head.append(title);
+ const meta=el('div','account-project-meta');
+ const bits=[];
+ if(project.default_branch)bits.push('默认分支 '+project.default_branch);
+ if(project.remote_default_branch&&project.remote_default_branch!==project.default_branch)bits.push('远端默认 '+project.remote_default_branch);
+ const branchCount=new Set([...(project.branches||[]),...(project.remote_branches||[])]).size;
+ bits.push(branchCount+' 个分支');
+ if(project.connectivity==='ok')bits.push('SSH 可连接');
+ else if(project.connectivity==='failed')bits.push('SSH 连接失败');
+ else bits.push('连接未检查');
+ meta.textContent=bits.join(' · ');
+ const remote=el('code','account-project-remote',project.remote||(project.remotes||[])[0]||'未配置 SSH 地址');
+ const message=el('p','account-project-message');
+ const error=project.connection_error||project.error||'';
+ if(error)message.textContent=error;
+ const actions=el('div','account-project-actions');
+ if(project.rd_enabled){
+  const probe=button('检查连接',async()=>{
+   message.textContent='正在检查 SSH 连接…';
+   try{const result=await api('git-projects/probe',{name:company,project:project.name});row.replaceWith(accountProjectRow(company,result.project));}
+   catch(error){message.textContent=error.message;}
+  },'text-button');
+  const pull=button('重新拉取',async()=>{
+   message.textContent='正在重新拉取全部分支…';
+   try{const result=await api('git-projects/pull',{name:company,project:project.name});row.replaceWith(accountProjectRow(company,result.project));toast(result.project.error?'项目仓库拉取失败':'项目仓库已重新拉取');}
+   catch(error){message.textContent=error.message;}
+  },'text-button');
+  actions.append(probe,pull);
+ }else actions.append(el('span','muted','研发组仓库同步仅用于「个人项目」'));
+ head.append(actions);
+ row.append(head,remote,meta,gitProjectBranches(project),message);
+ return row;
+}
+function accountProjectList(company,projects){
+ const wrap=el('div','account-project-list');
+ const head=el('div','account-project-list-head');
+ head.append(el('h3','','项目仓库'),el('span','muted','拉取全部远端分支，检查研发组能否操作 Git 仓库'));
+ wrap.append(head);
+ if(!projects.length)wrap.append(el('p','empty','这家公司还没有登记带 Git 地址的项目。'));
+ for(const project of projects)wrap.append(accountProjectRow(company,project));
+ return wrap;
+}
 async function renderUsers(root){
  const data=await api('users'),platform=session.user.role==='admin',c=card(platform?'账号与公司':'本公司成员');
  $('.card-title',c).append(button('创建账号',()=>{
@@ -23,9 +82,23 @@ async function renderUsers(root){
  if(platform||session.user.role==='owner'){
   const companyCard=card('公司与项目登记'),f=el('form'),name=el('input'),err=el('p','error'),pick=el('select');
   const gitMapping=el('textarea');gitMapping.rows=5;gitMapping.value='{}';const gl=el('label','','Git 地址别名（项目名称到地址数组的 JSON；项目集合自动取这里的项目名，知识库按 Git 地址识别项目，研发组登记会自动维护）');gl.append(gitMapping);
-  if(platform)pick.append(el('option','','新建公司'));for(const company of data.companies){const o=el('option','',company.name);o.value=company.name;pick.append(o);}name.disabled=!platform;pick.onchange=async()=>{const company=data.companies.find(c=>c.name===pick.value);name.value=company?.name||'';try{gitMapping.value=company?JSON.stringify((await api('git-projects?name='+encodeURIComponent(company.name))).aliases,null,2):'{}';}catch(e){err.textContent=e.message;}};pick.onchange();
+  const projectPanel=el('div');let projectSeq=0;
+  async function loadProjects(){
+   const seq=++projectSeq,companyName=pick.value;
+   const company=data.companies.find(c=>c.name===companyName);name.value=company?.name||'';
+   projectPanel.replaceChildren();
+   if(!company){gitMapping.value='{}';return;}
+   projectPanel.replaceChildren(el('p','muted','正在读取项目仓库状态…'));
+   try{
+    const gitData=await api('git-projects?name='+encodeURIComponent(company.name));
+    if(seq!==projectSeq)return;
+    gitMapping.value=JSON.stringify(gitData.aliases,null,2);
+    projectPanel.replaceChildren(accountProjectList(company.name,gitData.projects||[]));
+   }catch(e){if(seq===projectSeq){err.textContent=e.message;projectPanel.replaceChildren();}}
+  }
+  if(platform)pick.append(el('option','','新建公司'));for(const company of data.companies){const o=el('option','',company.name);o.value=company.name;pick.append(o);}name.disabled=!platform;pick.onchange=loadProjects;pick.onchange();
   name.required=true;const nl=el('label','','公司名称');nl.append(name);const save=el('button','primary','保存公司与项目');save.type='submit';f.append(pick,nl,gl,err,save);
-  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const aliases=JSON.parse(gitMapping.value);const r=await api('companies',{name:name.value,git_aliases:aliases});await navigate('users');toast('公司与项目已登记'+(r.cloning?.length?'，正在后台拉取：'+r.cloning.join('、'):''));}catch(e){err.textContent=e.message;}finally{save.disabled=false;}};companyCard.append(f);root.append(companyCard);
+  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const aliases=JSON.parse(gitMapping.value);const r=await api('companies',{name:name.value,git_aliases:aliases});await navigate('users');toast('公司与项目已登记'+(r.cloning?.length?'，正在后台拉取：'+r.cloning.join('、'):''));}catch(e){err.textContent=e.message;}finally{save.disabled=false;}};companyCard.append(f,projectPanel);root.append(companyCard);
  }
 }
 function accountDialog(title){const d=el('dialog','account-access-dialog');const head=el('div','account-dialog-head'),heading=el('h2','',title),close=button('×',()=>d.close(),'account-dialog-close');close.setAttribute('aria-label','关闭');head.append(heading,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d);return d;}

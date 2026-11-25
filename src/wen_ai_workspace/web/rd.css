@@ -316,3 +316,11 @@
 .rd-delivery-row{display:flex;align-items:flex-start;gap:8px;margin-top:8px}
 .rd-delivery-key{flex:1;font-size:11px;line-height:1.5;word-break:break-all;background:#F3EFE2;border:1px solid var(--line-soft);padding:7px 9px;border-radius:6px}
 .rd-transcript{margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#F7F3E8;font-size:11px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow-y:auto}
+
+.rd-project-sync{display:grid;gap:8px;margin:10px 0 12px}
+.rd-project-sync .guide{margin:0;padding:8px 10px;font-size:11px}
+.rd-project-sync .guide:empty{display:none}
+.rd-repo-panel{display:grid;gap:8px;margin:4px 0 12px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:6px;background:#FBF8EE}
+.rd-repo-panel:empty{display:none}
+.rd-repo-head{display:flex;align-items:center;gap:8px;font-size:11px}
+.rd-branch-list{display:flex;gap:6px;flex-wrap:wrap;max-height:104px;overflow:auto}

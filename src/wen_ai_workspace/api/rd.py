@@ -23,7 +23,7 @@ from wen_ai_workspace.rd.artifacts import (
     ArtifactStore,
 )
 from wen_ai_workspace.rd.catalog import discover_catalog
-from wen_ai_workspace.rd.sources import ensure_clone, fetch_clone, ssh_remote
+from wen_ai_workspace.rd.sources import clone_branch_info, ensure_clone, fetch_clone, ssh_remote
 
 PERSONAL_COMPANY = "个人项目"
 _RUNTIME_CONFIG = Path("/var/lib/kb-rd/runtime-config.json")
@@ -142,33 +142,70 @@ def _register_project(auth, store, company, actor, body):
     return {"project": project}
 
 
+def _source_row(project, url, root, error="", info=None):
+    target = root / project["id"]
+    if info is None:
+        info = clone_branch_info(target)
+    status = "failed" if error else "no_ssh_remote" if not url else info["status"]
+    return {
+        "id": project["id"],
+        "name": project["name"],
+        "remote": url or "",
+        "status": status,
+        "empty": bool(info.get("empty")),
+        "branches": info.get("branches", []),
+        "default_branch": info.get("default_branch"),
+        "current_branch": info.get("current_branch"),
+        "error": (error or info.get("error", ""))[:500],
+    }
+
+
+def _sync_project(root, remote, project, url):
+    target = root / project["id"]
+    if not url:
+        return _source_row(project, url, root)
+    try:
+        if (target / ".git").is_dir():
+            fetch_clone(target, remote)
+        else:
+            ensure_clone(root, project["id"], url, remote)
+        return _source_row(project, url, root)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+        return _source_row(project, url, root, error=str(error))
+
+
+def _refresh_source(auth, store, company, actor, project_id):
+    root = store.root / "sources"
+    remote = _delivery_config()
+    aliases = auth.git_project_aliases(company)
+    project = next((item for item in auth.registered_git_projects(actor, company) if item["id"] == project_id), None)
+    if project is None:
+        raise KeyError(project_id)
+    return {"project": _sync_project(root, remote, project, ssh_remote(aliases.get(project["name"])))}
+
+
 def _refresh_sources(auth, store, company, actor):
     """Sync every registered project: clone missing, fetch existing, drop removed."""
     root = store.root / "sources"
     remote = _delivery_config()
     aliases = auth.git_project_aliases(company)
     known = set()
-    updated, failed, skipped = [], [], []
+    updated, failed, skipped, rows = [], [], [], []
     for project in auth.registered_git_projects(actor, company):
         known.add(project["id"])
-        url = ssh_remote(aliases.get(project["name"]))
-        if url is None:
+        row = _sync_project(root, remote, project, ssh_remote(aliases.get(project["name"])))
+        rows.append(row)
+        if row["status"] == "no_ssh_remote":
             skipped.append(project["name"])
-            continue
-        target = root / project["id"]
-        try:
-            if (target / ".git").is_dir():
-                fetch_clone(target, remote)
-            else:
-                ensure_clone(root, project["id"], url, remote)
-            updated.append(project["name"])
-        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        elif row["status"] in {"failed", "error", "missing"}:
             failed.append(project["name"])
+        else:
+            updated.append(project["name"])
     if root.is_dir():
         for child in root.iterdir():
             if child.is_dir() and not child.name.endswith(".tmp-clone") and child.name not in known:
                 shutil.rmtree(child, ignore_errors=True)
-    return {"updated": updated, "failed": failed, "skipped": skipped}
+    return {"updated": updated, "failed": failed, "skipped": skipped, "projects": rows}
 
 
 def authorize_rd_project(auth, company, actor, project_id):
@@ -188,7 +225,14 @@ def rd_api(auth, request, company, user, action, body, post, skills=None):
         result = _dispatch(auth, store, request, company, actor, action.split("/")[1:], body, post, skills)
         if post and result.status_code < 300:
             parts = action.split("/")
-            audit = parts[1] if len(parts) == 2 else parts[3]
+            if len(parts) == 2:
+                audit = parts[1]
+            elif len(parts) >= 4 and parts[1] == "tasks" and parts[3] == "human":
+                audit = "human"
+            elif len(parts) >= 4:
+                audit = parts[3]
+            else:
+                audit = parts[-1]
             auth.audit(actor, "rd_" + audit, True)
         return result
     except KeyError:
@@ -305,6 +349,8 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
         return JSONResponse(_register_project(auth, store, company, actor, body))
     if path == ["projects", "refresh"] and post:
         return JSONResponse(_refresh_sources(auth, store, company, actor))
+    if len(path) == 3 and path[0] == "projects" and path[2] == "refresh" and post:
+        return JSONResponse(_refresh_source(auth, store, company, actor, path[1]))
     if path == ["settings"]:
         defaults = _options(auth, company, actor)["defaults"]["settings"]
         if post:
