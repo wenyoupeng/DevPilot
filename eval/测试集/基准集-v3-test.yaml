@@ -1,0 +1,59 @@
+# 合成评测样本。知识库来自 tools/agent_demo/fixtures。
+- id: SYN-TEST-01
+  description: 网关限流配置
+  vars:
+    query: 网关限流配置
+    tool: kb_search
+    arguments:
+      query: 网关限流配置
+      limit: 10
+      project: 测试项目
+    expected_path: 项目/测试项目/需求规格/网关限流配置.md
+    kind: hit
+  metadata:
+    split: test
+    source_path: 项目/测试项目/需求规格/网关限流配置.md
+  assert:
+  - &id001
+    type: javascript
+    metric: tool_ok
+    value: 'const data = typeof output === ''string'' ? JSON.parse(output) : output; data.isError === false'
+  - type: javascript
+    metric: hit_at_3
+    value: 'const data = typeof output === ''string'' ? JSON.parse(output) : output; (data.structured?.matches || []).slice(0, 3).some(match => match.path === context.vars.expected_path)'
+- id: SYN-TEST-02
+  description: 门禁改造方案
+  vars:
+    query: 门禁改造方案
+    tool: kb_search
+    arguments:
+      query: 门禁改造方案
+      limit: 10
+      project: 测试项目
+    expected_path: ''
+    kind: no_result
+  metadata:
+    split: test
+    source_path: ''
+  assert:
+  - *id001
+  - &id002
+    type: javascript
+    metric: empty_results
+    value: 'const data = typeof output === ''string'' ? JSON.parse(output) : output; (data.structured?.matches || []).length === 0'
+- id: SYN-TEST-03
+  description: ocean-salinity-instrument-27461
+  vars:
+    query: ocean-salinity-instrument-27461
+    tool: kb_search
+    arguments:
+      query: ocean-salinity-instrument-27461
+      limit: 10
+    expected_path: ''
+    kind: no_result
+  metadata:
+    split: test
+    source_path: ''
+  assert:
+  - *id001
+  - *id002

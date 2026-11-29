@@ -1,0 +1,14 @@
+# Wen 知识库 MCP 检索能力评测（A类）
+# 运行入口：powershell -File 脚本/测评.ps1（自动注入本机凭据与隔离数据目录）
+description: 'Wen知识库 MCP检索评测'
+prompts:
+  - '{{query}}'
+providers:
+  - id: 'file://脚本/providers/mcp_tool.js'
+    label: 'Wen-MCP'
+tests: 'file://测试集/基准集.yaml'
+evaluateOptions:
+  maxConcurrency: 4
+defaultTest:
+  metadata:
+    suite: '检索'

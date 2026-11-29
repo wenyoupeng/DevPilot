@@ -1,0 +1,24 @@
+# 合成评测样本。知识库来自 tools/agent_demo/fixtures。
+- id: SYN-QA-01
+  vars:
+    question: 示例项目如何避免热点缓存同时过期？
+  metadata:
+    checkpoints:
+    - '- 热点 key 基础 TTL 60 秒，叠加 ±20% 随机抖动，防止雪崩。'
+    expected_sources:
+    - 项目/测试项目/需求规格/缓存设计规范.md
+  assert:
+  - type: javascript
+    metric: has_citation
+    value: 'const data = typeof output === ''string'' ? JSON.parse(output) : output; const answer = data.result || data; (answer.citations || []).some(item => item.path === context.test.metadata.expected_sources[0])'
+- id: SYN-QA-02
+  vars:
+    question: 示例项目用什么型号的望远镜校准控制器？
+  metadata:
+    checkpoints: []
+    expected_sources: []
+  assert:
+  - type: javascript
+    metric: grounded_refusal
+    value: 'const data = typeof output === ''string'' ? JSON.parse(output) : output; const answer = data.result || data; (answer.citations || []).length === 0 && /未找到|资料不足|无法回答/.test(answer.markdown ||
+      '''')'

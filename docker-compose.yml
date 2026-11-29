@@ -1,0 +1,15 @@
+services:
+  devpilot:
+    build: .
+    ports:
+      - "127.0.0.1:${DEVPILOT_PORT:-18765}:18765"
+    environment:
+      DEVPILOT_PORT: "${DEVPILOT_PORT:-18765}"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true

@@ -1,0 +1,31 @@
+[Unit]
+Description=Resident R&D worker executing the registered project in isolated Docker containers
+After=docker.service
+Wants=docker.service
+
+[Service]
+EnvironmentFile=/etc/devpilot/rd-worker.env
+User=kb-mcp
+Group=kb-mcp
+SupplementaryGroups=docker
+Environment=PYTHONPATH=/opt/kb-mcp
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/kb-mcp/venv/bin/python -m wen_ai_workspace.rd.local_worker --auth-dir /var/lib/kb-mcp --rd-dir /var/lib/kb-mcp/rd --origin /var/lib/kb-mcp/rd/origin --project-id ${KB_RD_PROJECT_ID} --holder kb-rd-worker --lease-seconds 60 --grace-seconds 15 --heartbeat-seconds 5 --idle-wait 5 --runtime-config /var/lib/kb-rd/runtime-config.json
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kb-mcp /var/lib/kb-rd
+InaccessiblePaths=/opt/agent-kb /var/lib/kb-mcp-export /var/lib/kb-https /etc/kb-https
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

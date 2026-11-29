@@ -1,0 +1,22 @@
+[Unit]
+Description=Private Mihomo management bridge
+Requires=wen-proxy-control.socket
+After=network-online.target
+[Service]
+User=agentops
+Group=agentops
+WorkingDirectory=/opt/kb-mcp
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/kb-mcp/venv/bin/python -m wen_ai_workspace.proxy.control
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/agentops/.local/bin/mihomo
+BindPaths=/home/agentops/.config/mihomo
+InaccessiblePaths=/var/lib/kb-mcp /var/lib/kb-mcp-inbox /etc/kb-mcp /var/lib/kb-ai-secrets
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=256M
+TasksMax=40

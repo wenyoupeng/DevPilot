@@ -1,0 +1,33 @@
+{
+  "name": "合成问答样本",
+  "kb": "tools/agent_demo/fixtures",
+  "path_format": "知识库相对路径",
+  "items": [
+    {
+      "id": "SYN-QA-01",
+      "label": "answerable",
+      "query": "示例项目如何避免热点缓存同时过期？",
+      "key_points": [
+        "- 热点 key 基础 TTL 60 秒，叠加 ±20% 随机抖动，防止雪崩。"
+      ],
+      "source_paths": [
+        "项目/测试项目/需求规格/缓存设计规范.md"
+      ],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "direct",
+      "cross_doc": false
+    },
+    {
+      "id": "SYN-QA-02",
+      "label": "unanswerable",
+      "query": "示例项目用什么型号的望远镜校准控制器？",
+      "key_points": [],
+      "source_paths": [],
+      "alt_paths": [],
+      "evidence": [],
+      "style": "direct",
+      "cross_doc": false
+    }
+  ]
+}

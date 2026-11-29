@@ -1,0 +1,34 @@
+[
+  {
+    "id": "SYN-DEV-01",
+    "kind": "hit",
+    "qtype": "title",
+    "query": "缓存设计规范",
+    "expected_path": "项目/测试项目/需求规格/缓存设计规范.md",
+    "source_path": "项目/测试项目/需求规格/缓存设计规范.md",
+    "src": "synthetic",
+    "split": "dev",
+    "project": "测试项目"
+  },
+  {
+    "id": "SYN-DEV-02",
+    "kind": "hit",
+    "qtype": "title",
+    "query": "值班排班表",
+    "expected_path": "共享知识/值班排班表.md",
+    "source_path": "共享知识/值班排班表.md",
+    "src": "synthetic",
+    "split": "dev",
+    "project": ""
+  },
+  {
+    "id": "SYN-DEV-03",
+    "kind": "no_result",
+    "qtype": "negative",
+    "query": "observatory-telescope-calibration-78024",
+    "expected_path": "",
+    "src": "synthetic",
+    "split": "dev",
+    "project": ""
+  }
+]

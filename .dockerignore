@@ -1,0 +1,16 @@
+**
+!LICENSE
+!pyproject.toml
+!src/
+!src/wen_ai_workspace/
+!src/wen_ai_workspace/**/*.py
+!src/wen_ai_workspace/web/
+!src/wen_ai_workspace/web/*
+!scripts/
+!scripts/demo.py
+!scripts/demo_smoke.py
+**/__pycache__/
+**/.env*
+**/*.local.*
+**/*.key
+**/*.pem

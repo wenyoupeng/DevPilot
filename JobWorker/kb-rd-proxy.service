@@ -1,0 +1,17 @@
+[Unit]
+Description=Socat forwarder exposing the host model proxy to the rd-egress internal network
+After=docker.service
+Wants=docker.service
+
+[Service]
+EnvironmentFile=/etc/devpilot/rd-proxy.env
+ExecStart=/usr/bin/socat ${KB_RD_PROXY_LISTEN} ${KB_RD_PROXY_FORWARD}
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

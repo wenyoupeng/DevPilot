@@ -1,0 +1,7 @@
+id: no-bare-except
+language: Python
+severity: error
+message: "禁止使用裸 except: 吞掉异常，请捕获具体异常类型并记录日志（如 logger.exception）"
+rule:
+  kind: except_clause
+  regex: "^except\\s*:"

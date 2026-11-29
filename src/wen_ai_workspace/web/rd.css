@@ -1,0 +1,326 @@
+/* 研发组：沿用工作台的纸面底、站台看板和信息板表格。 */
+.rd-root{max-width:1500px;margin:0 auto;padding-bottom:28px}
+.rd-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 18px;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:#FBF8EE}
+.rd-toolbar>div{display:flex;align-items:center;gap:9px;font-size:11px;letter-spacing:.4px}
+.rd-form{min-width:0}
+.rd-form .form-grid{margin-bottom:2px}
+.rd-form label{margin-bottom:12px}
+.rd-form textarea{min-height:80px}
+.rd-form-error{margin:4px 0 13px;font-size:12px}
+.rd-task-form .guide{margin:5px 0 14px}
+.rd-task-list{border-top:1px solid var(--line-soft)}
+.rd-task-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 11px;width:100%;padding:13px 4px;border-bottom:1px solid var(--line-soft);text-align:left;border-radius:0}
+.rd-task-row:hover,.rd-task-row.selected{background:#F1ECDD}
+.rd-task-row strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.rd-task-row .badge{justify-self:end;font-size:10px;padding:2px 7px}
+.rd-task-row small{grid-column:1/-1;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.rd-block-error{padding:20px;background:#FBF3F1;border:1px solid #E9C9C4;border-radius:8px}
+.rd-back{margin:0 0 14px}
+.rd-task-detail{display:grid;gap:17px}
+.rd-task-detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;padding-bottom:12px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+.rd-task-detail-head h3{margin:0 0 7px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.rd-task-detail-head .secondary{font-size:11px;min-height:31px;padding:6px 9px;flex-shrink:0}
+.rd-detail-value{display:grid;gap:4px;padding:11px 12px;background:#F3EFE2;border:1px solid var(--line-soft);border-radius:6px}
+.rd-form-group>.rd-detail-value{margin-bottom:14px}
+.rd-detail-value small{font-size:11px;color:var(--muted)}
+.rd-detail-value strong{font-size:12px;overflow-wrap:anywhere}
+.rd-detail-section{min-width:0}
+.rd-detail-section h4{margin:0 0 9px;font-size:13px;letter-spacing:.5px}
+.rd-subempty{padding:12px 0;text-align:left;font-size:11px}
+.rd-detail-section .table-wrap{max-height:360px;overflow:auto}
+.rd-detail-section table{min-width:620px}
+.rd-detail-section td{white-space:normal;vertical-align:top;overflow-wrap:anywhere}
+.rd-detail-section td .badge{font-size:10px;padding:2px 7px}
+.rd-human-task{padding:13px 14px;border:1px solid var(--line);border-radius:7px;background:#FBF8EE;margin:0 0 10px}
+.rd-human-task:last-child{margin-bottom:0}
+.rd-human-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+.rd-human-head strong{font-size:12px;overflow-wrap:anywhere}
+.rd-human-task>p{font-size:11px;line-height:1.75;margin:0 0 10px;color:var(--muted);white-space:pre-wrap}
+.rd-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px}
+.rd-section-head h4{margin:0}
+.rd-section-head .secondary{min-height:30px;font-size:11px;padding:5px 9px}
+
+/* 任务详情：流程条、状态横幅与折叠明细。 */
+.rd-task-head-side{display:flex;align-items:center;gap:9px;flex-shrink:0}
+.rd-task-readat{font-size:11px;letter-spacing:.4px;white-space:nowrap}
+.rd-pipeline{display:flex;flex-wrap:wrap;gap:5px 13px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:7px;background:#FBF8EE}
+.rd-step{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--muted)}
+.rd-step-dot{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:9px;font-weight:700;flex:0 0 auto;background:#EFECE0}
+.rd-step-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-step-time{font-size:10px;color:var(--faint)}
+.rd-step.current .rd-step-label{font-weight:700;color:var(--ink)}
+.rd-step.done .rd-step-dot{background:var(--ok);color:#F5F2EA}
+.rd-step.running{color:var(--ink)}
+.rd-step.running .rd-step-dot{background:var(--ok);animation:rd-pulse 1.4s ease-in-out infinite}
+.rd-step.failed .rd-step-dot{background:var(--bad);color:#F5F2EA}
+.rd-step.failed .rd-step-label{color:var(--bad)}
+.rd-step.retrying .rd-step-dot,.rd-step.waiting .rd-step-dot{background:var(--warn);color:#F5F2EA}
+.rd-step.retrying .rd-step-label{color:var(--warn)}
+.rd-step.waiting .rd-step-label{color:var(--warn);font-weight:650}
+.rd-step.skipped .rd-step-dot{background:transparent;border:1px dashed var(--muted)}
+.rd-step.skipped .rd-step-label{text-decoration:line-through}
+@keyframes rd-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.rd-step.running .rd-step-dot{animation:none}}
+.rd-banner{display:grid;gap:7px;padding:12px 14px;border:1px solid var(--line-soft);border-left:3px solid var(--muted);border-radius:7px;background:#F3EFE2}
+.rd-banner-title{font-size:13px;overflow-wrap:anywhere}
+.rd-banner-line{margin:0;font-size:12px;line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap}
+.rd-banner-line.muted{color:var(--muted)}
+.rd-banner-line.warn{color:var(--warn);font-weight:600}
+.rd-banner.ok{border-left-color:var(--ok);background:#E7F2EC}
+.rd-banner.warn{border-left-color:var(--warn);background:#FBF0DC}
+.rd-banner.bad{border-left-color:var(--bad);background:#F9E6E3}
+.rd-banner.info{border-left-color:var(--board-2);background:#EEF3EF}
+.rd-banner-actions{display:grid;gap:9px;margin-top:3px}
+.rd-banner-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.rd-banner-buttons .primary,.rd-banner-buttons .secondary{min-height:32px;padding:6px 12px;font-size:11px}
+.rd-banner-feedback{margin-top:0;min-height:64px;font-size:12px}
+.rd-banner-more>summary{font-size:11px;color:var(--muted);cursor:pointer}
+.rd-banner-more textarea{margin-top:7px}
+.rd-banner-error{margin:0;font-size:12px}
+.rd-fold{border:1px solid var(--line-soft);border-radius:7px;background:var(--panel)}
+.rd-fold>summary{display:flex;align-items:center;gap:6px;padding:10px 12px;font-size:13px;font-weight:650;letter-spacing:.5px;cursor:pointer;list-style:none}
+.rd-fold>summary::-webkit-details-marker{display:none}
+.rd-fold>summary::before{content:'▸';font-size:10px;color:var(--muted)}
+.rd-fold[open]>summary::before{content:'▾'}
+.rd-fold>summary .muted{font-weight:400;font-size:11px}
+.rd-fold-body{display:grid;gap:10px;padding:0 12px 12px}
+.rd-flow{display:grid;padding:3px 0 3px 9px}
+.rd-flow-step{position:relative;padding:7px 0 9px 16px;border-left:1px solid var(--line-soft)}
+.rd-flow-step .rd-step-dot{position:absolute;left:-8px;top:10px}
+.rd-flow-step.done .rd-step-dot{background:var(--ok);color:#F5F2EA}
+.rd-flow-step.running .rd-step-dot{background:var(--ok);animation:rd-pulse 1.4s ease-in-out infinite}
+.rd-flow-step.failed .rd-step-dot{background:var(--bad);color:#F5F2EA}
+.rd-flow-step.retrying .rd-step-dot,.rd-flow-step.waiting .rd-step-dot{background:var(--warn);color:#F5F2EA}
+.rd-flow-step.skipped .rd-step-dot{background:transparent;border:1px dashed var(--muted)}
+@media(prefers-reduced-motion:reduce){.rd-flow-step.running .rd-step-dot{animation:none}}
+.rd-flow-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ink)}
+.rd-flow-name{font-weight:650}
+.rd-flow-state{font-size:11px;color:var(--muted)}
+.rd-flow-desc{margin:3px 0 0;font-size:11px;color:var(--muted)}
+.rd-flow-kv{display:grid;grid-template-columns:78px minmax(0,1fr);gap:5px 10px;margin-top:6px;font-size:11px;align-items:start}
+.rd-flow-key{color:var(--muted);white-space:nowrap}
+.rd-flow-val{min-width:0;overflow-wrap:anywhere}
+.rd-flow-cmds{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.rd-flow-cmds code{background:#F3EFE2;border:1px solid var(--line-soft);border-radius:4px;padding:1px 6px;font-size:10px}
+.rd-flow-prompt{display:block;margin:0;padding:8px 10px;border:1px solid var(--line-soft);border-radius:6px;background:#F7F3E8;font-size:11px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto}
+.rd-flow-result{margin:6px 0 0;font-size:11px;color:var(--ink)}
+.rd-flow-result.warn{color:var(--warn)}
+.rd-flow-history{margin-top:8px;font-size:11px}
+.rd-flow-history>summary{cursor:pointer;color:var(--muted);font-size:11px;list-style:none}
+.rd-flow-history>summary::before{content:'▸';font-size:9px}
+.rd-flow-history[open]>summary::before{content:'▾'}
+.rd-flow-history .rd-detail-section{margin-top:6px}
+.rd-pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font-size:12px;line-height:1.7}
+.rd-settings-form{max-width:1000px}
+.rd-settings-form .guide{margin-bottom:14px}
+.rd-form-group{margin:0 0 22px}
+.rd-form-group>h3{margin:0 0 3px;font-size:13px;font-weight:650;letter-spacing:.4px}
+.rd-form-group>p.muted{margin:0 0 12px;font-size:11px;line-height:1.65}
+.rd-overrides{margin:4px 0 14px}
+.rd-overrides>summary{font-size:12px;font-weight:600}
+.rd-overrides-body{padding-top:12px}
+.rd-overrides-body .rd-choice-field{margin-bottom:12px}
+.rd-prompt-tools{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 6px}
+.rd-phrase{border:1px solid var(--line);border-radius:999px;background:var(--panel);padding:5px 11px;font-size:11px;color:var(--muted)}
+.rd-phrase:hover{color:var(--board);border-color:var(--board)}
+
+/* 胶囊多选：选中态明显，checkbox 视觉隐藏但保留键盘可达与焦点环。 */
+.rd-choice-field{min-width:0;border:0;padding:0;margin:0 0 14px}
+.rd-choice-field legend{font-size:12px;font-weight:600;margin-bottom:9px;padding:0}
+.rd-choice-list{display:flex;flex-wrap:wrap;gap:8px}
+.rd-form .rd-choice{position:relative;display:inline-flex;align-items:center;gap:6px;margin:0;padding:7px 13px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:12px;color:var(--ink);cursor:pointer}
+.rd-choice input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.rd-choice-check{width:13px;height:13px;display:none;align-items:center;justify-content:center;color:#F5F2EA;flex:0 0 auto}
+.rd-choice:has(input:checked){background:var(--board);border-color:var(--board);color:#F5F2EA}
+.rd-choice:has(input:checked) .rd-choice-check{display:inline-flex}
+.rd-choice:has(input:focus-visible){outline:2px solid var(--board);outline-offset:2px}
+.rd-choice-empty{font-size:12px;margin:0}
+
+/* rdPick：≤6 个选项的单选方块，>6 回退 select。 */
+.rd-pick{min-width:0;border:0;padding:0;margin:0 0 14px}
+.rd-pick legend{font-size:12px;font-weight:600;margin-bottom:8px;padding:0}
+.rd-pick-host{min-width:0}
+.rd-pick-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.rd-pick-tile{position:relative;display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--panel);font-size:12px;color:var(--ink);cursor:pointer}
+.rd-pick-tile:hover{border-color:#B4AC8E}
+.rd-pick-tile input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.rd-pick-check{flex:0 0 auto;width:15px;height:15px;margin-top:1px;border-radius:4px;border:1px solid var(--line);color:transparent;display:inline-flex;align-items:center;justify-content:center}
+.rd-pick-tile:has(input:checked){border-color:var(--board);background:#EEF3EF}
+.rd-pick-tile:has(input:checked) .rd-pick-check{background:var(--board);border-color:var(--board);color:#F5F2EA}
+.rd-pick-tile:has(input:focus-visible){outline:2px solid var(--board);outline-offset:2px}
+.rd-pick-tile.disabled{opacity:.55;cursor:not-allowed}
+.rd-pick-text{display:grid;gap:2px;min-width:0}
+.rd-pick-label{font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.rd-pick-note{font-size:11px;color:var(--muted)}
+.rd-pick-cmd{font-family:ui-monospace,Consolas,monospace;font-size:10px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.rd-pick-empty{margin:0;font-size:12px}
+.rd-pick-host>select{margin-top:0}
+
+/* rdStepper：[−] [number] [+] 单位 */
+.rd-stepper-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px 16px;margin-bottom:14px}
+.rd-stepper-field{display:block;font-size:12px;font-weight:600;margin-bottom:0}
+.rd-stepper{display:flex;align-items:stretch;gap:6px;margin-top:7px;font-weight:400}
+.rd-stepper input{width:74px;min-height:34px;margin-top:0;text-align:center;padding:6px 8px}
+.rd-step-btn{min-width:34px;min-height:34px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:14px;line-height:1;color:var(--ink)}
+.rd-step-btn:hover{border-color:#B4AC8E;background:#FBF8EE}
+.rd-step-unit{align-self:center;font-size:11px;color:var(--muted)}
+
+/* ---------- 数字工作室：办公室地板 ---------- */
+.studio-readat{font-size:11px;letter-spacing:.4px}
+.studio-floor{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;background:#FBF8EE;border:1px solid var(--line);border-radius:8px;padding:20px}
+.studio-desk{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;min-width:0;padding:10px 8px 12px;border:1px solid transparent;border-radius:8px;background:transparent;text-align:center;cursor:pointer}
+.studio-desk:hover,.studio-desk:focus-visible{background:#F1ECDD}
+.studio-desk.open{border-color:var(--board)}
+.studio-bubble{min-height:26px;max-width:100%;display:inline-flex;align-items:center;padding:3px 10px;border:1px solid var(--line-soft);border-radius:11px;background:var(--panel);font-size:11px;line-height:1.45;color:var(--muted)}
+.studio-desk[data-state=asking] .studio-bubble{color:var(--warn);border-color:#E8D5B0;background:#FBF0DC}
+.studio-desk[data-state=working] .studio-bubble{color:var(--board);border-color:#CBDCCF;background:#EEF3EF}
+.studio-svg{display:block;width:100%;max-width:190px;height:auto}
+.studio-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--ink)}
+.studio-desk .badge{font-size:10px;padding:2px 7px}
+.studio-desk-empty{border:1px dashed var(--line)}
+.studio-desk-empty .studio-name{color:var(--muted);font-weight:500}
+.studio-guide{margin:14px 4px 0;font-size:12px;color:var(--muted)}
+
+/* 小人取色：颜色经 CSS 变量写到工位节点，SVG 元素用 class 取色。 */
+.c-skin{fill:var(--skin)}
+.c-shirt{fill:var(--shirt)}
+.c-hair{fill:var(--hair)}
+.c-shirt-stroke{stroke:var(--shirt)}
+.p-head{transform-box:fill-box;transform-origin:50% 82%;transition:transform .3s ease}
+.p-eyes{transform-box:fill-box;transform-origin:50% 50%;animation:rd-blink 4.8s infinite;animation-delay:var(--blink-delay,0s)}
+.p-eyes-closed,.p-hand-cup,.p-phone,.p-bang,.p-zzz,.p-sign,.p-away-chair,.p-arm-l-up,.p-arm-r-up{display:none}
+.p-arm-l,.p-arm-r{transform-box:fill-box;transform-origin:50% 0%}
+.p-line{transform-box:fill-box;transform-origin:0 50%}
+.p-line:nth-child(2){animation-delay:.18s}
+.p-line:nth-child(3){animation-delay:.36s}
+.p-line:nth-child(4){animation-delay:.54s}
+
+/* hover/focus：小人抬头看过来。 */
+.studio-desk:hover .p-head,.studio-desk:focus-visible .p-head{transform:translateY(-2px)}
+.studio-desk:hover .p-eyes,.studio-desk:focus-visible .p-eyes{animation:none;transform:scale(1.15)}
+
+/* 授权已撤销：空椅子 + 桌上小牌，信号灯红。 */
+.studio-desk[data-state=away] .p-person{display:none}
+.studio-desk[data-state=away] .p-away-chair,.studio-desk[data-state=away] .p-sign{display:block}
+.studio-desk[data-state=away] .p-lamp{fill:#C93A31}
+.studio-desk[data-state=away] .p-cup,.studio-desk[data-state=away] .p-monitor{opacity:.55}
+
+/* 等你处理：换成举起的手臂（肩部原点轻微摆动），「!」在手右上方弹跳，信号灯黄缓慢呼吸。 */
+.studio-desk[data-state=asking] .p-arm-r{display:none}
+.studio-desk[data-state=asking] .p-arm-r-up{display:block;transform-box:fill-box;transform-origin:23% 88%;animation:rd-wave 1.35s ease-in-out infinite}
+.studio-desk[data-state=asking] .p-bang{display:block;transform-box:fill-box;transform-origin:50% 50%;animation:rd-hop 1.4s ease-in-out infinite}
+.studio-desk[data-state=asking] .p-lamp{fill:#B5791F;animation:rd-breathe 2.6s ease-in-out infinite}
+
+/* 正在干活：双手交替敲键盘、屏幕代码行滚动、头轻微上下，信号灯绿。 */
+.studio-desk[data-state=working] .p-lamp{fill:#2E8B6E}
+.studio-desk[data-state=working] .p-arm-l{animation:rd-type .46s ease-in-out infinite}
+.studio-desk[data-state=working] .p-arm-r{animation:rd-type .46s ease-in-out infinite .23s}
+.studio-desk[data-state=working] .p-head{animation:rd-nod 1.9s ease-in-out infinite}
+.studio-desk[data-state=working] .p-line{animation:rd-code 1.15s ease-in-out infinite}
+
+/* 排队中：手指敲桌面，信号灯灰绿。 */
+.studio-desk[data-state=queued] .p-lamp{fill:#7A9A8A}
+.studio-desk[data-state=queued] .p-arm-r{animation:rd-tap 1.3s ease-in-out infinite}
+
+/* 空闲待机动作轮换 */
+.studio-desk[data-idle=sip] .p-arm-r{animation:rd-sip 3.8s ease-in-out infinite}
+.studio-desk[data-idle=sip] .p-hand-cup{display:block}
+.studio-desk[data-idle=sip] .p-cup{display:none}
+.studio-desk[data-idle=sip] .p-steam{transform-box:fill-box;transform-origin:50% 100%;animation:rd-steam 2.4s ease-in-out infinite}
+.studio-desk[data-idle=nap] .p-head{transform:rotate(13deg) translateY(2.5px)}
+.studio-desk[data-idle=nap] .p-eyes{display:none;animation:none}
+.studio-desk[data-idle=nap] .p-eyes-closed{display:block}
+.studio-desk[data-idle=nap] .p-zzz{display:block}
+.studio-desk[data-idle=nap] .p-zzz text{transform-box:fill-box;animation:rd-zzz 3s ease-in-out infinite}
+.studio-desk[data-idle=nap] .p-zzz text:nth-child(2){animation-delay:.7s}
+.studio-desk[data-idle=nap] .p-zzz text:nth-child(3){animation-delay:1.4s}
+.studio-desk[data-idle=phone] .p-arm-l{transform:rotate(30deg)}
+.studio-desk[data-idle=phone] .p-arm-r{transform:rotate(-30deg)}
+.studio-desk[data-idle=phone] .p-phone{display:block}
+.studio-desk[data-idle=phone] .p-head{transform:rotate(4deg) translateY(1px)}
+.studio-desk[data-idle=spin] .p-person{transform-box:fill-box;transform-origin:50% 50%;animation:rd-spin 5.5s ease-in-out infinite}
+.studio-desk[data-idle=stretch] .p-arm-l,.studio-desk[data-idle=stretch] .p-arm-r{animation:rd-hide 4.2s linear infinite}
+.studio-desk[data-idle=stretch] .p-arm-l-up,.studio-desk[data-idle=stretch] .p-arm-r-up{display:block;animation:rd-show 4.2s linear infinite}
+.studio-desk[data-idle=stretch] .p-head{animation:rd-lift 4.2s ease-in-out infinite}
+
+/* 点一下：小跳一下；打瞌睡被点会先惊醒。 */
+.studio-desk.poked .p-person{transform-box:fill-box;transform-origin:50% 100%;animation:rd-poke .5s ease}
+.studio-desk.poked[data-idle=nap] .p-eyes{display:inline;animation:none}
+.studio-desk.poked[data-idle=nap] .p-eyes-closed{display:none}
+.studio-desk.poked[data-idle=nap] .p-head{transform:none}
+.studio-desk.poked[data-idle=nap] .p-zzz{display:none}
+
+@keyframes rd-blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+@keyframes rd-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes rd-breathe{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes rd-type{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+@keyframes rd-nod{0%,100%{transform:translateY(0)}50%{transform:translateY(1.4px)}}
+@keyframes rd-code{0%,100%{transform:scaleX(.35);opacity:.45}50%{transform:scaleX(1);opacity:.9}}
+@keyframes rd-tap{0%,100%{transform:rotate(0)}50%{transform:rotate(7deg)}}
+@keyframes rd-sip{0%,100%{transform:rotate(0)}18%,55%{transform:rotate(-58deg)}75%{transform:rotate(0)}}
+@keyframes rd-steam{0%,100%{opacity:.15;transform:translateY(0)}50%{opacity:.85;transform:translateY(-1.5px)}}
+@keyframes rd-zzz{0%{opacity:0;transform:translateY(2px)}30%{opacity:.9}100%{opacity:0;transform:translateY(-5px)}}
+@keyframes rd-spin{0%{transform:scaleX(1)}12%{transform:scaleX(-1)}24%,100%{transform:scaleX(1)}}
+@keyframes rd-wave{0%,100%{transform:rotate(6deg)}50%{transform:rotate(-6deg)}}
+@keyframes rd-hide{0%,18%{opacity:1}22%,58%{opacity:0}62%,100%{opacity:1}}
+@keyframes rd-show{0%,18%{opacity:0}22%,58%{opacity:1}62%,100%{opacity:0}}
+@keyframes rd-lift{0%,18%,62%,100%{transform:translateY(0)}22%,58%{transform:translateY(-1.5px)}}
+@keyframes rd-poke{0%{transform:translateY(0)}35%{transform:translateY(-3.5px)}100%{transform:translateY(0)}}
+@keyframes rd-drawer-in{from{transform:translateX(40px);opacity:.4}to{transform:translateX(0);opacity:1}}
+
+/* ---------- 抽屉 ---------- */
+.studio-scrim{position:fixed;inset:0;z-index:40;border:0;padding:0;background:#20242c55;cursor:default}
+.studio-drawer{position:fixed;top:0;right:0;bottom:0;z-index:41;width:min(680px,100vw);display:flex;flex-direction:column;background:var(--paper);border-left:1px solid var(--line);box-shadow:-14px 0 34px #20242c26;animation:rd-drawer-in .22s ease-out}
+.studio-drawer-head{display:flex;align-items:flex-start;gap:14px;padding:18px 20px 14px;border-bottom:1px solid var(--line);background:#FBF8EE}
+.studio-bust{flex:0 0 52px;width:52px;height:58px;overflow:hidden;border:1px solid var(--line-soft);border-radius:8px;background:#F1ECDD}
+.studio-bust .studio-svg{width:52px;max-width:none}
+.studio-drawer-title{flex:1;min-width:0}
+.studio-drawer-title h2{margin:0;font-size:16px;letter-spacing:.5px;overflow-wrap:anywhere}
+.studio-drawer-sub{margin:4px 0 0;font-size:11px;color:var(--muted)}
+.studio-drawer-badge{display:inline-block;margin-top:7px}
+.studio-drawer-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.studio-drawer-actions .secondary{min-height:32px;padding:6px 10px;font-size:11px}
+.studio-tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line);background:#FBF8EE}
+.studio-tab{padding:10px 14px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;font-size:12px;font-weight:600;letter-spacing:.4px;color:var(--muted);cursor:pointer}
+.studio-tab:hover{color:var(--ink)}
+.studio-tab.active{color:var(--board);border-bottom-color:var(--board)}
+.studio-tab:focus-visible{outline:2px solid var(--board);outline-offset:-2px}
+.studio-panes{flex:1;min-height:0;overflow-y:auto;padding:20px}
+.studio-pane{min-width:0}
+.studio-drawer-body{flex:1;min-height:0;overflow-y:auto;padding:20px}
+
+@media(max-width:700px){
+ .studio-drawer{width:100vw;border-left:0}
+}
+@media(max-width:560px){
+ .rd-root{padding-bottom:18px}
+ .rd-toolbar{align-items:flex-start;flex-direction:column}
+ .rd-toolbar .actions{align-self:flex-end}
+ .studio-floor{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:14px}
+ .studio-bubble{font-size:11px;padding:2px 8px}
+ .studio-drawer-head{padding:14px;gap:10px}
+ .studio-tabs{padding:0 12px}
+ .studio-panes,.studio-drawer-body{padding:14px}
+ .rd-flow-kv{grid-template-columns:1fr}
+ .rd-task-detail-head{flex-direction:column}
+ .rd-task-detail-head .secondary{align-self:flex-start}
+}
+
+.rd-delivery{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:12px 0;background:#FBF8EE}
+.rd-delivery-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.rd-tooltip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--muted);color:var(--muted);font-size:11px;cursor:help}
+.rd-tooltip-panel{display:none;position:absolute;left:20px;top:-8px;z-index:6;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;box-shadow:0 4px 14px rgba(60,50,20,.16);font-weight:400;white-space:nowrap}
+.rd-tooltip:hover .rd-tooltip-panel{display:flex;flex-direction:column;gap:6px}
+.rd-tooltip-lead{font-size:12px;color:var(--muted)}
+.rd-tooltip-row{display:flex;gap:7px;font-size:12px;color:var(--ink)}
+.rd-delivery-row{display:flex;align-items:flex-start;gap:8px;margin-top:8px}
+.rd-delivery-key{flex:1;font-size:11px;line-height:1.5;word-break:break-all;background:#F3EFE2;border:1px solid var(--line-soft);padding:7px 9px;border-radius:6px}
+.rd-transcript{margin:6px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#F7F3E8;font-size:11px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow-y:auto}
+
+.rd-project-sync{display:grid;gap:8px;margin:10px 0 12px}
+.rd-project-sync .guide{margin:0;padding:8px 10px;font-size:11px}
+.rd-project-sync .guide:empty{display:none}
+.rd-repo-panel{display:grid;gap:8px;margin:4px 0 12px;padding:10px 12px;border:1px solid var(--line-soft);border-radius:6px;background:#FBF8EE}
+.rd-repo-panel:empty{display:none}
+.rd-repo-head{display:flex;align-items:center;gap:8px;font-size:11px}
+.rd-branch-list{display:flex;gap:6px;flex-wrap:wrap;max-height:104px;overflow:auto}

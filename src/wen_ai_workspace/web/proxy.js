@@ -1,0 +1,23 @@
+'use strict';
+async function renderProxy(root){
+ const epoch=navigationEpoch,live=()=>root.isConnected&&epoch===navigationEpoch&&currentView==='proxy';
+ const wrap=el('div','proxy-page'),intro=el('div','proxy-intro'),heading=el('div');
+ heading.append(el('h2','','服务器代理线路'),el('p','muted','线路由服务器共享，切换会影响使用代理的服务。'));
+ const current=el('div','proxy-current');current.append(el('span','proxy-current-label','当前线路'),el('strong','','读取中…'));intro.append(heading,current);
+ const panel=el('section','proxy-panel'),toolbar=el('div','proxy-toolbar'),search=el('input');search.type='search';search.placeholder='搜索节点名称';search.setAttribute('aria-label','搜索节点');
+ const sources=el('select');sources.setAttribute('aria-label','订阅来源');[['all','全部来源'],['原订阅','原订阅'],['新订阅','新订阅']].forEach(([v,t])=>{const o=el('option','',t);o.value=v;sources.append(o);});
+ const statusLine=el('p','proxy-status');statusLine.setAttribute('role','status');const list=el('div','proxy-list');
+ let state=null,polling=false;
+ function draw(){if(!state)return;const selected=state.selected||'PREFERRED';current.lastChild.textContent=selected==='PREFERRED'?'自动选择'+(state.active&&state.active!=='PREFERRED'?' · '+state.active:''):selected;list.replaceChildren();const term=search.value.trim().toLowerCase();const rows=state.nodes.filter(n=>(sources.value==='all'||n.source===sources.value)&&n.name.toLowerCase().includes(term));
+  if(!rows.length){list.append(el('p','proxy-empty','没有匹配的节点。'));return;}
+  rows.sort((a,b)=>(a.name===selected?-1:b.name===selected?1:(a.delay??Infinity)-(b.delay??Infinity)||a.name.localeCompare(b.name,'zh-CN')));
+  for(const node of rows){const row=el('div','proxy-node'),info=el('div','proxy-node-info'),name=el('strong','',node.name),source=el('span','proxy-source',node.source);info.append(name,source);const ping=el('span','proxy-latency'+(node.delay?'':' is-unknown'),node.delay?node.delay+' ms':node.failed?'检测失败':'未测');const choose=button(node.name===selected?'使用中':'选择',async()=>{await api('proxy/select',{name:node.name});if(live()){toast('线路已切换');await refresh();}},'secondary');choose.disabled=node.name===selected;row.append(info,ping,choose);list.append(row);}
+ }
+ async function refresh(){const data=await api('proxy/status',{});if(!live())return;state=data;draw();const m=data.measure||{};statusLine.textContent=m.running?`正在检测延迟 ${m.done||0} / ${m.total||0}，结果会逐步更新。`:`${data.nodes.length} 个节点 · 延迟为最近一次检测结果`+(m.updated?' · '+new Date(m.updated*1000).toLocaleString('zh-CN'):'');if(m.running&&!polling){polling=true;while(live()&&state.measure?.running){await new Promise(r=>setTimeout(r,3000));if(!live())break;try{const next=await api('proxy/status',{});if(!live())break;state=next;draw();const progress=next.measure||{};statusLine.textContent=progress.running?`正在检测延迟 ${progress.done||0} / ${progress.total||0}，结果会逐步更新。`:`${next.nodes.length} 个节点 · 延迟为最近一次检测结果`; }catch(e){if(live())statusLine.textContent=e.message;break;}}polling=false;}}
+ const auto=button('恢复自动选择',async()=>{await api('proxy/select',{name:'PREFERRED'});if(live()){toast('已恢复自动选择');await refresh();}},'secondary');
+ const measure=button('检测全部延迟',async()=>{await api('proxy/measure',{});if(live())await refresh();},'secondary');
+ toolbar.append(search,sources,measure,auto);panel.append(toolbar,statusLine,list);
+ const sub=el('details','proxy-subscription'),summary=el('summary','','管理新订阅'),form=el('form','proxy-subscription-form'),label=el('label','','订阅地址'),input=el('input');input.type='password';input.autocomplete='off';input.required=true;input.maxLength=2048;input.placeholder='输入 HTTPS 订阅地址';label.append(input);const save=el('button','primary','添加或更新新订阅');save.type='submit';const refreshSub=button('更新已保存的订阅',async()=>{const x=await api('proxy/refresh',{});if(live()){notice.textContent='订阅已更新，读取到 '+x.count+' 个节点。';await refresh();}},'secondary');const notice=el('p','proxy-status');notice.setAttribute('role','status');form.append(el('p','muted','原订阅会保留。订阅地址按凭据保存，不会回显。'),label,el('div','actions'));form.lastChild.append(save,refreshSub);form.append(notice);form.onsubmit=async event=>{event.preventDefault();save.disabled=true;notice.textContent='正在读取并验证订阅…';try{const x=await api('proxy/subscription',{url:input.value.trim()});if(live()){input.value='';notice.textContent='订阅已添加，读取到 '+x.count+' 个节点。';await refresh();}}catch(e){if(live())notice.textContent=e.message;}finally{save.disabled=false;}};sub.append(summary,form);wrap.append(intro,panel,sub);root.append(wrap);
+ search.oninput=draw;sources.onchange=draw;
+ try{await refresh();if(live()&&!state.measure?.running&&(!state.measure?.updated||Date.now()/1000-state.measure.updated>600)){await api('proxy/measure',{});if(live())await refresh();}}catch(e){if(live())statusLine.textContent=e.message;}
+}

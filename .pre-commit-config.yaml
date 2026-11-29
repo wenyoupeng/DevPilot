@@ -1,0 +1,21 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: ["--select", "E9,F"]
+  - repo: local
+    hooks:
+      - id: ast-grep-scan
+        name: ast-grep project rules
+        entry: ast-grep scan
+        language: python
+        additional_dependencies: ["ast-grep-cli==0.51.3"]
+        pass_filenames: false
+        always_run: true
+      - id: public-source-scan
+        name: Public source and Gitleaks
+        entry: python scripts/check_oss.py --public-ci
+        language: system
+        pass_filenames: false
+        always_run: true

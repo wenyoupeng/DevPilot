@@ -1,0 +1,5 @@
+﻿$Host.UI.RawUI.WindowTitle = 'Aliyun - Devin Login Diagnostic'
+Write-Host 'Use ONLY the NEW URL below. Paste the NEW CLI code ONLY into this terminal.'
+ssh -t -o BatchMode=yes -o ConnectTimeout=10 aliyun 'umask 077; mkdir -p ~/.local/share/devin/cli/logs; chmod 700 ~/.local/share/devin/cli/logs; proxy-run devin auth login --force-manual-token-flow; proxy-run devin auth status'
+Write-Host 'Tell Codex the result. Do not share the authorization code.'
+Read-Host 'Press Enter to close this window'

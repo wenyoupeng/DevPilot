@@ -1,0 +1,32 @@
+[
+  {
+    "id": "SYN-DEV-03",
+    "kind": "no_result",
+    "qtype": "negative",
+    "query": "observatory-telescope-calibration-78024",
+    "expected_path": "",
+    "src": "synthetic",
+    "split": "dev",
+    "project": ""
+  },
+  {
+    "id": "SYN-TEST-02",
+    "kind": "no_result",
+    "qtype": "negative",
+    "query": "门禁改造方案",
+    "expected_path": "",
+    "src": "synthetic",
+    "split": "test",
+    "project": "测试项目"
+  },
+  {
+    "id": "SYN-TEST-03",
+    "kind": "no_result",
+    "qtype": "negative",
+    "query": "ocean-salinity-instrument-27461",
+    "expected_path": "",
+    "src": "synthetic",
+    "split": "test",
+    "project": ""
+  }
+]

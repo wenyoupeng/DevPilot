@@ -1,0 +1,33 @@
+[
+  {
+    "id": "SYN-TEST-01",
+    "kind": "hit",
+    "qtype": "title",
+    "query": "网关限流配置",
+    "expected_path": "项目/测试项目/需求规格/网关限流配置.md",
+    "source_path": "项目/测试项目/需求规格/网关限流配置.md",
+    "src": "synthetic",
+    "split": "test",
+    "project": "测试项目"
+  },
+  {
+    "id": "SYN-TEST-02",
+    "kind": "no_result",
+    "qtype": "negative",
+    "query": "门禁改造方案",
+    "expected_path": "",
+    "src": "synthetic",
+    "split": "test",
+    "project": "测试项目"
+  },
+  {
+    "id": "SYN-TEST-03",
+    "kind": "no_result",
+    "qtype": "negative",
+    "query": "ocean-salinity-instrument-27461",
+    "expected_path": "",
+    "src": "synthetic",
+    "split": "test",
+    "project": ""
+  }
+]
