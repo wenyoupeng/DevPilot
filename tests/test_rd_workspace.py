@@ -36,7 +36,16 @@ def git(cwd: Path, *args: str, input_bytes: bytes | None = None) -> str:
 
 def commit(cwd: Path, message: str) -> str:
     git(cwd, "add", "-A")
-    git(cwd, "-c", "user.name=Fixture Author", "-c", "user.email=fixture@example.test", "commit", "-m", message)
+    git(
+        cwd,
+        "-c",
+        "user.name=Fixture Author",
+        "-c",
+        "user.email=fixture@example.test",
+        "commit",
+        "-m",
+        message,
+    )
     return git(cwd, "rev-parse", "HEAD")
 
 
@@ -56,7 +65,9 @@ def manager(tmp_path: Path) -> WorkspaceManager:
     return WorkspaceManager(tmp_path / "rd-state")
 
 
-def test_prepare_pins_explicit_baseline_and_creates_independent_clone(origin: Path, manager: WorkspaceManager):
+def test_prepare_pins_explicit_baseline_and_creates_independent_clone(
+    origin: Path, manager: WorkspaceManager
+):
     baseline = git(origin, "rev-parse", "refs/heads/main")
     record = manager.prepare("task-one", origin, "main")
     workspace = Path(record["workspace"])
@@ -80,7 +91,9 @@ def test_prepare_pins_explicit_baseline_and_creates_independent_clone(origin: Pa
     assert Path(second["workspace"]) != workspace
 
 
-def test_prepare_rejects_unsafe_refs_origins_and_duplicate_task(origin: Path, manager: WorkspaceManager):
+def test_prepare_rejects_unsafe_refs_origins_and_duplicate_task(
+    origin: Path, manager: WorkspaceManager
+):
     for bad_branch in ("", "../main", "main;touch", "main..next", "-main", "main@{x}"):
         with pytest.raises(WorkspaceSecurityError):
             manager.prepare("bad-branch", origin, bad_branch)
@@ -114,7 +127,9 @@ def test_git_environment_does_not_inherit_secret_or_global_config(
     assert Path(record["workspace"]).exists()
 
 
-def test_snapshot_includes_modified_deleted_untracked_and_commit_identity(origin: Path, manager: WorkspaceManager):
+def test_snapshot_includes_modified_deleted_untracked_and_commit_identity(
+    origin: Path, manager: WorkspaceManager
+):
     record = manager.prepare("snapshot", origin, "main")
     workspace = Path(record["workspace"])
     (workspace / "tracked.txt").write_text("changed\n", encoding="utf-8")
@@ -136,7 +151,9 @@ def test_snapshot_includes_modified_deleted_untracked_and_commit_identity(origin
     assert json.loads(archive.read_text(encoding="utf-8"))["digest"] == snapshot["digest"]
 
 
-def test_snapshot_preserves_staged_and_unstaged_content_and_digest(origin: Path, manager: WorkspaceManager):
+def test_snapshot_preserves_staged_and_unstaged_content_and_digest(
+    origin: Path, manager: WorkspaceManager
+):
     record = manager.prepare("index", origin, "main")
     workspace = Path(record["workspace"])
     (workspace / "tracked.txt").write_text("staged version\n", encoding="utf-8")
@@ -153,7 +170,9 @@ def test_snapshot_preserves_staged_and_unstaged_content_and_digest(origin: Path,
     assert "MM" in git(workspace, "status", "--short")
 
 
-def test_restore_is_verified_staged_publication_and_removes_extra_files(origin: Path, manager: WorkspaceManager):
+def test_restore_is_verified_staged_publication_and_removes_extra_files(
+    origin: Path, manager: WorkspaceManager
+):
     record = manager.prepare("restore", origin, "main")
     workspace = Path(record["workspace"])
     (workspace / "tracked.txt").write_text("saved change\n", encoding="utf-8")
@@ -202,7 +221,9 @@ def test_restore_failure_leaves_original_clone_and_cleans_staging(
     assert not list(workspace.parent.glob(".repo-backup-*"))
 
 
-def test_reopen_allows_forward_task_commits_but_rejects_baseline_mix(origin: Path, manager: WorkspaceManager):
+def test_reopen_allows_forward_task_commits_but_rejects_baseline_mix(
+    origin: Path, manager: WorkspaceManager
+):
     record = manager.prepare("reopen", origin, "main")
     workspace = Path(record["workspace"])
     (workspace / "tracked.txt").write_text("task commit\n", encoding="utf-8")
@@ -228,7 +249,9 @@ def test_reopen_rejects_tampered_clone_identity(origin: Path, manager: Workspace
         manager.reopen("identity")
 
 
-def test_invalid_baseline_failure_does_not_leave_partial_task_directory(origin: Path, manager: WorkspaceManager):
+def test_invalid_baseline_failure_does_not_leave_partial_task_directory(
+    origin: Path, manager: WorkspaceManager
+):
     with pytest.raises(Exception):
         manager.prepare("failed-clone", origin, "does-not-exist")
     assert not (manager.tasks_root / "failed-clone").exists()
@@ -244,7 +267,9 @@ def test_cleanup_is_scoped_to_one_task(origin: Path, manager: WorkspaceManager):
     manager.cleanup("remove")
 
 
-def test_symlink_snapshot_does_not_traverse_outside_workspace(origin: Path, manager: WorkspaceManager, tmp_path: Path):
+def test_symlink_snapshot_does_not_traverse_outside_workspace(
+    origin: Path, manager: WorkspaceManager, tmp_path: Path
+):
     record = manager.prepare("symlink", origin, "main")
     workspace = Path(record["workspace"])
     outside = tmp_path / "outside.txt"

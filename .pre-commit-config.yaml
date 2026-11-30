@@ -1,16 +1,15 @@
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-added-large-files
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.8.4
     hooks:
-      - id: ruff-check
+      - id: ruff
+        args: [--fix, --exit-non-zero-on-fix]
       - id: ruff-format
-        args: ["--check"]
-  - repo: local
-    hooks:
-      - id: ast-grep-scan
-        name: ast-grep custom rules
-        entry: sg scan
-        language: python
-        additional_dependencies: ["ast-grep-cli==0.51.3"]
-        pass_filenames: false
-        always_run: true

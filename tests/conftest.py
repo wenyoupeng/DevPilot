@@ -29,7 +29,9 @@ def ai_credentials(tmp_path, monkeypatch):
         if os.environ.get("KB_AI_REQUIRE_PINNED") == "1":
             return
         with self.db() as db:
-            exists = db.execute("SELECT 1 FROM company_settings WHERE company='acme-travel'").fetchone()
+            exists = db.execute(
+                "SELECT 1 FROM company_settings WHERE company='acme-travel'"
+            ).fetchone()
         if not exists:
             self.settings({"provider": "magpie", "magpie_api_key": "test-magpie-key"})
 
@@ -66,16 +68,16 @@ def win_registry(monkeypatch):
 if os.name != "posix":
     if "fcntl" not in sys.modules:
         fcntl = types.ModuleType("fcntl")
-        setattr(fcntl, "LOCK_EX", 0)
-        setattr(fcntl, "LOCK_NB", 0)
-        setattr(fcntl, "LOCK_UN", 0)
-        setattr(fcntl, "flock", lambda *args, **kwargs: None)
+        fcntl.LOCK_EX = 0
+        fcntl.LOCK_NB = 0
+        fcntl.LOCK_UN = 0
+        fcntl.flock = lambda *args, **kwargs: None
         sys.modules["fcntl"] = fcntl
     # Minimal POSIX surface so the queue/store logic also runs on this platform.
     if not hasattr(os, "geteuid"):
-        setattr(os, "geteuid", lambda: 0)
+        os.geteuid = lambda: 0
     if not hasattr(os, "O_NOFOLLOW"):
-        setattr(os, "O_NOFOLLOW", 0)
+        os.O_NOFOLLOW = 0
     # These modules only run against the POSIX knowledge runtime (dir_fd, O_NOFOLLOW, symlinks).
     # Set DEVPILOT_TEST_POSIX=1 to attempt them anyway (the stubs above cover the AI queue path).
     if not (os.environ.get("DEVPILOT_TEST_POSIX") or os.environ.get("WEN_TEST_POSIX")):

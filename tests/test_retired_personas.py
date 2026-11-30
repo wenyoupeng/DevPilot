@@ -20,7 +20,9 @@ def portable_flags(monkeypatch):
 @pytest.mark.asyncio
 async def test_removed_persona_routes_and_navigation(accounts):
     app, _, _ = accounts
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app.app), base_url=ORIGIN
+    ) as client:
         for user in (None, "qa_platform", "qa_admin", "qa_viewer"):
             if user:
                 await login(client, user)

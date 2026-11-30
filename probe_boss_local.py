@@ -27,7 +27,9 @@ async def main():
 
     tasks = Tasks()
     tasks.submit(
-        "personal", "probe", {"keyword": "AI Agent", "request_id": "probe-local-1", "limit": max(collect_n, 3)}
+        "personal",
+        "probe",
+        {"keyword": "AI Agent", "request_id": "probe-local-1", "limit": max(collect_n, 3)},
     )
     row = tasks.take()
     async with async_playwright() as pw:
@@ -41,7 +43,9 @@ async def main():
             user_agent=USER_AGENT,
             args=ARGS,
         )
-        context = await pw.chromium.launch_persistent_context(str(profile), channel="chromium", **options)
+        context = await pw.chromium.launch_persistent_context(
+            str(profile), channel="chromium", **options
+        )
         try:
             boss = Boss(context, tasks, row, EndpointPolicy())
             await prepare_browser(context, boss)

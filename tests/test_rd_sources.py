@@ -8,14 +8,28 @@ from devpilot.rd.sources import clone_branch_info, ensure_clone, fetch_clone, pr
 
 def git(cwd: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, text=True
+        ["git", *args],
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=True,
+        text=True,
     )
     return result.stdout.strip()
 
 
 def commit(cwd: Path, message: str) -> str:
     git(cwd, "add", "-A")
-    git(cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", message)
+    git(
+        cwd,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-m",
+        message,
+    )
     return git(cwd, "rev-parse", "HEAD")
 
 
@@ -45,9 +59,21 @@ def test_fetch_materializes_all_remote_branches_and_nondefault_clone_works(tmp_p
     assert info["status"] == "available"
     assert info["branches"] == ["feature", "main"]
     assert info["default_branch"] == "main"
-    assert git(cache, "rev-parse", "refs/heads/feature") == git(bare, "rev-parse", "refs/heads/feature")
+    assert git(cache, "rev-parse", "refs/heads/feature") == git(
+        bare, "rev-parse", "refs/heads/feature"
+    )
     workspace = tmp_path / "workspace"
-    git(tmp_path, "clone", "-q", "--no-local", "--single-branch", "--branch", "feature", str(cache), str(workspace))
+    git(
+        tmp_path,
+        "clone",
+        "-q",
+        "--no-local",
+        "--single-branch",
+        "--branch",
+        "feature",
+        str(cache),
+        str(workspace),
+    )
     assert (workspace / "feature.txt").is_file()
 
 

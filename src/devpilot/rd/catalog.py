@@ -13,8 +13,9 @@ import re
 import shutil
 import stat
 import subprocess
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 from devpilot.knowledge.git_identity import normalize_git_remote
 from devpilot.rd.sources import clone_branch_info
@@ -56,7 +57,11 @@ def _which(name: str) -> str | None:
 
 def _run(command: list[str], *, cwd: Path | None = None, timeout: int = 3) -> str | None:
     # Do not inherit host credentials or Git configuration into discovery.
-    env = {name: os.environ[name] for name in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP") if name in os.environ}
+    env = {
+        name: os.environ[name]
+        for name in ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP")
+        if name in os.environ
+    }
     env.update(
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
@@ -102,7 +107,11 @@ def _executor_options() -> list[dict]:
 
 
 def _tool_options() -> list[dict]:
-    return [{"id": name, "label": label, "status": "detected"} for name, label in _COMMANDS if _which(name)]
+    return [
+        {"id": name, "label": label, "status": "detected"}
+        for name, label in _COMMANDS
+        if _which(name)
+    ]
 
 
 def _skills(entries: Iterable[Mapping]) -> list[dict]:
@@ -110,7 +119,12 @@ def _skills(entries: Iterable[Mapping]) -> list[dict]:
     seen = set()
     for entry in entries:
         ident = entry.get("slug")
-        if entry.get("kind") != "skill" or not isinstance(ident, str) or not _ID.fullmatch(ident) or ident in seen:
+        if (
+            entry.get("kind") != "skill"
+            or not isinstance(ident, str)
+            or not _ID.fullmatch(ident)
+            or ident in seen
+        ):
             continue
         seen.add(ident)
         name = entry.get("title")
@@ -139,7 +153,9 @@ def _local_repository(raw_path: object) -> Path | None:
     return path
 
 
-def _project_options(projects: Iterable[Mapping], mappings: Mapping[str, str | os.PathLike]) -> list[dict]:
+def _project_options(
+    projects: Iterable[Mapping], mappings: Mapping[str, str | os.PathLike]
+) -> list[dict]:
     result = []
     git = _which("git")
     for item in projects:
@@ -164,10 +180,17 @@ def _project_options(projects: Iterable[Mapping], mappings: Mapping[str, str | o
                 if info["default_branch"] in names[:500]:
                     project["default_branch"] = info["default_branch"]
                 for markers, command, label in _CHECKS:
-                    if any((path / marker).is_file() and not (path / marker).is_symlink() for marker in markers):
-                        project["checks"].append({"id": command, "label": label, "commands": [command]})
+                    if any(
+                        (path / marker).is_file() and not (path / marker).is_symlink()
+                        for marker in markers
+                    ):
+                        project["checks"].append(
+                            {"id": command, "label": label, "commands": [command]}
+                        )
                 if any(path.glob("*.sln")) or any(path.glob("*.slnx")):
-                    project["checks"].append({"id": "dotnet test", "label": ".NET 测试", "commands": ["dotnet test"]})
+                    project["checks"].append(
+                        {"id": "dotnet test", "label": ".NET 测试", "commands": ["dotnet test"]}
+                    )
         result.append(project)
     return result
 
@@ -246,7 +269,9 @@ def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> No
     for tool in tools if isinstance(tools, list) else ():
         name = tool.get("id") if isinstance(tool, dict) else tool
         if isinstance(name, str) and name in available_tools and name not in existing_tools:
-            result["tools"].append({"id": name, "label": available_tools[name], "status": "detected"})
+            result["tools"].append(
+                {"id": name, "label": available_tools[name], "status": "detected"}
+            )
             existing_tools.add(name)
     aliases: dict[Any, dict[str, Any] | None] = {}
     host_projects = host.get("projects")
@@ -257,7 +282,9 @@ def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> No
             else:
                 aliases[identity] = row
     originals = {
-        item["id"]: item for item in projects if isinstance(item.get("id"), str) and isinstance(item.get("name"), str)
+        item["id"]: item
+        for item in projects
+        if isinstance(item.get("id"), str) and isinstance(item.get("name"), str)
     }
     for project in result["projects"]:
         original = originals[project["id"]]
@@ -294,9 +321,16 @@ def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> No
         if isinstance(checks, list):
             allowed = {_GIT_CHECK["id"]: _GIT_CHECK}
             allowed.update(
-                {command: {"id": command, "label": label, "commands": [command]} for _, command, label in _CHECKS}
+                {
+                    command: {"id": command, "label": label, "commands": [command]}
+                    for _, command, label in _CHECKS
+                }
             )
-            allowed["dotnet test"] = {"id": "dotnet test", "label": ".NET 测试", "commands": ["dotnet test"]}
+            allowed["dotnet test"] = {
+                "id": "dotnet test",
+                "label": ".NET 测试",
+                "commands": ["dotnet test"],
+            }
             for check in checks:
                 if (
                     isinstance(check, dict)
@@ -323,6 +357,8 @@ def discover_catalog(
         "skills": _skills(skills),
         "projects": _project_options(project_list, project_paths or {}),
     }
-    snapshot = host_catalog or os.environ.get("KB_RD_HOST_CATALOG") or "/etc/devpilot/rd-catalog.json"
+    snapshot = (
+        host_catalog or os.environ.get("KB_RD_HOST_CATALOG") or "/etc/devpilot/rd-catalog.json"
+    )
     _merge_host_options(result, project_list, _host_catalog(snapshot))
     return result

@@ -71,7 +71,9 @@ try:
             type(a["passed"]) is bool and (a["score"] is None or type(a["score"]) in (int, float))
             for a in case["assertions"]
         )
-        comparison = get("eval/compare?" + urllib.parse.urlencode({"before": run_id, "after": run_id}))
+        comparison = get(
+            "eval/compare?" + urllib.parse.urlencode({"before": run_id, "after": run_id})
+        )
         assert comparison["comparable"] and comparison["deltas"]["pass_rate"] == 0
         print(
             "Latest",
@@ -87,7 +89,11 @@ finally:
     req = urllib.request.Request(
         ORIGIN + "/api/admin/logout",
         data=b"{}",
-        headers={"Origin": ORIGIN, "Content-Type": "application/json", "X-CSRF-Token": session["csrf"]},
+        headers={
+            "Origin": ORIGIN,
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session["csrf"],
+        },
     )
     with opener.open(req, timeout=20):
         pass

@@ -11,7 +11,7 @@ test('公司切换后初始化请求不携带上一个账号的公司', async ()
   const document = {body:{classList:{remove(){}}}, querySelector(key){
     if (!nodes.has(key)) nodes.set(key,{hidden:false,value:'',textContent:'',remove(){},after(){},prepend(){},append(){},classList:{toggle(){},remove(){},add(){}},querySelector(){return {id:'',textContent:''}},setAttribute(){},replaceChildren(){}});
     return nodes.get(key);
-  }, querySelectorAll(){return []}, createElement(){return {append(){},classList:{add(){},toggle(){}},setAttribute(){},appendChild(){}}}}; 
+  }, querySelectorAll(){return []}, createElement(){return {append(){},classList:{add(){},toggle(){}},setAttribute(){},appendChild(){}}}};
   let header;
   const context = vm.createContext({document,location:{search:''},sessionStorage:{getItem(){return ''},setItem(){},removeItem(){}},localStorage:{getItem(){return null},setItem(){},removeItem(){}},
     URLSearchParams,encodeURIComponent,disposeAI(){},disposeEmployees(){},disposeSkills(){},disposeContent(){},

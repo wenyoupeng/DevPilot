@@ -32,7 +32,9 @@ def apply_partial_unanswerable_backstop(answerability, top1_score, job_id="", sc
     score = _comparable_score(top1_score, score_kind)
     if answerability == "部分能答" and score is not None and score < PARTIAL_UNANSWERABLE_SCORE:
         # 只记录任务号和检索分，不写问句、原文、密钥或证据正文。
-        logging.getLogger(__name__).warning("partial_unanswerable_backstop job=%s top1=%s", job_id, score)
+        logging.getLogger(__name__).warning(
+            "partial_unanswerable_backstop job=%s top1=%s", job_id, score
+        )
         return "不能答"
     return answerability
 
@@ -63,13 +65,18 @@ def confidence(
         reasons.append("包含用户提供的工作记录，未经独立核实")
     # 未传入 answerability 时沿用旧规则：有引用为中，无引用为低（日报周报等）。
     original = answerability
-    answerability = apply_partial_unanswerable_backstop(answerability, top1_score, job_id, top1_score_kind)
+    answerability = apply_partial_unanswerable_backstop(
+        answerability, top1_score, job_id, top1_score_kind
+    )
     # 量纲不是精排分时 score 为 None：不比阈值，不兜底，也不记冲突日志。
     score = _comparable_score(top1_score, top1_score_kind)
     if answerability == "不能答":
         level = "low"
         if original == "部分能答" and score is not None:
-            reasons.insert(0, f"模型标为部分能答，但检索第一名分数 {score:.2f} 低于不能答兜底阈值，按不能答处理")
+            reasons.insert(
+                0,
+                f"模型标为部分能答，但检索第一名分数 {score:.2f} 低于不能答兜底阈值，按不能答处理",
+            )
         else:
             reasons.insert(0, "模型判定证据不能直接回答")
     elif answerability == "部分能答":
@@ -82,16 +89,24 @@ def confidence(
         elif score is None and top1_score_kind != CALIBRATED_SCORE_KIND:
             # 没有可比的精排分：只有一个信号，没法交叉验证，所以最多给中，也不算冲突。
             level = "medium"
-            reasons.insert(0, "模型判定能答；当前检索未启用精排，没有可比的分数做交叉验证，不给高置信")
+            reasons.insert(
+                0, "模型判定能答；当前检索未启用精排，没有可比的分数做交叉验证，不给高置信"
+            )
         else:
             level = "medium"
             shown = "无" if score is None else f"{score:.2f}"
             reasons.insert(0, f"模型判定能答，但检索第一名分数 {shown} 低于阈值，不给高置信")
             # 只记录题号、问句、分数和已校验引用路径，不写原文、密钥或证据正文。
-            refs = [f"{c.get('path', '')}:{c.get('start_line')}-{c.get('end_line')}" for c in citations]
+            refs = [
+                f"{c.get('path', '')}:{c.get('start_line')}-{c.get('end_line')}" for c in citations
+            ]
             conflict = True
             logging.getLogger(__name__).warning(
-                "answerability_conflict job=%s query=%s top1=%s citations=%s", job_id, query, score, refs
+                "answerability_conflict job=%s query=%s top1=%s citations=%s",
+                job_id,
+                query,
+                score,
+                refs,
             )
     else:
         # High is deliberately not inferred from citation count alone.

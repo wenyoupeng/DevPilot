@@ -324,3 +324,21 @@
 .rd-repo-panel:empty{display:none}
 .rd-repo-head{display:flex;align-items:center;gap:8px;font-size:11px}
 .rd-branch-list{display:flex;gap:6px;flex-wrap:wrap;max-height:104px;overflow:auto}
+.rd-requirements {
+ display: grid;
+ align-content: start;
+ gap: 1rem;
+}
+.rd-requirements [hidden] { display: none; }
+.rd-requirements h3, .rd-requirements p { margin: 0; }
+.rd-requirement-list, .rd-requirement-orders { display: grid; gap: .55rem; }
+.rd-requirement-list-row { display: flex; gap: .75rem; align-items: start; }
+.rd-requirement-list-row button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.rd-requirement-list-row > :last-child { flex-shrink: 0; }
+.rd-requirement-orders { grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); }
+.rd-requirement-order { display: grid; gap: .35rem; border-inline-start: 3px solid currentColor; padding: .55rem .75rem; }
+.rd-requirement-form, .rd-requirement-cases { display: grid; gap: .75rem; min-width: 0; }
+.rd-requirement-cases { border: 0; padding: 0; margin: 0; }
+.rd-requirement-case { min-width: 0; border: 1px solid var(--border, #d5dbe3); border-radius: .6rem; padding: .75rem; }
+.rd-requirement-case .form-grid { margin: .5rem 0; }
+.rd-requirement-spec { font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }

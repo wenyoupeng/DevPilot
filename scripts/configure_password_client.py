@@ -38,7 +38,9 @@ if modern:
 elif legacy:
     candidate = text[: legacy.start()] + block + "\n" + text[legacy.end() :]
 else:
-    raise SystemExit("Expected exactly one existing devpilot_kb or legacy wen_kb entry; nothing changed.")
+    raise SystemExit(
+        "Expected exactly one existing devpilot_kb or legacy wen_kb entry; nothing changed."
+    )
 after = tomllib.loads(candidate)
 if modern:
     old = before["mcp_servers"].pop("devpilot_kb")
@@ -56,7 +58,10 @@ servers["devpilot_kb"] = {
     "headers": {"Authorization": "${env:DEVPILOT_MCP_AUTH}"},
 }
 legacy_cursor = servers.get("wen_kb")
-if isinstance(legacy_cursor, dict) and legacy_cursor.get("url", "").split("?")[0] == "https://demo.example.com/mcp":
+if (
+    isinstance(legacy_cursor, dict)
+    and legacy_cursor.get("url", "").split("?")[0] == "https://demo.example.com/mcp"
+):
     servers.pop("wen_kb", None)
 shutil.copy2(target, target.with_name("config.before-password-mcp-" + stamp + ".toml"))
 if cursor.exists():

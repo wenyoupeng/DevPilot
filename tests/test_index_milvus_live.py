@@ -17,7 +17,9 @@ import types
 import pytest
 
 pymilvus = pytest.importorskip("pymilvus", reason="需要 pymilvus/milvus-lite")
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="真实 Milvus Lite 验收限隔离 Linux 环境")
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="真实 Milvus Lite 验收限隔离 Linux 环境"
+)
 
 from devpilot.knowledge import index_tasks, vectors
 from devpilot.knowledge.index_worker import Consumer
@@ -87,7 +89,9 @@ def test_second_process_cannot_open_milvus_dir(live_env):
     """
         % str(db_file)
     )
-    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
+    proc = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
+    )
     assert proc.returncode != 0 or "UNEXPECTED-OPEN-OK" not in proc.stdout
 
 
@@ -100,7 +104,11 @@ def test_consumer_consumes_task_on_real_store(live_env):
     db.close()
     kb = types.SimpleNamespace(raw=lambda p: DOC.encode())
     consumer = Consumer(
-        lambda c: kb, db_path=live_env["db"], embedder_for=lambda c: fake_embed, cfg_for=lambda c: {}, poll_s=0.1
+        lambda c: kb,
+        db_path=live_env["db"],
+        embedder_for=lambda c: fake_embed,
+        cfg_for=lambda c: {},
+        poll_s=0.1,
     )
     consumer.start()
     try:
@@ -135,7 +143,8 @@ def test_alias_swap_and_generation(live_env):
 
 
 @pytest.mark.skipif(
-    getattr(os, "geteuid", lambda: 0)() != 0 or not all(shutil.which(c) for c in ("useradd", "runuser", "setfacl")),
+    getattr(os, "geteuid", lambda: 0)() != 0
+    or not all(shutil.which(c) for c in ("useradd", "runuser", "setfacl")),
     reason="双用户 WAL/SHM 权限验收需要 root + useradd/runuser/setfacl",
 )
 def test_dual_user_task_db_wal_permissions(live_env, tmp_path):
@@ -154,8 +163,19 @@ def test_dual_user_task_db_wal_permissions(live_env, tmp_path):
 
     def as_user(user, code):
         return subprocess.run(
-            ["runuser", "-u", user, "--", "bash", "-c", "umask 0007; exec %s -c %s" % (sys.executable, repr(code))],
-            env={"KB_INDEX_TASK_DB": db, "PYTHONPATH": os.pathsep.join(sys.path[:1] + [os.path.abspath("src")])},
+            [
+                "runuser",
+                "-u",
+                user,
+                "--",
+                "bash",
+                "-c",
+                "umask 0007; exec %s -c %s" % (sys.executable, repr(code)),
+            ],
+            env={
+                "KB_INDEX_TASK_DB": db,
+                "PYTHONPATH": os.pathsep.join(sys.path[:1] + [os.path.abspath("src")]),
+            },
             capture_output=True,
             text=True,
             timeout=60,

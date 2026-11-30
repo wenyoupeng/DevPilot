@@ -30,10 +30,15 @@ def main():
     company = personal_company()
     repository = personal_repository()
     repo = Path(setting("PERSONAL_REPOSITORY_ROOT", "/opt/devpilot/" + repository))
-    if repo.is_symlink() or not (repo / ".git").is_dir() or not (repo / company / "00-知识库首页.md").is_file():
+    if (
+        repo.is_symlink()
+        or not (repo / ".git").is_dir()
+        or not (repo / company / "00-知识库首页.md").is_file()
+    ):
         raise ValueError("Prepare the private personal repository first")
     actual = subprocess.check_output(
-        ["runuser", "-u", "agentops", "--", "git", "-C", str(repo), "remote", "get-url", "origin"], text=True
+        ["runuser", "-u", "agentops", "--", "git", "-C", str(repo), "remote", "get-url", "origin"],
+        text=True,
     ).strip()
     if actual != knowledge_remote(repository):
         raise ValueError("Personal repository origin differs")
@@ -58,13 +63,28 @@ def main():
     inbox_root = Path(setting("INBOX_ROOT", "/var/lib/devpilot/inbox"))
     mirror = library_root / company
     inbox = inbox_root / company
-    subprocess.run(["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "2750", str(mirror)], check=True)
+    subprocess.run(
+        ["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "2750", str(mirror)], check=True
+    )
     service_user = setting("SERVICE_USER", "devpilot")
     subprocess.run(
-        ["setfacl", "-m", "u:" + service_user + ":rx", "-m", "d:u:" + service_user + ":rx", str(mirror)], check=True
+        [
+            "setfacl",
+            "-m",
+            "u:" + service_user + ":rx",
+            "-m",
+            "d:u:" + service_user + ":rx",
+            str(mirror),
+        ],
+        check=True,
     )
-    subprocess.run(["install", "-d", "-o", service_user, "-g", service_user, "-m", "2770", str(inbox)], check=True)
-    subprocess.run(["setfacl", "-m", "u:agentops:rwx", "-m", "d:u:agentops:rwx", str(inbox)], check=True)
+    subprocess.run(
+        ["install", "-d", "-o", service_user, "-g", service_user, "-m", "2770", str(inbox)],
+        check=True,
+    )
+    subprocess.run(
+        ["setfacl", "-m", "u:agentops:rwx", "-m", "d:u:agentops:rwx", str(inbox)], check=True
+    )
 
     suffix = hashlib.sha256(company.encode()).hexdigest()[:16]
     state = Path(setting("PERSONAL_EXPORT_STATE", "/var/lib/devpilot/export-" + suffix))
@@ -81,7 +101,10 @@ def main():
         ):
             raise ValueError("Personal sync state permissions differ")
     else:
-        subprocess.run(["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "700", str(state)], check=True)
+        subprocess.run(
+            ["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "700", str(state)],
+            check=True,
+        )
     subprocess.run(
         [
             "runuser",
@@ -101,7 +124,12 @@ def main():
     store = AuthStore(state_root, setting("AUTH_FILE", "/etc/devpilot/auth.json"))
     owner_name = personal_owner()
     owner = next(
-        (u for u in store.users() if u["username"] == owner_name and u["role"] == "admin" and u["enabled"]), None
+        (
+            u
+            for u in store.users()
+            if u["username"] == owner_name and u["role"] == "admin" and u["enabled"]
+        ),
+        None,
     )
     if not owner:
         raise ValueError("Personal workspace owner is unavailable")
@@ -113,11 +141,15 @@ def main():
     for name in (str(inbox_root / ".companies.json"), str(Path(state_root) / "previews.sqlite3")):
         os.chown(name, uid, gid)
 
-    logdir = Path(setting("PERSONAL_SYNC_LOG_DIR", "/home/agentops/.local/state/DevPilotKnowledgeSync"))
+    logdir = Path(
+        setting("PERSONAL_SYNC_LOG_DIR", "/home/agentops/.local/state/DevPilotKnowledgeSync")
+    )
     for part in (logdir, *logdir.parents):
         if part.is_symlink() or (part.exists() and not part.is_dir()):
             raise ValueError("Invalid sync log directory")
-    subprocess.run(["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "700", str(logdir)], check=True)
+    subprocess.run(
+        ["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "700", str(logdir)], check=True
+    )
     prior = subprocess.run(["crontab", "-u", "agentops", "-l"], capture_output=True, text=True)
     if prior.returncode not in (0, 1):
         raise ValueError("Cannot read sync schedule")

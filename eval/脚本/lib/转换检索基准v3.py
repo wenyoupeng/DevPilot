@@ -78,7 +78,8 @@ def main():
         "# hit 断言 hit_at_1/hit_at_3；no_result 断言 empty_results\n"
     )
     args.out.write_text(
-        header + yaml.safe_dump(tests, allow_unicode=True, sort_keys=False, width=200), encoding="utf-8"
+        header + yaml.safe_dump(tests, allow_unicode=True, sort_keys=False, width=200),
+        encoding="utf-8",
     )
     print(f"转换 {len(tests)} 题 → {args.out}")
 

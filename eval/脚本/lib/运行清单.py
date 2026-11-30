@@ -70,7 +70,12 @@ def mcp_call(auth, name, arguments, timeout=30):
     req = urllib.request.Request(
         MCP_URL + "/" + hashlib.sha256(arguments["knowledge_path"].encode()).hexdigest()[:16],
         data=json.dumps(
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            }
         ).encode(),
         headers={
             "Authorization": auth,
@@ -79,7 +84,9 @@ def mcp_call(auth, name, arguments, timeout=30):
             "MCP-Protocol-Version": "2025-11-25",
         },
     )
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+        req, timeout=timeout
+    ) as r:
         payload = json.loads(r.read(1024 * 1024))
     if payload.get("error"):
         raise ValueError(str(payload["error"])[:200])
@@ -102,7 +109,9 @@ def platform_version(auth):
             ORIGIN + "/client/connection?" + urllib.parse.urlencode({"knowledge_path": company}),
             headers={"Authorization": auth},
         )
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=20) as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+            req, timeout=20
+        ) as response:
             return json.load(response).get("version", "unavailable")
     except Exception:
         return "unavailable"
@@ -165,7 +174,9 @@ def summarize(result_json):
         "hit_at_3": round(sum(1 for x in hit_tests if x["named"]["hit_at_3"]) / len(hit_tests), 4)
         if hit_tests
         else None,
-        "hit_at_1": round(sum(1 for x in hit_tests if x["named"].get("hit_at_1")) / len(hit_tests), 4)
+        "hit_at_1": round(
+            sum(1 for x in hit_tests if x["named"].get("hit_at_1")) / len(hit_tests), 4
+        )
         if hit_tests
         else None,
         "latency_p50_ms": pct(lat, 50),
@@ -218,7 +229,9 @@ def main():
     ap.add_argument("--suite", default="检索")
     ap.add_argument("--test-set", type=Path, default=EVAL_ROOT / "测试集" / "基准集.yaml")
     ap.add_argument("--vault", type=Path, default=None)
-    ap.add_argument("--collect-remote", action="store_true", help="实际调用 kb_sync_status / 登录获取平台版本")
+    ap.add_argument(
+        "--collect-remote", action="store_true", help="实际调用 kb_sync_status / 登录获取平台版本"
+    )
     args = ap.parse_args()
 
     run_dir = args.run_dir
@@ -237,7 +250,11 @@ def main():
                 continue
 
     company = user_env("knowledgePath")
-    suffix = "" if company == "acme-travel" else "_" + hashlib.sha256(company.encode()).hexdigest()[:16].upper()
+    suffix = (
+        ""
+        if company == "acme-travel"
+        else "_" + hashlib.sha256(company.encode()).hexdigest()[:16].upper()
+    )
     auth = user_env("DEVPILOT_MCP_AUTH" + suffix) or user_env("WEN_KB_MCP_AUTH" + suffix)
     server_index, observed = {"status": "not_collected"}, None
     if args.collect_remote and re.fullmatch(r"Bearer kbm_[A-Za-z0-9_-]{43}", auth) and company:
@@ -262,7 +279,11 @@ def main():
     rows, metrics = summarize(args.result)
     cases = export_cases(json.loads(args.result.read_text(encoding="utf-8-sig")), run_id, company)
     metrics = aggregate(cases["cases"])
-    raw_rows = json.loads(args.result.read_text(encoding="utf-8-sig")).get("results", {}).get("results", [])
+    raw_rows = (
+        json.loads(args.result.read_text(encoding="utf-8-sig"))
+        .get("results", {})
+        .get("results", [])
+    )
     engine_config = []
     for row in raw_rows:
         metadata = row.get("metadata") or {}
@@ -291,15 +312,23 @@ def main():
         },
         "mcp_service_version": platform_version(auth) if args.collect_remote else "unavailable",
         "promptfoo_version": "0.124.1",
-        "node_version": subprocess.run(["node", "--version"], capture_output=True, timeout=15).stdout.decode().strip()
+        "node_version": subprocess.run(["node", "--version"], capture_output=True, timeout=15)
+        .stdout.decode()
+        .strip()
         or "unavailable",
         "metrics": metrics,
         "sanitized": True,
     }
-    (run_dir / "清单.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    (run_dir / "cases.json").write_text(json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8")
+    (run_dir / "清单.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    (run_dir / "cases.json").write_text(
+        json.dumps(cases, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
     write_summary_md(run_dir, manifest, rows, metrics)
-    print(f"清单与摘要已写入 {run_dir}；通过 {metrics['passed']}/{metrics['total']}，Hit@3={metrics['hit_at_3']}")
+    print(
+        f"清单与摘要已写入 {run_dir}；通过 {metrics['passed']}/{metrics['total']}，Hit@3={metrics['hit_at_3']}"
+    )
     return 0
 
 

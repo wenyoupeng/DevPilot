@@ -15,7 +15,13 @@ from devpilot.rd.delivery import (
     run_fixed_checks,
 )
 from devpilot.rd.executors import CodexProtocol, DevinAcpProtocol
-from devpilot.rd.images import BuiltImage, ImageCatalog, ImageInputs, TaskContainer, checkpoint_before_switch
+from devpilot.rd.images import (
+    BuiltImage,
+    ImageCatalog,
+    ImageInputs,
+    TaskContainer,
+    checkpoint_before_switch,
+)
 from devpilot.rd.worker import SavedExecution
 
 IMAGE_A = "sha256:" + "a" * 64
@@ -40,7 +46,9 @@ def test_image_reuses_equal_content_and_blocks_failed_rebuild(tmp_path):
         return IMAGE_A if len(built) == 1 else IMAGE_B
 
     def ensure(build=builder, **kwargs):
-        return catalog.ensure("personal", "project", inputs, build=build, inspect=lambda digest: digest, **kwargs)
+        return catalog.ensure(
+            "personal", "project", inputs, build=build, inspect=lambda digest: digest, **kwargs
+        )
 
     first = ensure()
     os.utime(dep, None)
@@ -57,8 +65,12 @@ def test_image_reuses_equal_content_and_blocks_failed_rebuild(tmp_path):
     next_image = ensure(retry=True)
     assert next_image.digest != first.digest and next_image.input_hash != first.input_hash
     with pytest.raises(ConflictError, match="保存和停止"):
-        checkpoint_before_switch(first, next_image, save_and_stop=lambda: SavedExecution(False, True))
-    assert checkpoint_before_switch(first, next_image, save_and_stop=lambda: SavedExecution(True, True))
+        checkpoint_before_switch(
+            first, next_image, save_and_stop=lambda: SavedExecution(False, True)
+        )
+    assert checkpoint_before_switch(
+        first, next_image, save_and_stop=lambda: SavedExecution(True, True)
+    )
 
 
 def test_cli_activity_drops_raw_commands_thoughts_and_sensitive_payloads():
@@ -77,8 +89,16 @@ def test_cli_activity_drops_raw_commands_thoughts_and_sensitive_payloads():
         )
     )
     assert codex.progress and codex.kind == "cli_command"
-    assert codex.payload == {"provider": "codex", "phase": "completed", "status": "completed", "exit_code": 0}
-    assert CodexProtocol.event('{"type":"item.completed","item":{"type":"reasoning","text":"hidden"}}') is None
+    assert codex.payload == {
+        "provider": "codex",
+        "phase": "completed",
+        "status": "completed",
+        "exit_code": 0,
+    }
+    assert (
+        CodexProtocol.event('{"type":"item.completed","item":{"type":"reasoning","text":"hidden"}}')
+        is None
+    )
     assert CodexProtocol.event('{"type":"thread.started"}') is None
     assert not CodexProtocol.event('{"type":"error","message":"sensitive"}').progress
     assert DevinAcpProtocol.event('{"method":"session/request_permission"}').requires_human
@@ -87,7 +107,9 @@ def test_cli_activity_drops_raw_commands_thoughts_and_sensitive_payloads():
             json.dumps(
                 {
                     "method": "session/update",
-                    "params": {"update": {"sessionUpdate": "agent_thought_chunk", "text": "hidden"}},
+                    "params": {
+                        "update": {"sessionUpdate": "agent_thought_chunk", "text": "hidden"}
+                    },
                 }
             )
         )
@@ -113,13 +135,18 @@ def test_checks_bind_execution_identity_and_delivery_requires_authorization():
     config = {"effective": {"check_commands": list(COMMANDS)}}
     calls = []
     check = run_fixed_checks(
-        config, identity=lambda: IDENTITY, execute=lambda cmd: calls.append(cmd) or 0, authorize=lambda: None
+        config,
+        identity=lambda: IDENTITY,
+        execute=lambda cmd: calls.append(cmd) or 0,
+        authorize=lambda: None,
     )
     assert check.identity == IDENTITY and check.passed and calls == list(COMMANDS)
     replacement = ExecutionIdentity(IDENTITY.sha, IMAGE_B, IDENTITY.cli_version)
     with pytest.raises(ConflictError, match="环境发生变化"):
         values = iter([IDENTITY, IDENTITY, replacement])
-        run_fixed_checks(config, identity=lambda: next(values), execute=lambda _: 0, authorize=lambda: None)
+        run_fixed_checks(
+            config, identity=lambda: next(values), execute=lambda _: 0, authorize=lambda: None
+        )
     base = dict(
         baseline_sha="b" * 40,
         identity=lambda: IDENTITY,
@@ -129,9 +156,22 @@ def test_checks_bind_execution_identity_and_delivery_requires_authorization():
         authorize=lambda: None,
     )
     assert deliver_task_branch(TASK, push_enabled=False, **base).status == "not_pushed"
-    assert deliver_task_branch(TASK, push_enabled=True, **{**base, "identity": lambda: replacement}).status == "blocked"
-    assert deliver_task_branch(TASK, push_enabled=True, **{**base, "baseline_sha": IDENTITY.sha}).status == "skipped"
-    assert deliver_task_branch(TASK, push_enabled=True, **{**base, "accepted": False}).status == "blocked"
+    assert (
+        deliver_task_branch(
+            TASK, push_enabled=True, **{**base, "identity": lambda: replacement}
+        ).status
+        == "blocked"
+    )
+    assert (
+        deliver_task_branch(
+            TASK, push_enabled=True, **{**base, "baseline_sha": IDENTITY.sha}
+        ).status
+        == "skipped"
+    )
+    assert (
+        deliver_task_branch(TASK, push_enabled=True, **{**base, "accepted": False}).status
+        == "blocked"
+    )
 
 
 def test_delivery_reply_loss_is_reconciled_and_knowledge_keeps_governance():
@@ -159,4 +199,7 @@ def test_delivery_reply_loss_is_reconciled_and_knowledge_keeps_governance():
     assert result.status == "pushed"
     assert deliver_task_branch(TASK, **options).status == "already_present"
     assert len(calls) == 1
-    assert knowledge_candidate(TASK, result, evidence, "fixture-report")["status"] == "awaiting_governance"
+    assert (
+        knowledge_candidate(TASK, result, evidence, "fixture-report")["status"]
+        == "awaiting_governance"
+    )

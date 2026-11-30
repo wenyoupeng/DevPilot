@@ -81,10 +81,10 @@ def posix_import_shim() -> None:
     if os.name == "posix" or "fcntl" in sys.modules:
         return
     fcntl = types.ModuleType("fcntl")
-    setattr(fcntl, "LOCK_EX", 0)
-    setattr(fcntl, "LOCK_NB", 0)
-    setattr(fcntl, "LOCK_UN", 0)
-    setattr(fcntl, "flock", lambda *args, **kwargs: None)
+    fcntl.LOCK_EX = 0
+    fcntl.LOCK_NB = 0
+    fcntl.LOCK_UN = 0
+    fcntl.flock = lambda *args, **kwargs: None
     sys.modules["fcntl"] = fcntl
 
 
@@ -175,7 +175,11 @@ def read_manifest(library: Path, company: str) -> dict[str, str]:
         raise SeedError(f"演示清单缺少 files 对象: {path}")
     result: dict[str, str] = {}
     for relative, item in files.items():
-        if not isinstance(relative, str) or not isinstance(item, dict) or not isinstance(item.get("sha256"), str):
+        if (
+            not isinstance(relative, str)
+            or not isinstance(item, dict)
+            or not isinstance(item.get("sha256"), str)
+        ):
             raise SeedError(f"演示清单条目格式无效: {path}: {relative!r}")
         digest = item["sha256"]
         if not digest or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
@@ -215,7 +219,9 @@ def write_manifest(library: Path, company: str, documents: dict[str, CorpusDocum
             for path, document in sorted(documents.items())
         },
     }
-    atomic_write(library / MANIFEST_NAME, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode())
+    atomic_write(
+        library / MANIFEST_NAME, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode()
+    )
 
 
 def copy_corpus(
@@ -298,11 +304,17 @@ def choose_admin(store: AuthStore, requested: str) -> str:
             raise SeedError(f"指定账号不是已启用的平台管理员: {requested}")
         return str(row["username"])
     row = next(
-        (user for user in users if user["role"] == "admin" and user["enabled"] and user["identity_version"] == 1),
+        (
+            user
+            for user in users
+            if user["role"] == "admin" and user["enabled"] and user["identity_version"] == 1
+        ),
         None,
     )
     if not row:
-        raise SeedError("状态库中没有已启用的平台管理员；请先创建 admin，或用 --admin-user 指定有效账号")
+        raise SeedError(
+            "状态库中没有已启用的平台管理员；请先创建 admin，或用 --admin-user 指定有效账号"
+        )
     return str(row["username"])
 
 
@@ -315,9 +327,13 @@ def register_demo_companies(state: Path, requested_admin: str) -> tuple[list[str
     return list(DEMO_COMPANIES), actor
 
 
-def build_company_index(default_root: Path, state: Path, company: str, rebuild: bool) -> dict[str, int]:
+def build_company_index(
+    default_root: Path, state: Path, company: str, rebuild: bool
+) -> dict[str, int]:
     if os.name != "posix":
-        raise IndexingUnavailable("向量索引依赖 POSIX dir_fd/O_NOFOLLOW 知识库运行时；当前平台仅执行复制与注册")
+        raise IndexingUnavailable(
+            "向量索引依赖 POSIX dir_fd/O_NOFOLLOW 知识库运行时；当前平台仅执行复制与注册"
+        )
     posix_import_shim()
     os.environ["KB_STATE"] = str(state)
     from devpilot.knowledge import vectors
@@ -391,7 +407,9 @@ def seed_demo(
             if exc.name not in OPTIONAL_VECTOR_MODULES:
                 raise
             result.index_status = "skipped-missing-vector-extra"
-            result.warnings.append(f"向量索引跳过：缺少可选依赖 {exc.name}；SQLite FTS5 懒加载回退仍可服务检索")
+            result.warnings.append(
+                f"向量索引跳过：缺少可选依赖 {exc.name}；SQLite FTS5 懒加载回退仍可服务检索"
+            )
         else:
             result.index_status = "rebuilt" if force else "indexed"
     return run
@@ -414,18 +432,32 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--company", choices=[*DEMO_COMPANIES, "all"], default="all")
-    parser.add_argument("--library-root", type=Path, help="每公司知识库目录的父目录；不是默认公司目录本身")
-    parser.add_argument("--state", type=Path, help="DEVPILOT_STATE/KB_STATE 状态目录，默认 /var/lib/devpilot")
-    parser.add_argument("--skip-index", action="store_true", help="只复制语料/注册公司，不执行向量索引")
-    parser.add_argument("--force", action="store_true", help="索引阶段执行 rebuild；文件复制仍按 SHA256 幂等")
-    parser.add_argument("--register", action="store_true", help="同时登记/更新两个演示公司及项目别名映射")
-    parser.add_argument("--admin-user", default="", help="执行登记的平台管理员；默认选择状态库中第一个已启用 admin")
+    parser.add_argument(
+        "--library-root", type=Path, help="每公司知识库目录的父目录；不是默认公司目录本身"
+    )
+    parser.add_argument(
+        "--state", type=Path, help="DEVPILOT_STATE/KB_STATE 状态目录，默认 /var/lib/devpilot"
+    )
+    parser.add_argument(
+        "--skip-index", action="store_true", help="只复制语料/注册公司，不执行向量索引"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="索引阶段执行 rebuild；文件复制仍按 SHA256 幂等"
+    )
+    parser.add_argument(
+        "--register", action="store_true", help="同时登记/更新两个演示公司及项目别名映射"
+    )
+    parser.add_argument(
+        "--admin-user", default="", help="执行登记的平台管理员；默认选择状态库中第一个已启用 admin"
+    )
     return parser
 
 
 def print_run(run: SeedRun, state: Path) -> None:
     if run.registered:
-        print(f"registration: companies={','.join(run.registered)} admin={run.admin_user} state={state}")
+        print(
+            f"registration: companies={','.join(run.registered)} admin={run.admin_user} state={state}"
+        )
     for result in run.results:
         print(
             f"[{result.company}] library={result.library} corpus={result.corpus} "

@@ -48,9 +48,13 @@ def test_build_uses_explicit_context_hash_and_actual_image_id(tmp_path):
         raise AssertionError(argv)
 
     store = RdStore(tmp_path / "rd")
-    host = DockerHost(("docker", "--context", "uat-fixture"), runner=runner, catalog=ImageCatalog(store))
+    host = DockerHost(
+        ("docker", "--context", "uat-fixture"), runner=runner, catalog=ImageCatalog(store)
+    )
     inputs = ImageInputs(project, "Dockerfile", ("requirements.txt",))
-    built = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
+    built = host.ensure_image(
+        "personal", "fixture", inputs, policy=policy(tmp_path), context=project
+    )
     assert built.digest == DIGEST and not built.reused
     build = next(argv for argv, _ in calls if "build" in argv)
     assert "--network" in build and build[build.index("--network") + 1] == "none"
@@ -58,13 +62,17 @@ def test_build_uses_explicit_context_hash_and_actual_image_id(tmp_path):
     assert all(kwargs["shell"] is False for _, kwargs in calls)
 
     calls.clear()
-    cached = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
+    cached = host.ensure_image(
+        "personal", "fixture", inputs, policy=policy(tmp_path), context=project
+    )
     assert cached.reused and len(calls) == 1
     assert calls[0][0][3:5] == ["image", "inspect"]
     assert calls[0][0][-1] == DIGEST
 
     (project / "requirements.txt").write_text("two", encoding="utf-8")
-    changed = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
+    changed = host.ensure_image(
+        "personal", "fixture", inputs, policy=policy(tmp_path), context=project
+    )
     assert not changed.reused
     assert sum("build" in argv for argv, _ in calls) == 1
 
@@ -87,7 +95,9 @@ def test_build_accepts_directory_dependency_and_rejects_missing(tmp_path):
 
     host = DockerHost(("docker",), runner=runner, catalog=ImageCatalog(RdStore(tmp_path / "rd")))
     inputs = ImageInputs(project, "Dockerfile", ("runtime-root",))
-    built = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
+    built = host.ensure_image(
+        "personal", "fixture", inputs, policy=policy(tmp_path), context=project
+    )
     assert built.digest == DIGEST and not built.reused
     assert any("build" in argv for argv in calls)
 
@@ -118,7 +128,9 @@ def test_run_is_detached_and_stop_wait_inspect_is_controllable(tmp_path):
 
     host = DockerHost(("docker",), runner=runner)
     image = type("Image", (), {"digest": DIGEST})()
-    handle = host.run(image, workspace, ("codex", "exec", "--json"), policy=policy(root), name="task-fixture")
+    handle = host.run(
+        image, workspace, ("codex", "exec", "--json"), policy=policy(root), name="task-fixture"
+    )
     assert handle.container_id == "container123"
     run = next(argv for argv, _ in calls if argv[1] == "run")
     assert "--detach" in run and "--privileged" not in run
@@ -237,7 +249,9 @@ def test_attached_container_scopes_mounts_environment_and_checkpoint(tmp_path):
             return Result(stdout="taskcontainer")
         if argv[1] == "inspect":
             return Result(
-                stdout=json.dumps({"Status": container_state["status"], "ExitCode": container_state["exit_code"]})
+                stdout=json.dumps(
+                    {"Status": container_state["status"], "ExitCode": container_state["exit_code"]}
+                )
             )
         if argv[1] == "stop":
             actions.append("stop")

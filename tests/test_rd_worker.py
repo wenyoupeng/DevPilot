@@ -31,7 +31,10 @@ def fixture(tmp_path):
     auth = AuthStore(tmp_path / "auth", tmp_path / "unused.json")
     admin = auth.identity(auth.create_user("fixture_admin", PASSWORD, "admin"))
     auth.configure_company_with_git(
-        admin["username"], COMPANY, {"fixture": "示例"}, {"示例": ["https://example.invalid/project/fixture.git"]}
+        admin["username"],
+        COMPANY,
+        {"fixture": "示例"},
+        {"示例": ["https://example.invalid/project/fixture.git"]},
     )
     auth.create_user("fixture_owner", PASSWORD, "owner", COMPANY, admin)
     project_id = auth.registered_git_projects("fixture_owner", COMPANY)[0]["id"]
@@ -161,7 +164,9 @@ def test_worker_does_not_release_without_a_checkpoint(tmp_path):
         lease_seconds=30,
         grace_seconds=5,
         heartbeat_seconds=1,
-        authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        authorize=lambda company, actor, project: authorize_rd_project(
+            auth, company, actor, project
+        ),
         handlers={"validate": lambda context: NodeResult(), "repository": local.repository},
         prepare=local.prepare,
         suspend=unavailable_checkpoint,
@@ -183,7 +188,9 @@ def test_worker_reconciles_quarantined_lease_and_resumes_task(tmp_path):
         COMPANY,
         task_id,
         node="validate",
-        auth_check=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        auth_check=lambda company, actor, project: authorize_rd_project(
+            auth, company, actor, project
+        ),
         lease=lease,
     )
     queue.recover_expired(COMPANY, now=queue.clock() + 60)
@@ -199,7 +206,9 @@ def test_worker_reconciles_quarantined_lease_and_resumes_task(tmp_path):
         lease_seconds=30,
         grace_seconds=5,
         heartbeat_seconds=1,
-        authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        authorize=lambda company, actor, project: authorize_rd_project(
+            auth, company, actor, project
+        ),
         handlers={"validate": lambda context: NodeResult(), "repository": local.repository},
         prepare=local.prepare,
         suspend=local.suspend,
@@ -226,7 +235,9 @@ def test_worker_reconciles_quarantined_lease_and_resumes_task(tmp_path):
     assert trace["task"]["status"] == "waiting_approval"
     assert trace["task"]["lease"]["fencing_token"] > lease["fencing_token"]
     fenced = next(
-        attempt for attempt in trace["attempts"] if attempt["node"] == "validate" and attempt["attempt_no"] == 1
+        attempt
+        for attempt in trace["attempts"]
+        if attempt["node"] == "validate" and attempt["attempt_no"] == 1
     )
     assert fenced["status"] == "failed" and "已停止" in fenced["error"]
 
@@ -240,7 +251,11 @@ def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp
     digest = "sha256:" + "a" * 64
 
     def git(*args):
-        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True).stdout.decode().strip()
+        return (
+            subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+            .stdout.decode()
+            .strip()
+        )
 
     def identity():
         return ExecutionIdentity(git("rev-parse", "HEAD"), digest, "protocol fixture")
@@ -278,11 +293,18 @@ def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp
 
     def fixed_checks(context):
         evidence = run_fixed_checks(
-            context.attempt["config"], identity=identity, execute=lambda command: 0, authorize=context.authorize
+            context.attempt["config"],
+            identity=identity,
+            execute=lambda command: 0,
+            authorize=context.authorize,
         )
         checks.append(evidence)
         report = local.artifacts.publish_bytes(
-            COMPANY, task_id, "test_report", b"check protocol fixture only", lease_token=context.lease["fencing_token"]
+            COMPANY,
+            task_id,
+            "test_report",
+            b"check protocol fixture only",
+            lease_token=context.lease["fencing_token"],
         )
         return NodeResult(
             evidence={
@@ -305,7 +327,9 @@ def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp
             authorize=context.authorize,
         )
         assert result.status == "not_pushed"
-        return NodeResult(status="skipped", evidence={"delivery_status": result.status, "reason": result.reason})
+        return NodeResult(
+            status="skipped", evidence={"delivery_status": result.status, "reason": result.reason}
+        )
 
     worker = Worker(
         store,
@@ -314,7 +338,9 @@ def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp
         lease_seconds=60,
         grace_seconds=5,
         heartbeat_seconds=1,
-        authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        authorize=lambda company, actor, project: authorize_rd_project(
+            auth, company, actor, project
+        ),
         handlers={
             "validate": lambda context: NodeResult(),
             "repository": local.repository,
@@ -322,7 +348,9 @@ def test_same_task_trace_with_real_local_git_and_execution_protocol_fixtures(tmp
             "execute": execute,
             "checks": fixed_checks,
             "delivery": delivery,
-            "knowledge": lambda context: NodeResult(status="skipped", evidence={"reason": "代码未推送，等待实际交付"}),
+            "knowledge": lambda context: NodeResult(
+                status="skipped", evidence={"reason": "代码未推送，等待实际交付"}
+            ),
             "cleanup": local.cleanup,
         },
         prepare=local.prepare,
@@ -404,7 +432,9 @@ def test_node_pause_suspends_attempt_and_releases_lease(tmp_path):
         lease_seconds=30,
         grace_seconds=5,
         heartbeat_seconds=1,
-        authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        authorize=lambda company, actor, project: authorize_rd_project(
+            auth, company, actor, project
+        ),
         handlers={"validate": paused},
         prepare=local.prepare,
         suspend=local.suspend,
@@ -491,7 +521,10 @@ def test_delivery_url_worker_project_uses_configured_remote(tmp_path):
     worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
     worker.delivery_remote = {"url": "git@example.com:acme/devpilot.git"}
     worker._git = lambda *args, **kwargs: pytest.fail("Worker 自身项目不应读取项目源克隆")
-    assert worker._delivery_url(_delivery_context("worker-project")) == "git@example.com:acme/devpilot.git"
+    assert (
+        worker._delivery_url(_delivery_context("worker-project"))
+        == "git@example.com:acme/devpilot.git"
+    )
 
 
 def test_delivery_url_other_project_reads_source_origin(tmp_path):
@@ -501,7 +534,10 @@ def test_delivery_url_other_project_reads_source_origin(tmp_path):
     source = worker.local.sources_root / "other-project"
     (source / ".git").mkdir(parents=True)
     worker._git = lambda args, cwd, *, check=True: "git@example.com:acme/one-page-resume.git"
-    assert worker._delivery_url(_delivery_context("other-project")) == "git@example.com:acme/one-page-resume.git"
+    assert (
+        worker._delivery_url(_delivery_context("other-project"))
+        == "git@example.com:acme/one-page-resume.git"
+    )
 
 
 def test_delivery_url_other_project_rejects_non_ssh_origin(tmp_path):

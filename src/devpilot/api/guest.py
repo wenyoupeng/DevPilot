@@ -64,7 +64,9 @@ def guest_token_usage_today(jobs):
     from devpilot.auth.guests import SHANGHAI, shanghai_day
 
     day = shanghai_day()
-    midnight = datetime.combine(datetime.fromtimestamp(time.time(), SHANGHAI).date(), dt_time.min, tzinfo=SHANGHAI)
+    midnight = datetime.combine(
+        datetime.fromtimestamp(time.time(), SHANGHAI).date(), dt_time.min, tzinfo=SHANGHAI
+    )
     total = 0
     with jobs.db() as db:
         rows = db.execute(
@@ -149,7 +151,11 @@ def guest_tool(web, tenants, session, name, args):
         return result
     if name == "kb_search":
         query = args.get("query", "")
-        limit, project, doc_type = args.get("limit", 0), args.get("project", ""), args.get("doc_type", "")
+        limit, project, doc_type = (
+            args.get("limit", 0),
+            args.get("project", ""),
+            args.get("doc_type", ""),
+        )
         if (
             not isinstance(query, str)
             or type(limit) is not int
@@ -182,7 +188,9 @@ async def guest_api(web, request, session, action, body, post):
     bound = session["company"]
     actor = session["actor"]
     requested = [
-        __import__("urllib.parse", fromlist=["unquote"]).unquote(request.headers.get("x-knowledge-path", "")),
+        __import__("urllib.parse", fromlist=["unquote"]).unquote(
+            request.headers.get("x-knowledge-path", "")
+        ),
         body.get("knowledge_path"),
         request.query_params.get("knowledge_path"),
     ]
@@ -195,7 +203,9 @@ async def guest_api(web, request, session, action, body, post):
         if action == "logout" and post:
             web.guests.revoke(request.cookies.get(web.guest_cookie))
             response = JSONResponse({"ok": True})
-            response.delete_cookie(web.guest_cookie, path="/", secure=web.secure, httponly=True, samesite="strict")
+            response.delete_cookie(
+                web.guest_cookie, path="/", secure=web.secure, httponly=True, samesite="strict"
+            )
             return response
         if action == "companies" and not post:
             info = next((c for c in web.store.companies() if c["name"] == bound), None)
@@ -206,7 +216,9 @@ async def guest_api(web, request, session, action, body, post):
             name, args = body.get("name"), body.get("arguments", {})
             if name not in READ_TOOLS or not isinstance(args, dict):
                 return forbidden()
-            return JSONResponse({"result": await run_in_threadpool(guest_tool, web, tenants, session, name, args)})
+            return JSONResponse(
+                {"result": await run_in_threadpool(guest_tool, web, tenants, session, name, args)}
+            )
         if action == "ai/enabled-models" and not post:
             return JSONResponse(web.jobs().enabled_models(bound))
         access = None
@@ -226,7 +238,11 @@ async def guest_api(web, request, session, action, body, post):
 
             def visible_job(row, conversation=False):
                 try:
-                    return authorized_job(conversation=row["id"]) if conversation else authorized_job(row["job_id"])
+                    return (
+                        authorized_job(conversation=row["id"])
+                        if conversation
+                        else authorized_job(row["job_id"])
+                    )
                 except ValueError:
                     return False
 
@@ -249,7 +265,10 @@ async def guest_api(web, request, session, action, body, post):
                     if used >= token_cap:
                         web.guests.refund(ip)
                         return JSONResponse(
-                            {"error": "今日访客演示用量已用完，明天再来试试", "guest": status_payload(web, session)},
+                            {
+                                "error": "今日访客演示用量已用完，明天再来试试",
+                                "guest": status_payload(web, session),
+                            },
                             429,
                         )
                 result = await run_in_threadpool(
@@ -283,16 +302,26 @@ async def guest_api(web, request, session, action, body, post):
             )
         if action == "ai/result" and not post:
             authorized_job(request.query_params.get("id", ""))
-            return JSONResponse(web.jobs().result(actor, request.query_params.get("id"), False, bound))
+            return JSONResponse(
+                web.jobs().result(actor, request.query_params.get("id"), False, bound)
+            )
         if action == "ai/conversations" and not post:
             return JSONResponse(
-                {"conversations": [r for r in web.jobs().conversations(actor, bound) if visible_job(r, True)]}
+                {
+                    "conversations": [
+                        r for r in web.jobs().conversations(actor, bound) if visible_job(r, True)
+                    ]
+                }
             )
         if action == "ai/history" and not post:
             authorized_job(conversation=request.query_params.get("id", ""))
-            return JSONResponse(web.jobs().history(actor, request.query_params.get("id", ""), bound))
+            return JSONResponse(
+                web.jobs().history(actor, request.query_params.get("id", ""), bound)
+            )
         if action == "ai/conversations/title" and post:
-            return JSONResponse(web.jobs().rename(actor, body.get("id", ""), body.get("title"), bound))
+            return JSONResponse(
+                web.jobs().rename(actor, body.get("id", ""), body.get("title"), bound)
+            )
         if action == "ai/conversations/delete" and post:
             return JSONResponse(web.jobs().delete_conversation(actor, body.get("id", ""), bound))
         if action == "ai/cancel" and post:
@@ -304,7 +333,9 @@ async def guest_api(web, request, session, action, body, post):
             authorized_job(ident)
             jobs = web.jobs()
             jobs.result(actor, ident, company=bound)
-            cursor = int(request.headers.get("last-event-id") or request.query_params.get("after", "0"))
+            cursor = int(
+                request.headers.get("last-event-id") or request.query_params.get("after", "0")
+            )
             if not 0 <= cursor < 2**63:
                 raise ValueError("无效事件编号")
             if web.streams.get(actor, 0) >= 2 or sum(web.streams.values()) >= 16:

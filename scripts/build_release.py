@@ -40,22 +40,38 @@ def build(employees=False, skills=False):
         if name == "index_tasks":
             body = "import runpy\nif __name__ == '__main__': runpy.run_module('devpilot.knowledge.index_tasks',run_name='__main__')\nelse:\n    from devpilot.knowledge.index_tasks import *\n"
         files[name + ".py"] = body.encode()
-    files["upgrade-workspace.sh"] = (ROOT / "ops/linux/upgrade-workspace.sh").read_text(encoding="utf-8").encode()
-    files["devpilot.service"] = (ROOT / "ops/linux/devpilot.service").read_text(encoding="utf-8").encode()
-    files["devpilot-ai.service"] = (ROOT / "ops/linux/devpilot-ai.service").read_text(encoding="utf-8").encode()
-    files["devpilot-ai.conf"] = (ROOT / "ops/linux/devpilot-ai.conf").read_text(encoding="utf-8").encode()
-    files["devpilot-indexing.conf"] = (ROOT / "ops/linux/devpilot-indexing.conf").read_text(encoding="utf-8").encode()
+    files["upgrade-workspace.sh"] = (
+        (ROOT / "ops/linux/upgrade-workspace.sh").read_text(encoding="utf-8").encode()
+    )
+    files["devpilot.service"] = (
+        (ROOT / "ops/linux/devpilot.service").read_text(encoding="utf-8").encode()
+    )
+    files["devpilot-ai.service"] = (
+        (ROOT / "ops/linux/devpilot-ai.service").read_text(encoding="utf-8").encode()
+    )
+    files["devpilot-ai.conf"] = (
+        (ROOT / "ops/linux/devpilot-ai.conf").read_text(encoding="utf-8").encode()
+    )
+    files["devpilot-indexing.conf"] = (
+        (ROOT / "ops/linux/devpilot-indexing.conf").read_text(encoding="utf-8").encode()
+    )
     files["devpilot-employee.service"] = (
         (ROOT / "ops/linux/devpilot-employee.service").read_text(encoding="utf-8").encode()
     )
     files["install-boss-employee.sh"] = (
         (ROOT / "ops/linux/install-boss-employee.sh").read_text(encoding="utf-8").encode()
     )
-    files["install-skills.sh"] = (ROOT / "ops/linux/install-skills.sh").read_text(encoding="utf-8").encode()
+    files["install-skills.sh"] = (
+        (ROOT / "ops/linux/install-skills.sh").read_text(encoding="utf-8").encode()
+    )
     files["devpilot-skills-sync.service"] = (
         (ROOT / "ops/linux/devpilot-skills-sync.service").read_text(encoding="utf-8").encode()
     )
-    for name in ("devpilot-proxy-control.service", "devpilot-proxy-control.socket", "install-proxy-control.sh"):
+    for name in (
+        "devpilot-proxy-control.service",
+        "devpilot-proxy-control.socket",
+        "install-proxy-control.sh",
+    ):
         files[name] = (ROOT / "ops/linux" / name).read_text(encoding="utf-8").encode()
     for name in (
         "JobWorker/image-context/Dockerfile",
@@ -67,7 +83,9 @@ def build(employees=False, skills=False):
         "JobWorker/install-rd-worker.sh",
     ):
         files[name] = (ROOT / name).read_text(encoding="utf-8").encode()
-    files["eval_archive.py"] = (ROOT / "eval/脚本/lib/eval_archive.py").read_text(encoding="utf-8").encode()
+    files["eval_archive.py"] = (
+        (ROOT / "eval/脚本/lib/eval_archive.py").read_text(encoding="utf-8").encode()
+    )
     manifest = {}
     for name, data in files.items():
         target = OUT / name
@@ -130,7 +148,8 @@ finally:shutil.rmtree(snapshot)
     (OUT / "root-command.txt").write_text(command, encoding="utf-8")
     if skills:
         (OUT / "prepare-skills-command.txt").write_text(
-            command.replace('python3 "$d/run.py"', 'python3 "$d/run.py" --prepare-skills-only'), encoding="utf-8"
+            command.replace('python3 "$d/run.py"', 'python3 "$d/run.py" --prepare-skills-only'),
+            encoding="utf-8",
         )
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"Release prepared: {len(files)} explicit files; launcher SHA256 {digest}")

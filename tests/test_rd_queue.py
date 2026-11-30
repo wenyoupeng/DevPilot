@@ -79,7 +79,10 @@ def test_unconfigured_queue_waits_for_workbench_settings(tmp_path):
     employee(store, "demo", "employee-demo")
     settings(store)
     created = task(store, "employee-demo", "after-setup")
-    assert queue.claim(COMPANY, "runner", lease_seconds=10, grace_seconds=2)["task_id"] == created["id"]
+    assert (
+        queue.claim(COMPANY, "runner", lease_seconds=10, grace_seconds=2)["task_id"]
+        == created["id"]
+    )
 
 
 def test_claim_requires_explicit_lease_timers_and_holds_both_capacities(tmp_path):
@@ -174,14 +177,20 @@ def test_pause_attempt_closes_attempt_before_human_and_rejects_late_fence(tmp_pa
     lease = queue.claim(COMPANY, "runner-a")
     attempt = queue.begin_attempt(lease, auth_check=lambda *_: True)
     human = queue.pause_attempt(
-        lease, attempt["id"], kind="sql_feedback", context={"sql": "SELECT 1"}, return_node="execute"
+        lease,
+        attempt["id"],
+        kind="sql_feedback",
+        context={"sql": "SELECT 1"},
+        return_node="execute",
     )
     assert human["kind"] == "sql_feedback"
     detail = store.task(COMPANY, created["id"])
     assert detail["attempts"][-1]["status"] == "paused"
     assert detail["status"] == "waiting_user"
     with pytest.raises(ConflictError):
-        store.begin_attempt(COMPANY, created["id"], lease_token=lease["fencing_token"], auth_check=lambda *_: True)
+        store.begin_attempt(
+            COMPANY, created["id"], lease_token=lease["fencing_token"], auth_check=lambda *_: True
+        )
 
 
 def test_reconcile_releases_quarantine_and_fences_old_generation(tmp_path):

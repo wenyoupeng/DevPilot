@@ -96,14 +96,16 @@ class Boss:
             if immediate:
                 self.bootstrap_used += 1
             self.last_request = time.monotonic()
-            self.request_times = [stamp for stamp in self.request_times if stamp > self.last_request - 60] + [
-                self.last_request
-            ]
+            self.request_times = [
+                stamp for stamp in self.request_times if stamp > self.last_request - 60
+            ] + [self.last_request]
 
     async def request(self, method, url, allow_unauth=False, **kwargs):
         self.rules.require(url, method)
         await self.pace()
-        response = await self.context.request.fetch(url, method=method, timeout=20000, max_redirects=0, **kwargs)
+        response = await self.context.request.fetch(
+            url, method=method, timeout=20000, max_redirects=0, **kwargs
+        )
         if response.status == 401 and allow_unauth:
             return {"code": 401, "zpData": {}}
         if response.status in (401, 403, 429):
@@ -116,7 +118,9 @@ class Boss:
         if not isinstance(data, dict):
             raise RuntimeError("站点响应格式变化")
         if data.get("code") in (31, 36, 37):
-            fault = Verification("BOSS 返回环境异常或安全验证（code " + str(data["code"]) + "）；已暂停，需人工处理")
+            fault = Verification(
+                "BOSS 返回环境异常或安全验证（code " + str(data["code"]) + "）；已暂停，需人工处理"
+            )
             fault.code = data["code"]
             raise fault
         return data
@@ -152,7 +156,12 @@ class Boss:
             await page.goto(
                 JOBS
                 + "?"
-                + urlencode({"query": self.params.get("keyword", "AI"), "city": self.params.get("city", "101010100")}),
+                + urlencode(
+                    {
+                        "query": self.params.get("keyword", "AI"),
+                        "city": self.params.get("city", "101010100"),
+                    }
+                ),
                 wait_until="commit",
                 timeout=45000,
             )
@@ -266,7 +275,10 @@ class Boss:
         if not image:
             raise Verification("未找到可用的官方登录二维码；页面可能需要人工验证，已暂停")
         self.tasks.update(
-            self.ident, "needs_login", "请使用 BOSS 官方 APP 扫码；扫码后点击“验证登录”，系统会重新检查会话", qr=image
+            self.ident,
+            "needs_login",
+            "请使用 BOSS 官方 APP 扫码；扫码后点击“验证登录”，系统会重新检查会话",
+            qr=image,
         )
         check = self.tasks.row(self.ident)["check_login"]
         refresh_at = time.monotonic()
@@ -279,15 +291,21 @@ class Boss:
             if qr_id and time.monotonic() - last_scan >= 4:
                 last_scan = time.monotonic()
                 try:
-                    state = await self.request("GET", SCANLOGIN + "?" + urlencode({"qrId": qr_id}), allow_unauth=True)
+                    state = await self.request(
+                        "GET", SCANLOGIN + "?" + urlencode({"qrId": qr_id}), allow_unauth=True
+                    )
                     if isinstance(state, dict) and state.get("login"):
                         pk = ""
                         try:
-                            pk = await self.page.evaluate('(document.querySelector("#page_key_name")||{}).value||""')
+                            pk = await self.page.evaluate(
+                                '(document.querySelector("#page_key_name")||{}).value||""'
+                            )
                         except Exception:
                             pass
                         await self.request(
-                            "GET", DISPATCH + "?" + urlencode({"qrId": qr_id, "pk": pk}), allow_unauth=True
+                            "GET",
+                            DISPATCH + "?" + urlencode({"qrId": qr_id, "pk": pk}),
+                            allow_unauth=True,
                         )
                     if await self.logged_in():
                         self.tasks.update(self.ident, "running", "登录会话已验证，开始采集")
@@ -304,7 +322,10 @@ class Boss:
                 if fresh:
                     image = fresh
                 self.tasks.update(
-                    self.ident, "needs_login", "扫码尚未形成有效网页会话；请确认官方 APP 登录状态或取消后重试", qr=image
+                    self.ident,
+                    "needs_login",
+                    "扫码尚未形成有效网页会话；请确认官方 APP 登录状态或取消后重试",
+                    qr=image,
                 )
             elif time.monotonic() - refresh_at > 45:
                 refresh_at = time.monotonic()
@@ -322,7 +343,12 @@ class Boss:
                     fresh = await self.qr_image(self.page)
                 if fresh and fresh != image:
                     image = fresh
-                    self.tasks.update(self.ident, "needs_login", "二维码已刷新，请用 BOSS 官方 APP 重新扫码", qr=image)
+                    self.tasks.update(
+                        self.ident,
+                        "needs_login",
+                        "二维码已刷新，请用 BOSS 官方 APP 重新扫码",
+                        qr=image,
+                    )
         raise LoginExpired("登录等待超过10分钟；未采集职位，请重新提交")
 
     async def collect(self, rows):
@@ -379,7 +405,9 @@ class Boss:
                 detail = ""
                 for attempt in range(3):
                     result = await self.call("GET", url, refreshes)
-                    detail = ((result.get("zpData") or {}).get("jobInfo") or {}).get("postDescription", "")
+                    detail = ((result.get("zpData") or {}).get("jobInfo") or {}).get(
+                        "postDescription", ""
+                    )
                     if result.get("code") == 0 and isinstance(detail, str) and detail.strip():
                         break
                     detail = ""
@@ -388,7 +416,8 @@ class Boss:
                 if detail:
                     rows.append(clean_row(item, detail, len(rows) + 1))
                     self.progress(
-                        f"已读取 {len(rows)}/{params['limit']} 条详情；检查 {candidates} 个职位", progress=len(rows)
+                        f"已读取 {len(rows)}/{params['limit']} 条详情；检查 {candidates} 个职位",
+                        progress=len(rows),
                     )
                 else:
                     failures += 1

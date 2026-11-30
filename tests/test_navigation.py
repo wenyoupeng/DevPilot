@@ -68,7 +68,9 @@ def test_nav_registry_ids_unique_and_categorized():
     assert len(ids) == 19, "expected 19 navigation entries, got %d" % len(ids)
     cats = set(re.findall(r"id:'([a-z]+)',label", _app_source().split("const NAV_ITEMS")[0]))
     item_cats = set(re.findall(r"cat:'([a-z]+)'", block))
-    assert item_cats <= cats | {"account"}, "items reference unknown categories: %s" % (item_cats - cats - {"account"})
+    assert item_cats <= cats | {"account"}, "items reference unknown categories: %s" % (
+        item_cats - cats - {"account"}
+    )
 
 
 def test_nav_views_match_page_titles():
@@ -104,11 +106,15 @@ def test_nav_storage_namespaced_per_user_and_company():
     assert "devpilot-nav-v1:" in src
     assert "_platform" in src, "admin namespace must be account-scoped, not company-scoped"
     assert "innerHTML" not in src, "nav.js must not build DOM via innerHTML"
-    assert ".style." not in src and "style=" not in src.replace("styles", ""), "nav.js must not mutate inline styles"
+    assert ".style." not in src and "style=" not in src.replace(
+        "styles", ""
+    ), "nav.js must not mutate inline styles"
 
 
 def test_web_storage_migrates_legacy_wen_keys():
     src = (WEB / "ui.js").read_text(encoding="utf-8")
     assert "const legacy='wen-'+key.slice('devpilot-'.length)" in src
     assert "storage.setItem(key,value);storage.removeItem(legacy)" in src
-    assert "wen-view" not in src and "wen-nav-v1:" not in (WEB / "nav.js").read_text(encoding="utf-8")
+    assert "wen-view" not in src and "wen-nav-v1:" not in (WEB / "nav.js").read_text(
+        encoding="utf-8"
+    )

@@ -16,7 +16,12 @@ class RevisionConflict(ValueError):
 
 
 def text(value, label, maximum, required=True):
-    if not isinstance(value, str) or len(value) > maximum or "\x00" in value or (required and not value.strip()):
+    if (
+        not isinstance(value, str)
+        or len(value) > maximum
+        or "\x00" in value
+        or (required and not value.strip())
+    ):
         raise ValueError(f"{label}需要有效文字，最多 {maximum} 字")
     return value.strip()
 
@@ -38,8 +43,12 @@ class Content:
             columns = {r[1] for r in db.execute("PRAGMA table_info(prompts)")}
             for name, default in [("scope", "public"), ("owner", ""), ("company", "")]:
                 if name not in columns:
-                    db.execute(f"ALTER TABLE prompts ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
-            db.execute("CREATE INDEX IF NOT EXISTS prompts_visibility ON prompts(scope,company,owner)")
+                    db.execute(
+                        f"ALTER TABLE prompts ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'"
+                    )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS prompts_visibility ON prompts(scope,company,owner)"
+            )
             todo_columns = {r[1] for r in db.execute("PRAGMA table_info(todos)")}
             if "resolution" not in todo_columns:
                 db.execute("ALTER TABLE todos ADD COLUMN resolution TEXT NOT NULL DEFAULT ''")
@@ -55,7 +64,9 @@ class Content:
                     [(*p, time.time()) for p in DEFAULT_PROMPTS],
                 )
                 db.execute("INSERT INTO content_meta VALUES('prompts-v1')")
-            if not db.execute("SELECT 1 FROM content_meta WHERE name='prompts-simple-v2'").fetchone():
+            if not db.execute(
+                "SELECT 1 FROM content_meta WHERE name='prompts-simple-v2'"
+            ).fetchone():
                 db.executemany("DELETE FROM prompts WHERE id=?", [(p,) for p in RETIRED_PROMPTS])
                 # Preserve review templates already edited by an administrator.
                 p = DEFAULT_PROMPTS[0]
@@ -64,7 +75,9 @@ class Content:
                     (*p[1:], time.time(), p[0]),
                 )
                 db.execute("INSERT INTO content_meta VALUES('prompts-simple-v2')")
-            if not db.execute("SELECT 1 FROM content_meta WHERE name='coding-prompts-20261111-v1'").fetchone():
+            if not db.execute(
+                "SELECT 1 FROM content_meta WHERE name='coding-prompts-20261111-v1'"
+            ).fetchone():
                 now = time.time()
                 db.executemany(
                     "INSERT OR IGNORE INTO prompts"
@@ -79,7 +92,9 @@ class Content:
                     (now,),
                 )
                 db.execute("INSERT INTO content_meta VALUES('coding-prompts-20261111-v1')")
-            if not db.execute("SELECT 1 FROM content_meta WHERE name='premium-prompts-20261111-v1'").fetchone():
+            if not db.execute(
+                "SELECT 1 FROM content_meta WHERE name='premium-prompts-20261111-v1'"
+            ).fetchone():
                 # Explicitly authorized catalog replacement across all scopes, once only.
                 # The release installer backs up this entire database before startup.
                 db.execute("DELETE FROM prompts")
@@ -107,22 +122,20 @@ class Content:
         company = user.get("company") or ""
         return (
             row["scope"] == "public"
-            or row["scope"] == "company"
-            and bool(company)
-            and row["company"] == company
-            or row["scope"] == "private"
-            and row["owner"] == user["username"]
-            and row["company"] == company
+            or (row["scope"] == "company" and bool(company) and row["company"] == company)
+            or (
+                row["scope"] == "private"
+                and row["owner"] == user["username"]
+                and row["company"] == company
+            )
         )
 
     @classmethod
     def editable(cls, row, user):
         return cls.readable(row, user) and (
             row["scope"] == "private"
-            or row["scope"] == "public"
-            and user["role"] == "admin"
-            or row["scope"] == "company"
-            and user["role"] == "owner"
+            or (row["scope"] == "public" and user["role"] == "admin")
+            or (row["scope"] == "company" and user["role"] == "owner")
         )
 
     def prompt_result(self, row, user):
@@ -143,13 +156,19 @@ class Content:
                 (company, user["username"], company),
             ).fetchall()
         rows = [r for r in rows if scope == "all" or r["scope"] == scope]
-        categories = [*PROMPT_CATEGORIES, *sorted({r["category"] for r in rows} - set(PROMPT_CATEGORIES))]
+        categories = [
+            *PROMPT_CATEGORIES,
+            *sorted({r["category"] for r in rows} - set(PROMPT_CATEGORIES)),
+        ]
         return {
             "items": [
                 self.prompt_result(r, user)
                 for r in rows
                 if (not category or r["category"] == category)
-                and (not query or query in (r["title"] + " " + r["summary"] + " " + r["body"]).casefold())
+                and (
+                    not query
+                    or query in (r["title"] + " " + r["summary"] + " " + r["body"]).casefold()
+                )
             ],
             "categories": categories,
         }
@@ -179,19 +198,20 @@ class Content:
                 scope = value.get("scope", "private")
                 if scope not in ("public", "company", "private"):
                     raise ValueError("无效的提示词范围")
-                if (
-                    scope == "public"
-                    and user["role"] != "admin"
-                    or scope == "company"
-                    and (user["role"] != "owner" or not company)
+                if (scope == "public" and user["role"] != "admin") or (
+                    scope == "company" and (user["role"] != "owner" or not company)
                 ):
-                    raise PermissionError("公共提示词由平台管理员维护，公司提示词由本公司负责人维护")
+                    raise PermissionError(
+                        "公共提示词由平台管理员维护，公司提示词由本公司负责人维护"
+                    )
                 stored_company = company if scope != "public" else ""
                 stored_owner = user["username"]
                 count = db.execute(
                     "SELECT count(*) FROM prompts WHERE scope=? AND company=?"
                     + (" AND owner=?" if scope == "private" else ""),
-                    (scope, stored_company, stored_owner) if scope == "private" else (scope, stored_company),
+                    (scope, stored_company, stored_owner)
+                    if scope == "private"
+                    else (scope, stored_company),
                 ).fetchone()[0]
                 if count >= 200:
                     raise ValueError("此范围的提示词已达 200 条上限")
@@ -199,7 +219,17 @@ class Content:
                 db.execute(
                     "INSERT INTO prompts(id,title,category,summary,body,revision,updated,scope,owner,company) "
                     "VALUES(?,?,?,?,?,1,?,?,?,?)",
-                    (ident, title, category, summary, body, time.time(), scope, stored_owner, stored_company),
+                    (
+                        ident,
+                        title,
+                        category,
+                        summary,
+                        body,
+                        time.time(),
+                        scope,
+                        stored_owner,
+                        stored_company,
+                    ),
                 )
             return self.prompt_result(self.row(db, "prompts", ident), user)
 
@@ -220,7 +250,10 @@ class Content:
         if not isinstance(ident, str) or len(ident) > 64:
             raise ValueError("记录编号无效")
         row = db.execute(
-            "SELECT * FROM " + table + " WHERE id=?" + (" AND owner=?" if owner is not None else ""),
+            "SELECT * FROM "
+            + table
+            + " WHERE id=?"
+            + (" AND owner=?" if owner is not None else ""),
             (ident, owner) if owner is not None else (ident,),
         ).fetchone()
         if not row:
@@ -251,7 +284,7 @@ class Content:
         status, priority = value.get("status", "pending"), value.get("priority", "normal")
         resolution = value.get("resolution", "")
         outcome_note = text(value.get("outcome_note", ""), "处理说明", 500, False)
-        if resolution not in ("", "skipped") or resolution == "skipped" and status != "done":
+        if resolution not in ("", "skipped") or (resolution == "skipped" and status != "done"):
             raise ValueError("无效的待办处理结果")
         if status not in ("pending", "doing", "done") or priority not in ("high", "normal", "low"):
             raise ValueError("无效的待办状态或优先级")
@@ -264,16 +297,42 @@ class Content:
                 problem = text(value.get("problem", row["problem"]), "解决什么问题", 10000, False)
                 db.execute(
                     "UPDATE todos SET title=?,notes=?,problem=?,status=?,priority=?,resolution=?,outcome_note=?,revision=revision+1,updated=? WHERE id=? AND owner=?",
-                    (title, notes, problem, status, priority, resolution, outcome_note, now, ident, owner),
+                    (
+                        title,
+                        notes,
+                        problem,
+                        status,
+                        priority,
+                        resolution,
+                        outcome_note,
+                        now,
+                        ident,
+                        owner,
+                    ),
                 )
             else:
-                if db.execute("SELECT count(*) FROM todos WHERE owner=?", (owner,)).fetchone()[0] >= 500:
+                if (
+                    db.execute("SELECT count(*) FROM todos WHERE owner=?", (owner,)).fetchone()[0]
+                    >= 500
+                ):
                     raise ValueError("待办数量已达 500 条上限，请先整理已完成事项")
                 ident = secrets.token_hex(16)
                 problem = text(value.get("problem", ""), "解决什么问题", 10000, False)
                 db.execute(
                     "INSERT INTO todos(id,owner,title,notes,problem,status,priority,revision,created,updated,resolution,outcome_note) VALUES(?,?,?,?,?,?,?,1,?,?,?,?)",
-                    (ident, owner, title, notes, problem, status, priority, now, now, resolution, outcome_note),
+                    (
+                        ident,
+                        owner,
+                        title,
+                        notes,
+                        problem,
+                        status,
+                        priority,
+                        now,
+                        now,
+                        resolution,
+                        outcome_note,
+                    ),
                 )
             return dict(self.row(db, "todos", ident, owner))
 

@@ -29,7 +29,12 @@ def main():
             report.update(
                 status="ok",
                 commit=synchronize(
-                    repo, "main", state, "personal", expected_repository=personal_repository(), namespace=company
+                    repo,
+                    "main",
+                    state,
+                    "personal",
+                    expected_repository=personal_repository(),
+                    namespace=company,
                 ),
             )
         except Exception:

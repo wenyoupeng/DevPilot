@@ -87,7 +87,9 @@ def company_library(tenants, owner, company):
 
 def decision_state(tenants, company, ident):
     with tenants.db() as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_decisions'").fetchone():
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_decisions'"
+        ).fetchone():
             return None
         row = db.execute(
             "SELECT result FROM review_decisions WHERE company=? AND proposal=?", (company, ident)
@@ -101,7 +103,10 @@ def decision_state(tenants, company, ident):
         kb = Knowledge(root, tenants.state, enforce_quota=False)
         record = history(kb, ident)
         if record:
-            result.update(status=record["status"], notice=record.get("notice", "审核已有终态，请刷新列表查看。"))
+            result.update(
+                status=record["status"],
+                notice=record.get("notice", "审核已有终态，请刷新列表查看。"),
+            )
             with tenants.db() as db:
                 columns = {r[1] for r in db.execute("PRAGMA table_info(review_decisions)")}
                 db.execute(
@@ -134,7 +139,9 @@ def publish_outbox(tenants, company, ident, result, packet):
 def recover_outbox(tenants):
     """Resume durable unpublished intents after a backend restart, without new consent."""
     with tenants.db() as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_decisions'").fetchone():
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='review_decisions'"
+        ).fetchone():
             return
         if "packet" not in {r[1] for r in db.execute("PRAGMA table_info(review_decisions)")}:
             return
@@ -151,7 +158,9 @@ def recover_outbox(tenants):
         except (OSError, ValueError):
             import logging
 
-            logging.getLogger(__name__).warning("Knowledge review outbox publication remains pending")
+            logging.getLogger(__name__).warning(
+                "Knowledge review outbox publication remains pending"
+            )
 
 
 def listing(tenants, owner, company):
@@ -175,7 +184,11 @@ def listing(tenants, owner, company):
         raw = optional(kb, PENDING + ident + ".md")
         if raw is None and record is None:
             continue
-        data = parse_draft(raw) if raw is not None else {"original_path": record.get("requested_path", "原建议已移除")}
+        data = (
+            parse_draft(raw)
+            if raw is not None
+            else {"original_path": record.get("requested_path", "原建议已移除")}
+        )
         pending = decision_state(tenants, company, ident)
         status = record["status"] if record else pending["status"] if pending else "pending_review"
         if status != "pending_review":
@@ -277,7 +290,8 @@ def decide(tenants, owner, company, ident, decision, proposal_sha256, original_s
             db.execute("ALTER TABLE review_decisions ADD COLUMN packet TEXT")
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT decision,result,packet FROM review_decisions WHERE company=? AND proposal=?", (company, ident)
+            "SELECT decision,result,packet FROM review_decisions WHERE company=? AND proposal=?",
+            (company, ident),
         ).fetchone()
         if row:
             if row[0] != decision:
@@ -290,7 +304,9 @@ def decide(tenants, owner, company, ident, decision, proposal_sha256, original_s
             current_sha = hashlib.sha256(current).hexdigest() if current is not None else ""
             if decision == "approve" and current_sha != original_sha256:
                 raise ValueError("目标文档已变化，请重新读取原文并提交新建议；本次未覆盖")
-            receipt = hashlib.sha256(json.dumps([company, ident], ensure_ascii=False).encode()).hexdigest()[:48]
+            receipt = hashlib.sha256(
+                json.dumps([company, ident], ensure_ascii=False).encode()
+            ).hexdigest()[:48]
             meta = {
                 "operation": "review",
                 "preview_id": receipt,
@@ -303,7 +319,12 @@ def decide(tenants, owner, company, ident, decision, proposal_sha256, original_s
                 "reviewer": owner,
                 "reviewed_at": time.time(),
             }
-            packet = "<!-- WEN_KB_SUBMISSION " + json.dumps(meta, ensure_ascii=False) + " -->\n" + data["content"]
+            packet = (
+                "<!-- WEN_KB_SUBMISSION "
+                + json.dumps(meta, ensure_ascii=False)
+                + " -->\n"
+                + data["content"]
+            )
             result = {
                 "status": "pending_publication",
                 "decision": decision,
@@ -346,7 +367,10 @@ def apply_decision(source, info, meta, content):
             backup = optional(source, "MCP收件箱/原文备份/" + receipt + ".md")
             intent = optional(source, CREATE_INTENTS + receipt + ".md")
             if current == content.encode() and (
-                (backup is not None and hashlib.sha256(backup).hexdigest() == meta["original_sha256"])
+                (
+                    backup is not None
+                    and hashlib.sha256(backup).hexdigest() == meta["original_sha256"]
+                )
                 or (not meta["original_sha256"] and intent is not None)
             ):
                 status = "applied"
@@ -431,7 +455,9 @@ def _apply_decision(source, info, meta, content):
             with source.directory(p[:-1]) as fd:
                 temp = ".review-" + secrets.token_hex(12)
                 try:
-                    f = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd)
+                    f = os.open(
+                        temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd
+                    )
                     with os.fdopen(f, "wb") as stream:
                         stream.write(new)
                         stream.flush()
@@ -448,14 +474,26 @@ def _apply_decision(source, info, meta, content):
                     except FileNotFoundError:
                         pass
         elif (
-            current == new and previous is not None and hashlib.sha256(previous).hexdigest() == draft["original_sha256"]
+            current == new
+            and previous is not None
+            and hashlib.sha256(previous).hexdigest() == draft["original_sha256"]
         ):
             status = "applied"  # Retry after source replacement but before recording its result.
         else:
             status = "version_conflict"
     record = {
         key: meta[key]
-        for key in ("proposal_id", "decision", "reviewer", "reviewed_at", "requested_path", "original_sha256")
+        for key in (
+            "proposal_id",
+            "decision",
+            "reviewer",
+            "reviewed_at",
+            "requested_path",
+            "original_sha256",
+        )
     }
     record.update(status=status, decision_id=receipt)
-    source.save(HISTORY + ident + ".md", MARKER + json.dumps(record, ensure_ascii=False) + " -->\n" + content)
+    source.save(
+        HISTORY + ident + ".md",
+        MARKER + json.dumps(record, ensure_ascii=False) + " -->\n" + content,
+    )

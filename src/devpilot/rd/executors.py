@@ -12,7 +12,11 @@ from dataclasses import dataclass
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9._:/-]{1,128}\Z")
 _STATUSES = frozenset({"pending", "in_progress", "completed", "failed", "declined", "cancelled"})
-_CODEX_ACTIVITY = {"command_execution": "command", "mcp_tool_call": "tool", "file_change": "file_change"}
+_CODEX_ACTIVITY = {
+    "command_execution": "command",
+    "mcp_tool_call": "tool",
+    "file_change": "file_change",
+}
 _CODEX_EVENTS = frozenset({"item.started", "item.updated", "item.completed"})
 
 

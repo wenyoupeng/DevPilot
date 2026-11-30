@@ -11,7 +11,9 @@ if __name__ == "__main__":
     parser.add_argument("provider", choices=["magpie", "deepseek", "zhipu", "custom"])
     parser.add_argument("--model", help="模型标识；API Key 使用隐藏输入，不作为命令参数")
     parser.add_argument("--base-url", help="magpie/custom 引擎的接口地址")
-    parser.add_argument("--api-style", choices=["openai", "anthropic"], default="openai", help="magpie 接口风格")
+    parser.add_argument(
+        "--api-style", choices=["openai", "anthropic"], default="openai", help="magpie 接口风格"
+    )
     args = parser.parse_args()
     try:
         events = []

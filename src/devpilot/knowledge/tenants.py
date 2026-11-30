@@ -28,7 +28,14 @@ def segment(value):
 
 class Tenants:
     def __init__(
-        self, store, root, inbox, state, legacy_check=lambda: False, company_check=lambda: None, guest_company=None
+        self,
+        store,
+        root,
+        inbox,
+        state,
+        legacy_check=lambda: False,
+        company_check=lambda: None,
+        guest_company=None,
     ):
         self.store, self.root, self.inbox, self.state = store, Path(root), Path(inbox), Path(state)
         self.legacy_check = legacy_check
@@ -70,7 +77,11 @@ class Tenants:
     def _registered_library(self, company, info):
         root = self.root if company == DEFAULT else self.root.parent / company
         kb = Knowledge(
-            root, self.state, enforce_quota=False, allowed_projects=set(info["projects"].values()), shared_read=True
+            root,
+            self.state,
+            enforce_quota=False,
+            allowed_projects=set(info["projects"].values()),
+            shared_read=True,
         )
         kb.company = company
         return kb
@@ -94,11 +105,16 @@ class Tenants:
     def retrieval_scope(self, owner, company):
         """Internal QA/index scope; platform chat rights never become MCP business rights."""
         company = segment(company)
-        if isinstance(owner, str) and owner.startswith("guest_") and self.guest_company(owner) is not None:
+        if (
+            isinstance(owner, str)
+            and owner.startswith("guest_")
+            and self.guest_company(owner) is not None
+        ):
             return self.guest_scope(owner, company)
         with self.store.db() as db:
             account = db.execute(
-                "SELECT role FROM users WHERE username=? AND enabled=1 AND identity_version=1", (owner,)
+                "SELECT role FROM users WHERE username=? AND enabled=1 AND identity_version=1",
+                (owner,),
             ).fetchone()
         if not account or account["role"] != "admin":
             return self.scope(owner, company)
@@ -212,8 +228,13 @@ class Tenants:
         _, meta = cls.metadata(content)
         allowed = {"bug", "investigation"} if kind == "case" else {kind}
         if meta.get("project") != parts(path)[1] or meta.get("type") not in allowed:
-            raise ValueError("元数据 project/type 与目标路径不一致；请保留预览返回的 content，或更正字段后重新预览。")
-        if meta.get("type") == "investigation" and meta.get("status") not in {"investigating", "blocked"}:
+            raise ValueError(
+                "元数据 project/type 与目标路径不一致；请保留预览返回的 content，或更正字段后重新预览。"
+            )
+        if meta.get("type") == "investigation" and meta.get("status") not in {
+            "investigating",
+            "blocked",
+        }:
             raise ValueError("排查记录必须标记 investigating 或 blocked，不能冒充已验证案例。")
         if meta.get("type") == "bug":
             if not meta.get("title", "").strip():
@@ -221,8 +242,14 @@ class Tenants:
             if meta.get("status") not in {"resolved", "已解决"}:
                 raise ValueError("正式故障案例必须已解决并验证")
             for heading in ["现象", "根因", "排查步骤", "解决方案", "验证结果", "适用范围", "来源"]:
-                match = re.search(r"^## " + heading + r"\s*\n(.+?)(?=^## |\Z)", content, re.M | re.S)
-                if not match or not match[1].strip() or match[1].strip() in {"待补充", "未知", "无", "未验证"}:
+                match = re.search(
+                    r"^## " + heading + r"\s*\n(.+?)(?=^## |\Z)", content, re.M | re.S
+                )
+                if (
+                    not match
+                    or not match[1].strip()
+                    or match[1].strip() in {"待补充", "未知", "无", "未验证"}
+                ):
                     raise ValueError("缺少有效章节：" + heading)
         for field in ["created", "updated"] if kind == "case" else ["updated"]:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", meta.get(field, "")):
@@ -233,7 +260,9 @@ class Tenants:
                 raise ValueError("日期不存在") from None
 
     def preview(self, owner, company, path, content, original=""):
-        if not isinstance(original, str) or (original and not re.fullmatch("[a-f0-9]{64}", original)):
+        if not isinstance(original, str) or (
+            original and not re.fullmatch("[a-f0-9]{64}", original)
+        ):
             raise ValueError("无效原文版本")
         company, info, kb = self.scope(owner, company)
         issued = time.time()
@@ -254,7 +283,11 @@ class Tenants:
         result["related_notes"] = related["matches"]
         if not original:
             for old in kb._notes():
-                if old != path and hashlib.sha256(kb.raw(old)).digest() == hashlib.sha256(content.encode()).digest():
+                if (
+                    old != path
+                    and hashlib.sha256(kb.raw(old)).digest()
+                    == hashlib.sha256(content.encode()).digest()
+                ):
                     raise ValueError("已有相同内容，请读取原文并提出修改建议")
         receipt = secrets.token_hex(24)
         with self.db() as db:
@@ -263,14 +296,23 @@ class Tenants:
             db.execute("DELETE FROM receipts WHERE expires<?", (time.time() - 30 * 86400,))
             if (
                 db.execute(
-                    "SELECT count(*) FROM receipts WHERE owner=? AND company=? AND result IS NULL", (owner, company)
+                    "SELECT count(*) FROM receipts WHERE owner=? AND company=? AND result IS NULL",
+                    (owner, company),
                 ).fetchone()[0]
                 >= 30
             ):
                 raise ValueError("当前账号预览过多，请等待过期后重试")
             db.execute(
                 "INSERT INTO receipts VALUES(?,?,?,?,?,?,?,NULL)",
-                (receipt, owner, company, path, hashlib.sha256(content.encode()).hexdigest(), original, issued + 900),
+                (
+                    receipt,
+                    owner,
+                    company,
+                    path,
+                    hashlib.sha256(content.encode()).hexdigest(),
+                    original,
+                    issued + 900,
+                ),
             )
         result.update(
             preview_id=receipt,
@@ -347,7 +389,8 @@ class Tenants:
                         "preview_id": preview_id,
                     }
                     db.execute(
-                        "UPDATE receipts SET result=? WHERE id=?", (json.dumps(result, ensure_ascii=False), preview_id)
+                        "UPDATE receipts SET result=? WHERE id=?",
+                        (json.dumps(result, ensure_ascii=False), preview_id),
                     )
                     return result
                 destination = "MCP收件箱/待审稿/" + preview_id + ".md"
@@ -359,7 +402,12 @@ class Tenants:
                 "original_sha256": original,
                 "content_sha256": hashlib.sha256(content.encode()).hexdigest(),
             }
-            packet = "<!-- WEN_KB_SUBMISSION " + json.dumps(envelope, ensure_ascii=False) + " -->\n" + content
+            packet = (
+                "<!-- WEN_KB_SUBMISSION "
+                + json.dumps(envelope, ensure_ascii=False)
+                + " -->\n"
+                + content
+            )
             queued = "MCP收件箱/提交/" + preview_id + ".md"
             with incoming.locked():
                 try:
@@ -376,5 +424,8 @@ class Tenants:
                 preview_id=preview_id,
                 notice="已提交收件箱，等待进入审核；尚未发布知识库或推送 Git。",
             )
-            db.execute("UPDATE receipts SET result=? WHERE id=?", (json.dumps(result, ensure_ascii=False), preview_id))
+            db.execute(
+                "UPDATE receipts SET result=? WHERE id=?",
+                (json.dumps(result, ensure_ascii=False), preview_id),
+            )
         return result

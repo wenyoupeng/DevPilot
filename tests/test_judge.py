@@ -40,7 +40,12 @@ def test_prompt_contains_profile_criteria_and_treats_job_as_data():
 
 def test_check_drops_fabricated_quotes():
     result = check(
-        answer(red_flags=[{"type": "加班暗示", "quote": "抗压能力强"}, {"type": "加班暗示", "quote": "每周六加班"}]),
+        answer(
+            red_flags=[
+                {"type": "加班暗示", "quote": "抗压能力强"},
+                {"type": "加班暗示", "quote": "每周六加班"},
+            ]
+        ),
         JOB,
     )  # 第二条原文里没有
     assert [f["quote"] for f in result["red_flags"]] == ["抗压能力强"]
@@ -50,7 +55,9 @@ def test_check_drops_fabricated_quotes():
 def test_high_risk_without_evidence_is_downgraded():
     # 你的任务：模型判了“高风险”，但它给的证据全是编造的（被 check 丢光了），
     # 这个“高”就没有依据。规则：此时把 overtime_risk 降为“中”。
-    result = check(answer(overtime_risk="高", red_flags=[{"type": "加班暗示", "quote": "每周六加班"}]), JOB)
+    result = check(
+        answer(overtime_risk="高", red_flags=[{"type": "加班暗示", "quote": "每周六加班"}]), JOB
+    )
     assert result["red_flags"] == []
     assert result["overtime_risk"] == "中"
 
@@ -66,7 +73,11 @@ REPORT = {
         {"case_id": "d", "jobName": "丁"},
     ],
 }
-VERDICTS = {"a": answer(verdict="不建议"), "b": answer(verdict="推荐"), "d": answer(verdict="一般")}  # c 还没有判断
+VERDICTS = {
+    "a": answer(verdict="不建议"),
+    "b": answer(verdict="推荐"),
+    "d": answer(verdict="一般"),
+}  # c 还没有判断
 
 
 def test_merge_attaches_judgement():
@@ -82,7 +93,12 @@ def test_merge_sorts_recommended_first():
 
 
 def test_merge_summary():
-    assert merge(REPORT, VERDICTS)["judge_summary"] == {"推荐": 1, "一般": 1, "不建议": 1, "未判断": 1}
+    assert merge(REPORT, VERDICTS)["judge_summary"] == {
+        "推荐": 1,
+        "一般": 1,
+        "不建议": 1,
+        "未判断": 1,
+    }
 
 
 def test_merge_is_pure():
@@ -106,10 +122,16 @@ def test_pipeline_queue_then_attach(tmp_path):
     task = tasks.submit(COMPANY, "wen", {"keyword": "AI应用", "request_id": "pipeline-1"})
     row = tasks.take()
     jobs = [
-        clean_row({"jobName": "甲", "brandName": "X", "salaryDesc": "18-25K"}, "负责开发。双休。", 1),
-        clean_row({"jobName": "乙", "brandName": "Y", "salaryDesc": "20-30K"}, "要求抗压能力强。", 2),
+        clean_row(
+            {"jobName": "甲", "brandName": "X", "salaryDesc": "18-25K"}, "负责开发。双休。", 1
+        ),
+        clean_row(
+            {"jobName": "乙", "brandName": "Y", "salaryDesc": "20-30K"}, "要求抗压能力强。", 2
+        ),
     ]
-    result = queue_judgements(tasks, row, build(jobs, row and __import__("json").loads(row["parameters"])), inbox)
+    result = queue_judgements(
+        tasks, row, build(jobs, row and __import__("json").loads(row["parameters"])), inbox
+    )
     assert result["judge_pending"] == 2
     tasks.update(task["id"], "completed", "完成", result=result)
 
@@ -118,7 +140,11 @@ def test_pipeline_queue_then_attach(tmp_path):
     request = inbox.claim({COMPANY}) if "乙" not in request["prompt"] else request
     inbox.finish(
         request["id"],
-        result=answer(verdict="不建议", overtime_risk="高", red_flags=[{"type": "加班暗示", "quote": "抗压能力强"}]),
+        result=answer(
+            verdict="不建议",
+            overtime_risk="高",
+            red_flags=[{"type": "加班暗示", "quote": "抗压能力强"}],
+        ),
     )
     attach_judgements(tasks, inbox)
 

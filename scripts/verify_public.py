@@ -22,7 +22,8 @@ if not authorization and os.name == "nt":
 if not authorization or not authorization.startswith("Bearer kbm_"):
     raise SystemExit("Install the Key client first; no credential printed.")
 opener = urllib.request.build_opener(
-    urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ssl.create_default_context())
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPSHandler(context=ssl.create_default_context()),
 )
 
 
@@ -65,6 +66,8 @@ assert set(names) == {
 }
 print("Trusted HTTPS + authenticated MCP tool listing: OK")
 print("Available tools:", ", ".join(names))
-result = request("tools/call", {"name": "kb_list", "arguments": {"limit": 2, "knowledge_path": "acme-travel"}})
+result = request(
+    "tools/call", {"name": "kb_list", "arguments": {"limit": 2, "knowledge_path": "acme-travel"}}
+)
 assert not result["result"].get("isError")
 print("Knowledge read tool call: OK")

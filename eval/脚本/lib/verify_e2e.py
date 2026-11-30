@@ -139,12 +139,17 @@ def main():
 
     # 降级证据：embed_query 不可用时应落 fallback_lexical
     orig = vectors.embed_query
-    vectors.embed_query = lambda *a, **k: (_ for _ in ()).throw(vectors.BailianUnavailable("注入故障"))
+    vectors.embed_query = lambda *a, **k: (_ for _ in ()).throw(
+        vectors.BailianUnavailable("注入故障")
+    )
     cfg = company_config(company)
     cfg["mode"] = "hybrid"
     fallback = retrieve(kb, questions[0]["query"], limit=5, config=cfg)
     vectors.embed_query = orig
-    report["fallback"] = {"mode": fallback.get("retrieval_mode"), "matches": len(fallback["matches"])}
+    report["fallback"] = {
+        "mode": fallback.get("retrieval_mode"),
+        "matches": len(fallback["matches"]),
+    }
     print("降级验证:", report["fallback"], flush=True)
 
     report["index"] = stats

@@ -13,7 +13,9 @@ from devpilot.knowledge import bridge, retrieval
 from devpilot.knowledge.context import retrieve_context
 from devpilot.knowledge.core import Knowledge
 
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX knowledge runtime and Unix peer credentials")
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="POSIX knowledge runtime and Unix peer credentials"
+)
 
 
 def write_note(root, name, text):
@@ -40,13 +42,23 @@ def test_section_reading_preserves_original_line_numbers_and_citations(tmp_path)
     job = {"kind": "ask", "question": "连接池", "start_date": "", "end_date": "", "work_notes": ""}
 
     def infer(*args):
-        return {"markdown": "检查连接池 [0:8-8]", "citations": [], "missing_information": [], "answerability": "能答"}
+        return {
+            "markdown": "检查连接池 [0:8-8]",
+            "citations": [],
+            "missing_information": [],
+            "answerability": "能答",
+        }
 
     answer = process_job(job, infer=infer, retrieve=lambda *_: result, validate=lambda *_: [False])
     assert answer["citations"][0]["excerpt"] == "8: 检查连接池耗尽。"
 
     def forged(*args):
-        return {"markdown": "未提供的前文 [0:2-2]", "citations": [], "missing_information": [], "answerability": "能答"}
+        return {
+            "markdown": "未提供的前文 [0:2-2]",
+            "citations": [],
+            "missing_information": [],
+            "answerability": "能答",
+        }
 
     with pytest.raises(ValueError, match="未提供"):
         process_job(job, infer=forged, retrieve=lambda *_: result, validate=lambda *_: [False])
@@ -111,7 +123,11 @@ def claimed_job(server, owner="qa_viewer", company="acme-travel"):
     # Fixtures use an explicitly configured synthetic model; no inference is invoked.
     jobs.settings({"provider": "magpie", "magpie_api_key": "test"}, company=company)
     jobs.submit(
-        owner, "ask", question="连接池", company=company, access_scope=server.store.access_scope(owner, company)
+        owner,
+        "ask",
+        question="连接池",
+        company=company,
+        access_scope=server.store.access_scope(owner, company),
     )
     return jobs, jobs.claim()
 
@@ -140,7 +156,11 @@ def test_job_bridge_uses_same_company_config_and_search_as_mcp(accounts, monkeyp
     assert bridge.job_context(jobs, server.store, server.tenants, versions) == [False]
     write_note(server.kb.root, result["sources"][0]["path"], "# 连接池\n已经修改。")
     assert bridge.job_context(jobs, server.store, server.tenants, versions) == [True]
-    for extra in ({"knowledge_path": "别家公司"}, {"path": "../outside.md"}, {"config": {"mode": "lexical"}}):
+    for extra in (
+        {"knowledge_path": "别家公司"},
+        {"path": "../outside.md"},
+        {"config": {"mode": "lexical"}},
+    ):
         with pytest.raises(ValueError):
             bridge.job_context(jobs, server.store, server.tenants, dict(args, **extra))
     with pytest.raises(ValueError):
@@ -168,7 +188,10 @@ def test_company_project_change_invalidates_old_retrieval_lease(accounts):
     server, _, _ = accounts
     jobs, job = claimed_job(server)
     with server.store.db() as db:
-        db.execute("UPDATE companies SET projects=? WHERE name=?", (json.dumps({"only": "only"}), job["company"]))
+        db.execute(
+            "UPDATE companies SET projects=? WHERE name=?",
+            (json.dumps({"only": "only"}), job["company"]),
+        )
     with pytest.raises(ValueError, match="项目配置已变化"):
         bridge.job_context(
             jobs,
@@ -244,7 +267,13 @@ async def test_real_unix_socket_client_and_cleanup(tmp_path, monkeypatch):
 
     def dispatch(request):
         calls.append(request)
-        return {"sources": [], "retrieval_mode": "hybrid", "bounded": False, "scanned_notes": 0, "retrieval": {}}
+        return {
+            "sources": [],
+            "retrieval_mode": "hybrid",
+            "bounded": False,
+            "scanned_notes": 0,
+            "retrieval": {},
+        }
 
     job = {"id": "a" * 32, "claim_token": "b" * 32}
     async with bridge.serve(path, dispatch):
@@ -283,7 +312,9 @@ async def test_socket_client_retries_a_brief_startup_gap(tmp_path, monkeypatch):
             await asyncio.sleep(0.5)
 
     server = asyncio.create_task(delayed_server())
-    result = await asyncio.to_thread(bridge.request_context, {"id": "a" * 32, "claim_token": "b" * 32}, "连接池")
+    result = await asyncio.to_thread(
+        bridge.request_context, {"id": "a" * 32, "claim_token": "b" * 32}, "连接池"
+    )
     assert result["retrieval_mode"] == "hybrid"
     await server
 
@@ -311,7 +342,9 @@ async def test_malformed_json_response_becomes_task_error(tmp_path, monkeypatch,
     server = await asyncio.start_unix_server(malformed, str(path))
     try:
         with pytest.raises(ValueError, match="暂时不可用|无效证据"):
-            await asyncio.to_thread(bridge.request_context, {"id": "a" * 32, "claim_token": "b" * 32}, "连接池")
+            await asyncio.to_thread(
+                bridge.request_context, {"id": "a" * 32, "claim_token": "b" * 32}, "连接池"
+            )
     finally:
         server.close()
         await server.wait_closed()
@@ -379,7 +412,9 @@ async def test_admin_index_build_uses_flat_config_and_registered_scope(accounts,
         return {"indexed": len(paths)}
 
     monkeypatch.setattr(vectors, "build_index", build)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         signed = await login(client, "qa_platform")
         result = await client.post(
             "/api/admin/retrieval/index",
@@ -402,11 +437,18 @@ def test_platform_chat_retrieval_does_not_grant_mcp_business_access(accounts):
         "ask",
         question="连接池",
         company=company,
-        access_scope={"projects": sorted(set(info["projects"].values())), "shared_read": True, "unrestricted": True},
+        access_scope={
+            "projects": sorted(set(info["projects"].values())),
+            "shared_read": True,
+            "unrestricted": True,
+        },
     )
     job = jobs.claim()
     result = bridge.job_context(
-        jobs, server.store, server.tenants, {"job_id": job["id"], "claim_token": job["claim_token"], "query": "连接池"}
+        jobs,
+        server.store,
+        server.tenants,
+        {"job_id": job["id"], "claim_token": job["claim_token"], "query": "连接池"},
     )
     assert result["sources"][0]["path"] == "项目/finance/故障案例/连接池.md"
     with pytest.raises(ValueError, match="无权访问"):
@@ -415,5 +457,8 @@ def test_platform_chat_retrieval_does_not_grant_mcp_business_access(accounts):
         db.execute("UPDATE users SET enabled=0 WHERE username='qa_platform'")
     with pytest.raises(ValueError):
         bridge.job_context(
-            jobs, server.store, server.tenants, {"job_id": job["id"], "claim_token": job["claim_token"], "sources": []}
+            jobs,
+            server.store,
+            server.tenants,
+            {"job_id": job["id"], "claim_token": job["claim_token"], "sources": []},
         )

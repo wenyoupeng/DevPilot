@@ -33,7 +33,9 @@ def seeded(tmp_path_factory):
     library, state = base / "library", base / "state"
     state.mkdir()
     module = load_seed_module()
-    rc = module.main(["--company", "all", "--library-root", str(library), "--state", str(state), "--skip-index"])
+    rc = module.main(
+        ["--company", "all", "--library-root", str(library), "--state", str(state), "--skip-index"]
+    )
     assert rc == 0
     return module, library, state
 
@@ -152,7 +154,9 @@ def test_cross_tenant_isolation_hotel_cannot_see_travel(seeded):
     module, library, state = seeded
     kb = knowledge(module, library, state, "acme-hotel")
     hits = paths(search(kb, "OrderCreditService ERR_CREDIT_LOCK_TIMEOUT"))
-    assert not any("order-core" in p or "gateway-infra" in p or "devpilot-arch" in p for p in hits), hits
+    assert not any(
+        "order-core" in p or "gateway-infra" in p or "devpilot-arch" in p for p in hits
+    ), hits
 
 
 def test_identifier_recall_hotel(seeded):

@@ -76,7 +76,13 @@ def main():
     try:
         setup = remote(SETUP, {"username": username, "password": password})
         created = True
-        print("验收账号已创建（仅personal）；模型：" + setup["provider"] + " / " + str(setup["model"]), flush=True)
+        print(
+            "验收账号已创建（仅personal）；模型："
+            + setup["provider"]
+            + " / "
+            + str(setup["model"]),
+            flush=True,
+        )
 
         def api(path, body=None):
             response = (
@@ -87,7 +93,11 @@ def main():
             data = response.json()
             if response.status_code != 200:
                 raise RuntimeError(
-                    path + "：HTTP " + str(response.status_code) + " " + str(data.get("error", "请求失败"))
+                    path
+                    + "：HTTP "
+                    + str(response.status_code)
+                    + " "
+                    + str(data.get("error", "请求失败"))
                 )
             return data
 
@@ -194,7 +204,10 @@ def main():
             patch.object(
                 install,
                 "profile",
-                return_value={"knowledge_path": COMPANY, "credential_env": "DEVPILOT_SKILLS_ACCEPTANCE_KEY"},
+                return_value={
+                    "knowledge_path": COMPANY,
+                    "credential_env": "DEVPILOT_SKILLS_ACCEPTANCE_KEY",
+                },
             ),
             patch.object(install, "user_env", return_value="Bearer " + key["token"]),
             redirect_stdout(io.StringIO()),
@@ -223,12 +236,16 @@ def main():
             "gitee_pushed": True,
             "local_helper_verified": True,
         }
-        Path(args.output).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        Path(args.output).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         print(json.dumps(report, ensure_ascii=False), flush=True)
     finally:
         if active_job:
             try:
-                client.post("/api/admin/skill-factory/cancel", headers=headers, json={"job_id": active_job})
+                client.post(
+                    "/api/admin/skill-factory/cancel", headers=headers, json={"job_id": active_job}
+                )
             except httpx.HTTPError:
                 pass
         client.close()

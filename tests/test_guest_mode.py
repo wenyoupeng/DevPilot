@@ -38,7 +38,9 @@ def service(tmp_path, monkeypatch):
     sys.modules.pop("devpilot.api.server", None)
     module = importlib.import_module("devpilot.api.server")
     pid = module.store.create_user("qa_platform", PASS, "admin")
-    module.store.configure_company("qa_platform", "acme-travel", {"order-core": "order-core", "finance": "finance"})
+    module.store.configure_company(
+        "qa_platform", "acme-travel", {"order-core": "order-core", "finance": "finance"}
+    )
     module.store.configure_company("qa_platform", "acme-hotel", {"channel-hub": "channel-hub"})
     actor = module.store.identity(pid)
     owner = module.store.create_user("qa_owner", PASS, "owner", "acme-travel", actor)
@@ -48,7 +50,9 @@ def service(tmp_path, monkeypatch):
 
 async def login(c, username="qa_viewer", password=PASS):
     return await c.post(
-        "/api/admin/login", headers={"Origin": ORIGIN}, json={"username": username, "password": password}
+        "/api/admin/login",
+        headers={"Origin": ORIGIN},
+        json={"username": username, "password": password},
     )
 
 
@@ -64,7 +68,9 @@ def csrf_headers(data):
 @pytest.mark.asyncio
 async def test_mode_off(service):
     module, owner, viewer = service
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
+    ) as c:
         assert (await guest_login(c)).status_code == 404
         data = (await c.get("/api/admin/session")).json()
         assert data["guest_mode"] is False and data["user"] is None
@@ -78,14 +84,19 @@ async def test_mode_off(service):
 async def test_login_companies_and_switch(service, monkeypatch):
     module, owner, viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
+    ) as c:
         session = (await c.get("/api/admin/session")).json()
         assert session["guest_mode"] is True
         r = await guest_login(c)
         assert r.status_code == 200
         data = r.json()
         assert data["user"]["role"] == "guest" and data["user"]["company"] == "acme-travel"
-        assert data["user"]["username"].startswith("guest_") and data["user"]["account_type"] == "guest"
+        assert (
+            data["user"]["username"].startswith("guest_")
+            and data["user"]["account_type"] == "guest"
+        )
         assert data["guest"]["company"] == "acme-travel"
         assert data["guest"]["companies"] == ["acme-travel", "acme-hotel"]
         assert data["guest"]["remaining"] == 10
@@ -100,7 +111,8 @@ async def test_login_companies_and_switch(service, monkeypatch):
             r = await guest_login(c2)
             first_actor = r.json()["user"]["username"]
             first_cookie = (
-                r.cookies.get("devpilot_guest") or r.headers["set-cookie"].split("devpilot_guest=")[1].split(";")[0]
+                r.cookies.get("devpilot_guest")
+                or r.headers["set-cookie"].split("devpilot_guest=")[1].split(";")[0]
             )
             r2 = await guest_login(c2, "acme-hotel")
             assert r2.status_code == 200
@@ -118,7 +130,9 @@ async def test_login_companies_and_switch(service, monkeypatch):
 async def test_session_guest_identity(service, monkeypatch):
     module, owner, viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
+    ) as c:
         assert (await guest_login(c)).status_code == 200
         data = (await c.get("/api/admin/session")).json()
         assert data["user"]["role"] == "guest" and data["guest"]["company"] == "acme-travel"
@@ -194,7 +208,9 @@ FORBIDDEN_POST = [
 async def test_forbidden_actions(service, monkeypatch):
     module, owner, viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
+    ) as c:
         r = await guest_login(c)
         headers = csrf_headers(r.json())
         for action in FORBIDDEN_GET:
@@ -208,7 +224,9 @@ async def test_forbidden_actions(service, monkeypatch):
             if response.status_code == 403:
                 assert response.json().get("guest") is True, action
         # Cross-company knowledge_path is refused in headers, body and query.
-        assert (await c.get("/api/admin/companies", headers={"X-Knowledge-Path": "acme-hotel"})).status_code == 403
+        assert (
+            await c.get("/api/admin/companies", headers={"X-Knowledge-Path": "acme-hotel"})
+        ).status_code == 403
         response = await c.post(
             "/api/admin/tool",
             headers=headers,
@@ -219,9 +237,13 @@ async def test_forbidden_actions(service, monkeypatch):
         # SkillTraffic never honors the guest cookie: unchanged 401 before admin dispatch.
         for action in ("skills/catalog", "skills/create", "skill-factory/tasks"):
             assert (await c.get("/api/admin/" + action)).status_code == 401
-            assert (await c.post("/api/admin/" + action, headers=headers, json={})).status_code == 401
+            assert (
+                await c.post("/api/admin/" + action, headers=headers, json={})
+            ).status_code == 401
         # CSRF is enforced for guest POSTs.
-        bad = await c.post("/api/admin/logout", headers={"Origin": ORIGIN, "X-CSRF-Token": "wrong"}, json={})
+        bad = await c.post(
+            "/api/admin/logout", headers={"Origin": ORIGIN, "X-CSRF-Token": "wrong"}, json={}
+        )
         assert bad.status_code == 403
 
 
@@ -229,7 +251,9 @@ async def test_forbidden_actions(service, monkeypatch):
 async def test_allowed_reads_and_tools(service, monkeypatch):
     module, owner, viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
+    ) as c:
         r = await guest_login(c)
         headers = csrf_headers(r.json())
         status = (await c.get("/api/admin/guest/status")).json()
@@ -262,7 +286,9 @@ async def test_allowed_reads_and_tools(service, monkeypatch):
             ("kb_search", {"query": "超时", "limit": 5}),
             ("kb_read", {"path": "00-知识库首页.md"}),
         ]:
-            response = await c.post("/api/admin/tool", headers=headers, json={"name": name, "arguments": args})
+            response = await c.post(
+                "/api/admin/tool", headers=headers, json={"name": name, "arguments": args}
+            )
             assert response.status_code == 200, (name, response.text)
             assert response.json()["result"]
         # Archives are served to guests.
@@ -272,7 +298,12 @@ async def test_allowed_reads_and_tools(service, monkeypatch):
         full = await c.get("/api/admin/rd/demo-archives/" + ident)
         assert full.status_code == 200
         archive = full.json()["archive"]
-        assert archive["demo_archive"] is True and archive["nodes"] and archive["wiretap"] and archive["diff"]
+        assert (
+            archive["demo_archive"] is True
+            and archive["nodes"]
+            and archive["wiretap"]
+            and archive["diff"]
+        )
         assert (await c.get("/api/admin/rd/demo-archives/no-such-archive")).status_code == 404
 
 
@@ -304,7 +335,9 @@ async def test_rate_limits_and_normal_bypass(service, monkeypatch):
             assert response.status_code == 200, response.text
         assert len(calls) == 2 and all(actor.startswith("guest_") for actor in calls)
         response = await c.post(
-            "/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "第三次", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers,
+            json={"kind": "ask", "question": "第三次", "source": "chat"},
         )
         assert response.status_code == 429 and len(calls) == 2
         assert "用完" in response.json()["error"] and response.json()["guest"]["remaining"] == 0
@@ -315,11 +348,15 @@ async def test_rate_limits_and_normal_bypass(service, monkeypatch):
         assert r.json()["guest"]["remaining"] == 1
         headers2 = csrf_headers(r.json())
         response = await c2.post(
-            "/api/admin/ai/jobs", headers=headers2, json={"kind": "ask", "question": "全局第三", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers2,
+            json={"kind": "ask", "question": "全局第三", "source": "chat"},
         )
         assert response.status_code == 200
         response = await c2.post(
-            "/api/admin/ai/jobs", headers=headers2, json={"kind": "ask", "question": "全局第四", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers2,
+            json={"kind": "ask", "question": "全局第四", "source": "chat"},
         )
         assert response.status_code == 429 and len(calls) == 3
     # Normal users are unaffected by guest limits even beyond the caps.
@@ -328,7 +365,9 @@ async def test_rate_limits_and_normal_bypass(service, monkeypatch):
         r = await login(c3)
         headers3 = csrf_headers(r.json())
         response = await c3.post(
-            "/api/admin/ai/jobs", headers=headers3, json={"kind": "ask", "question": "普通账号提问", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers3,
+            json={"kind": "ask", "question": "普通账号提问", "source": "chat"},
         )
         assert response.status_code == 200, response.text
 
@@ -343,7 +382,9 @@ async def test_refund_on_submit_failure(service, monkeypatch):
         headers = csrf_headers(r.json())
         before = r.json()["guest"]["remaining"]
         response = await c.post(
-            "/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers,
+            json={"kind": "ask", "question": "", "source": "chat"},
         )
         assert response.status_code == 400
         status = (await c.get("/api/admin/guest/status")).json()
@@ -360,7 +401,9 @@ async def test_daily_token_cap(service, monkeypatch):
         r = await guest_login(c)
         headers = csrf_headers(r.json())
         first = await c.post(
-            "/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "首问", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers,
+            json={"kind": "ask", "question": "首问", "source": "chat"},
         )
         assert first.status_code == 200, first.text
         import time as time_module
@@ -372,7 +415,9 @@ async def test_daily_token_cap(service, monkeypatch):
                 (time_module.time(), result, first.json()["job_id"]),
             )
         # A normal user's finished job with usage must not count toward the guest cap.
-        normal = module.ai_jobs().submit("qa_owner", "ask", "普通账号问题", company="acme-travel", source="chat")
+        normal = module.ai_jobs().submit(
+            "qa_owner", "ask", "普通账号问题", company="acme-travel", source="chat"
+        )
         with module.ai_jobs().db() as db:
             db.execute(
                 "UPDATE jobs SET status='done',finished=?,result=? WHERE id=?",
@@ -380,11 +425,15 @@ async def test_daily_token_cap(service, monkeypatch):
             )
         remaining_before = (await c.get("/api/admin/guest/status")).json()["guest"]["remaining"]
         second = await c.post(
-            "/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "再问", "source": "chat"}
+            "/api/admin/ai/jobs",
+            headers=headers,
+            json={"kind": "ask", "question": "再问", "source": "chat"},
         )
         assert second.status_code == 429 and "用量" in second.json()["error"]
         # The ask valve is refunded when the token cap refuses the request.
-        assert (await c.get("/api/admin/guest/status")).json()["guest"]["remaining"] == remaining_before
+        assert (await c.get("/api/admin/guest/status")).json()["guest"][
+            "remaining"
+        ] == remaining_before
 
 
 @pytest.mark.asyncio
@@ -404,10 +453,25 @@ async def test_idor_isolation(service, monkeypatch):
     if True:
         jobs = module.ai_jobs()
         scope = {"projects": ["finance", "order-core"], "shared_read": True, "unrestricted": True}
-        job_a = jobs.submit(actor_a, "ask", "访客A的问题", "", "", "", "", "", "acme-travel", "chat", "", scope)
-        job_b = jobs.submit(actor_b, "ask", "访客B的问题", "", "", "", "", "", "acme-travel", "chat", "", scope)
+        job_a = jobs.submit(
+            actor_a, "ask", "访客A的问题", "", "", "", "", "", "acme-travel", "chat", "", scope
+        )
+        job_b = jobs.submit(
+            actor_b, "ask", "访客B的问题", "", "", "", "", "", "acme-travel", "chat", "", scope
+        )
         job_user = jobs.submit(
-            "qa_viewer", "ask", "普通用户的问题", "", "", "", "", "", "acme-travel", "chat", "", scope
+            "qa_viewer",
+            "ask",
+            "普通用户的问题",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "acme-travel",
+            "chat",
+            "",
+            scope,
         )
         assert job_a["conversation_id"] != job_b["conversation_id"]
 
@@ -416,7 +480,11 @@ async def test_idor_isolation(service, monkeypatch):
                 response = await client.get(path)
             else:
                 response = await client.post(path, headers=headers, json=body or {})
-            assert response.status_code in (400, 403, 404), (path, response.status_code, response.text)
+            assert response.status_code in (400, 403, 404), (
+                path,
+                response.status_code,
+                response.text,
+            )
             return response
 
         # Guest B cannot read or mutate guest A's or the normal user's jobs/conversations.
@@ -426,7 +494,13 @@ async def test_idor_isolation(service, monkeypatch):
             await denied(c_b, headers_b, "get", "/api/admin/ai/history?id=" + conv)
             await denied(c_b, headers_b, "get", "/api/admin/ai/events?id=" + jid)
             await denied(c_b, headers_b, "post", "/api/admin/ai/cancel", {"id": jid})
-            await denied(c_b, headers_b, "post", "/api/admin/ai/conversations/title", {"id": conv, "title": "x"})
+            await denied(
+                c_b,
+                headers_b,
+                "post",
+                "/api/admin/ai/conversations/title",
+                {"id": conv, "title": "x"},
+            )
             await denied(c_b, headers_b, "post", "/api/admin/ai/conversations/delete", {"id": conv})
         # Own job remains readable for A.
         own = await c_a.get("/api/admin/ai/result?id=" + job_a["job_id"])
@@ -472,7 +546,9 @@ async def test_guest_scope_isolation(service, monkeypatch):
 async def test_normal_roles_regression_with_mode_on(service, monkeypatch):
     module, owner, viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
+    ) as c:
         # Normal login still works and normal payloads only gain the additive guest_mode field.
         r = await login(c, "qa_owner")
         assert r.status_code == 200

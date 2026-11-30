@@ -92,7 +92,9 @@ def _safe_error(message: str) -> ArtifactError:
 def _validate_company_task(company: Any, task_id: Any) -> tuple[str, str]:
     if not isinstance(company, str) or not company.strip():
         raise ValueError("公司标识无效")
-    if not isinstance(task_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task_id):
+    if not isinstance(task_id, str) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", task_id
+    ):
         raise ValueError("任务标识无效")
     return company, task_id
 
@@ -266,7 +268,9 @@ def _open_regular(
     try:
         fd = os.open(path, flags)
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & _REPARSE_POINT):
+        if not stat.S_ISREG(info.st_mode) or bool(
+            getattr(info, "st_file_attributes", 0) & _REPARSE_POINT
+        ):
             raise ArtifactIntegrityError("产物文件不可用")
         if expected_size is not None and int(info.st_size) != int(expected_size):
             raise ArtifactIntegrityError("产物文件校验失败")
@@ -321,7 +325,7 @@ def _record(row: Any) -> dict[str, Any]:
 class ArtifactLease:
     """A ref-counted artifact lease used by downloads and restores."""
 
-    _owner: "ArtifactStore"
+    _owner: ArtifactStore
     company: str
     task_id: str
     artifact_id: str
@@ -346,7 +350,7 @@ class ArtifactLease:
 
     close = release
 
-    def __enter__(self) -> "ArtifactLease":
+    def __enter__(self) -> ArtifactLease:
         if self._released:
             raise ArtifactConflict("产物引用已经释放")
         return self
@@ -555,7 +559,11 @@ class ArtifactStore:
     ) -> dict[str, Any]:
         company, task_id = _validate_company_task(company, task_id)
         kind = _validate_kind(kind)
-        expected = _validate_sha256(expected_sha256, label="expected_sha256") if expected_sha256 is not None else None
+        expected = (
+            _validate_sha256(expected_sha256, label="expected_sha256")
+            if expected_sha256 is not None
+            else None
+        )
         artifact_id = self._new_id()
         filename = artifact_id + ".blob"
         relative = f"{self._scope_key(company, task_id)}/{filename}"
@@ -575,7 +583,19 @@ class ArtifactStore:
                 expires_at = self._retention_expiry(db, task)
                 db.execute(
                     "INSERT INTO rd_artifacts(id,task_id,kind,path,sha256,size,status,ref_count,expires_at,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    (artifact_id, task_id, kind, relative, expected or "", 0, "publishing", 0, expires_at, now, now),
+                    (
+                        artifact_id,
+                        task_id,
+                        kind,
+                        relative,
+                        expected or "",
+                        0,
+                        "publishing",
+                        0,
+                        expires_at,
+                        now,
+                        now,
+                    ),
                 )
                 self.store._event(
                     db,
@@ -587,14 +607,20 @@ class ArtifactStore:
                 )
             task_dir = self._task_scope(company, task_id)
             final = task_dir / filename
-            fd, stage_name = tempfile.mkstemp(prefix=f".{artifact_id}.", suffix=".part", dir=task_dir)
+            fd, stage_name = tempfile.mkstemp(
+                prefix=f".{artifact_id}.", suffix=".part", dir=task_dir
+            )
             stage = Path(stage_name)
             _assert_no_reparse(stage)
             with os.fdopen(fd, "wb") as destination:
                 size, digest = _copy_hashed(source, destination)
             if expected is not None and digest != expected:
                 self._mark_publish_failed(
-                    company, task_id, artifact_id, reason="checksum_mismatch", lease_token=lease_token
+                    company,
+                    task_id,
+                    artifact_id,
+                    reason="checksum_mismatch",
+                    lease_token=lease_token,
                 )
                 raise ArtifactIntegrityError("产物sha256不匹配")
             _fsync_directory(task_dir)
@@ -633,7 +659,11 @@ class ArtifactStore:
             raise
         except (OSError, ValueError, TypeError) as exc:
             self._mark_publish_failed(
-                company, task_id, artifact_id, reason="filesystem_or_transaction", lease_token=lease_token
+                company,
+                task_id,
+                artifact_id,
+                reason="filesystem_or_transaction",
+                lease_token=lease_token,
             )
             raise _safe_error("产物发布失败") from exc
         finally:
@@ -759,7 +789,9 @@ class ArtifactStore:
 
         return self.acquire_download(company, task_id, artifact_id)
 
-    def open(self, company: str, task_id: str, artifact_id: str, *, public: bool = False) -> _OpenedArtifact:
+    def open(
+        self, company: str, task_id: str, artifact_id: str, *, public: bool = False
+    ) -> _OpenedArtifact:
         lease = self._acquire(company, task_id, artifact_id)
         if public and lease.record["kind"] not in PUBLIC_ARTIFACT_KINDS:
             lease.release()
@@ -815,7 +847,9 @@ class ArtifactStore:
                     raise ArtifactPathError("恢复目标不能是符号链接或 junction")
                 if not overwrite:
                     raise ArtifactConflict("恢复目标已存在")
-            fd, stage_name = tempfile.mkstemp(prefix=".rd-restore-", suffix=".part", dir=target.parent)
+            fd, stage_name = tempfile.mkstemp(
+                prefix=".rd-restore-", suffix=".part", dir=target.parent
+            )
             stage = Path(stage_name)
             with os.fdopen(fd, "wb") as destination_stream, lease.open() as source_stream:
                 size, digest = _copy_hashed(source_stream, destination_stream)
@@ -838,7 +872,9 @@ class ArtifactStore:
                     pass
             lease.release()
 
-    def _mark_delete_failed(self, company: str, task_id: str, artifact_id: str, error: str = "") -> None:
+    def _mark_delete_failed(
+        self, company: str, task_id: str, artifact_id: str, error: str = ""
+    ) -> None:
         with self.store._tx() as db:
             row = db.execute(
                 "SELECT * FROM rd_artifacts WHERE id=? AND task_id=?",
@@ -859,7 +895,9 @@ class ArtifactStore:
                 node="cleanup",
             )
 
-    def _finalize_delete(self, company: str, task_id: str, artifact_id: str, path: Path) -> bool | None:
+    def _finalize_delete(
+        self, company: str, task_id: str, artifact_id: str, path: Path
+    ) -> bool | None:
         # Recheck runner ownership immediately before the filesystem mutation.
         # A terminal status can be committed just before a quarantine update;
         # in that race, leave ``deleting`` for a later reconciler pass.
@@ -996,7 +1034,9 @@ class ArtifactStore:
             )
         return "failed"
 
-    def _remove_orphan_atomically(self, candidate: Path, relative: str, current: float, age: float) -> str:
+    def _remove_orphan_atomically(
+        self, candidate: Path, relative: str, current: float, age: float
+    ) -> str:
         """Recheck ownership while holding SQLite's write transaction."""
 
         with self.store._tx() as db:
@@ -1005,7 +1045,12 @@ class ArtifactStore:
                     "SELECT status FROM rd_artifacts WHERE path=?",
                     (relative,),
                 ).fetchone()
-                if row and row["status"] in {"available", "publishing", "deleting", "delete_failed"}:
+                if row and row["status"] in {
+                    "available",
+                    "publishing",
+                    "deleting",
+                    "delete_failed",
+                }:
                     return "indexed"
             else:
                 scope = relative.split("/", 1)[0]
@@ -1101,7 +1146,9 @@ class ArtifactStore:
             if path.name == "__invalid_artifact_path__":
                 self._mark_delete_failed(company, task_id, artifact_id, "索引路径无效")
                 result["failed"] += 1
-            elif (delete_result := self._finalize_delete(company, task_id, artifact_id, path)) is True:
+            elif (
+                delete_result := self._finalize_delete(company, task_id, artifact_id, path)
+            ) is True:
                 result["expired"] += 1
             elif delete_result is None:
                 result["skipped"] += 1
@@ -1166,7 +1213,9 @@ class ArtifactStore:
                         active_staging_scopes.add(str(row["path"]).split("/", 1)[0])
                         result["skipped"] += 1
                         continue
-                    pending_publish.append((row["task_company"], row["task_id"], row["id"], row, path))
+                    pending_publish.append(
+                        (row["task_company"], row["task_id"], row["id"], row, path)
+                    )
                     continue
                 if status not in {"deleting", "delete_failed"}:
                     continue
@@ -1178,7 +1227,11 @@ class ArtifactStore:
         for item_company, task_id, artifact_id, row, path in pending_publish:
             if path.name == "__invalid_artifact_path__":
                 self._mark_publish_failed(
-                    item_company, task_id, artifact_id, reason="invalid_index_path", lease_token=None
+                    item_company,
+                    task_id,
+                    artifact_id,
+                    reason="invalid_index_path",
+                    lease_token=None,
                 )
                 recovered = "failed"
             else:
@@ -1196,7 +1249,9 @@ class ArtifactStore:
             if path.name == "__invalid_artifact_path__":
                 self._mark_delete_failed(item_company, task_id, artifact_id, "索引路径无效")
                 result["failed"] += 1
-            elif (delete_result := self._finalize_delete(item_company, task_id, artifact_id, path)) is True:
+            elif (
+                delete_result := self._finalize_delete(item_company, task_id, artifact_id, path)
+            ) is True:
                 result["expired"] += 1
             elif delete_result is None:
                 result["skipped"] += 1
@@ -1204,7 +1259,9 @@ class ArtifactStore:
                 result["failed"] += 1
 
         _assert_directory(self.root)
-        for directory, subdirectories, filenames in os.walk(self.root, topdown=True, followlinks=False):
+        for directory, subdirectories, filenames in os.walk(
+            self.root, topdown=True, followlinks=False
+        ):
             directory_path = Path(directory)
             if _is_reparse_or_symlink(directory_path):
                 subdirectories[:] = []
@@ -1248,6 +1305,7 @@ class ArtifactStore:
 
 
 __all__ = [
+    "PUBLIC_ARTIFACT_KINDS",
     "ArtifactConflict",
     "ArtifactError",
     "ArtifactForbidden",
@@ -1256,5 +1314,4 @@ __all__ = [
     "ArtifactNotFound",
     "ArtifactPathError",
     "ArtifactStore",
-    "PUBLIC_ARTIFACT_KINDS",
 ]

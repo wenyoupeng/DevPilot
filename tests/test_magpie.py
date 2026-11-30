@@ -66,7 +66,7 @@ def test_magpie_settings_fields_and_key_minimum(queue):
         }
     )
     assert config["magpie_base_url"] == "http://127.0.0.1:3425" and config["magpie_key_configured"]
-    assert "k" != config["magpie_key_hint"] and config["magpie_key_hint"].startswith("…")
+    assert config["magpie_key_hint"] != "k" and config["magpie_key_hint"].startswith("…")
     for bad in [
         {"magpie_api_style": "grpc"},
         {"magpie_base_url": "https://8.8.8.8"},
@@ -113,7 +113,10 @@ def test_magpie_response_format_rejected_retries_without_it(tmp_path):
     def transport(request):
         bodies.append(json.loads(request.content))
         if len(bodies) == 1:
-            return httpx.Response(400, json={"error": {"message": "response_format is not supported by this upstream"}})
+            return httpx.Response(
+                400,
+                json={"error": {"message": "response_format is not supported by this upstream"}},
+            )
         return httpx.Response(200, content=response_stream(json.dumps({"markdown": "ok"})))
 
     result = invoke_api(
@@ -132,17 +135,25 @@ def test_magpie_response_format_rejected_retries_without_it(tmp_path):
 
 
 def anthropic_stream(text, stop="end_turn", final=True):
-    frames = ["data: " + json.dumps({"type": "message_start", "message": {"model": "devin/swe-2"}}) + "\n\n"]
+    frames = [
+        "data: "
+        + json.dumps({"type": "message_start", "message": {"model": "devin/swe-2"}})
+        + "\n\n"
+    ]
     frames.append("data: " + json.dumps({"type": "content_block_start", "index": 0}) + "\n\n")
     for chunk in (text[:10], text[10:]):
         if chunk:
             frames.append(
                 "data: "
-                + json.dumps({"type": "content_block_delta", "delta": {"type": "text_delta", "text": chunk}})
+                + json.dumps(
+                    {"type": "content_block_delta", "delta": {"type": "text_delta", "text": chunk}}
+                )
                 + "\n\n"
             )
     frames.append("data: " + json.dumps({"type": "content_block_stop", "index": 0}) + "\n\n")
-    frames.append("data: " + json.dumps({"type": "message_delta", "delta": {"stop_reason": stop}}) + "\n\n")
+    frames.append(
+        "data: " + json.dumps({"type": "message_delta", "delta": {"stop_reason": stop}}) + "\n\n"
+    )
     if final:
         frames.append("data: " + json.dumps({"type": "message_stop"}) + "\n\n")
     return "".join(frames).encode()
@@ -154,10 +165,17 @@ def test_magpie_anthropic_sse_headers_schema_and_deltas(tmp_path):
     def transport(request):
         body = json.loads(request.content)
         assert str(request.url) == "http://127.0.0.1:3425/v1/messages"
-        assert request.headers["x-api-key"] == "gateway-key" and request.headers["anthropic-version"] == "2023-06-01"
+        assert (
+            request.headers["x-api-key"] == "gateway-key"
+            and request.headers["anthropic-version"] == "2023-06-01"
+        )
         assert "authorization" not in request.headers
-        assert body["max_tokens"] == 8192 and body["stream"] is True and body["model"] == "devin/swe-2"
-        return httpx.Response(200, content=anthropic_stream(json.dumps({"markdown": "已完成"}, ensure_ascii=False)))
+        assert (
+            body["max_tokens"] == 8192 and body["stream"] is True and body["model"] == "devin/swe-2"
+        )
+        return httpx.Response(
+            200, content=anthropic_stream(json.dumps({"markdown": "已完成"}, ensure_ascii=False))
+        )
 
     result = invoke_api(
         "magpie",
@@ -175,14 +193,17 @@ def test_magpie_anthropic_sse_headers_schema_and_deltas(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "status,stop,final", [(401, "end_turn", True), (200, "max_tokens", True), (200, "end_turn", False)]
+    "status,stop,final",
+    [(401, "end_turn", True), (200, "max_tokens", True), (200, "end_turn", False)],
 )
 def test_magpie_anthropic_errors_and_truncation_rejected(tmp_path, status, stop, final):
     key = "synthetic-private-gateway-key"
     if status == 200:
         response = httpx.Response(200, content=anthropic_stream("{}", stop, final))
     else:
-        response = httpx.Response(status, json={"error": {"type": "authentication_error", "message": "bad key " + key}})
+        response = httpx.Response(
+            status, json={"error": {"type": "authentication_error", "message": "bad key " + key}}
+        )
     with pytest.raises(InferenceError) as error:
         invoke_api(
             "magpie",
@@ -198,7 +219,10 @@ def test_magpie_anthropic_errors_and_truncation_rejected(tmp_path, status, stop,
         )
     assert key not in str(error.value)
     if status == 401:
-        assert error.value.code == "auth_failed" and error.value.provider_code == "authentication_error"
+        assert (
+            error.value.code == "auth_failed"
+            and error.value.provider_code == "authentication_error"
+        )
 
 
 @pytest.mark.parametrize("style", ["openai", "anthropic"])
@@ -235,7 +259,9 @@ def test_magpie_cancel_timeout_and_key_redaction(tmp_path, style):
             transport=httpx.MockTransport(timeout_transport),
         )
     assert error.value.code == "timeout"
-    transport = httpx.MockTransport(lambda _: httpx.Response(401, json={"error": {"message": "invalid key " + key}}))
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(401, json={"error": {"message": "invalid key " + key}})
+    )
     with pytest.raises(InferenceError) as error:
         invoke_api(
             "magpie",
@@ -267,27 +293,45 @@ def test_magpie_connection_test_and_models_listing(queue, monkeypatch):
 
     original = httpx.Client
     monkeypatch.setattr(
-        connection_test.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond))
+        connection_test.httpx,
+        "Client",
+        lambda **kw: original(**kw, transport=httpx.MockTransport(respond)),
     )
-    result = connection_test.check(queue, "acme-travel", {"provider": "magpie", "operation": "models"})
+    result = connection_test.check(
+        queue, "acme-travel", {"provider": "magpie", "operation": "models"}
+    )
     assert result["ok"] and [m["id"] for m in result["models"]] == ["devin/swe-2"]
     result = connection_test.check(
-        queue, "acme-travel", {"provider": "magpie", "operation": "test", "model": "devin/swe-2", "api_style": "openai"}
+        queue,
+        "acme-travel",
+        {"provider": "magpie", "operation": "test", "model": "devin/swe-2", "api_style": "openai"},
     )
     assert result["ok"] and requests[-1].headers["authorization"] == "Bearer test-magpie-key"
     result = connection_test.check(
         queue,
         "acme-travel",
-        {"provider": "magpie", "operation": "test", "model": "devin/swe-2", "api_style": "anthropic"},
+        {
+            "provider": "magpie",
+            "operation": "test",
+            "model": "devin/swe-2",
+            "api_style": "anthropic",
+        },
     )
     assert result["ok"] and requests[-1].headers["x-api-key"] == "test-magpie-key"
     with pytest.raises(ValueError):
-        connection_test.check(queue, "acme-travel", {"provider": "magpie", "operation": "test", "model": "bad;model"})
+        connection_test.check(
+            queue, "acme-travel", {"provider": "magpie", "operation": "test", "model": "bad;model"}
+        )
     with pytest.raises(ValueError):
         connection_test.check(
             queue,
             "acme-travel",
-            {"provider": "magpie", "operation": "test", "model": "devin/swe-2", "base_url": "http://10.1.2.3"},
+            {
+                "provider": "magpie",
+                "operation": "test",
+                "model": "devin/swe-2",
+                "base_url": "http://10.1.2.3",
+            },
         )
 
 
@@ -298,13 +342,20 @@ def test_magpie_catalog_refresh_uses_saved_key(queue, monkeypatch):
         seen.append(request)
         assert str(request.url) == "http://127.0.0.1:3425/v1/models"
         assert request.headers["authorization"] == "Bearer test-magpie-key"
-        return httpx.Response(200, json={"data": [{"id": "devin/swe-2"}, {"id": "devin/swe-2-flash"}]})
+        return httpx.Response(
+            200, json={"data": [{"id": "devin/swe-2"}, {"id": "devin/swe-2-flash"}]}
+        )
 
     original = httpx.Client
-    monkeypatch.setattr(catalog.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond)))
+    monkeypatch.setattr(
+        catalog.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond))
+    )
     catalog.refresh_models(queue)
     entry = queue.models()["magpie"]
-    assert entry["error"] is None and [m["id"] for m in entry["models"]] == ["devin/swe-2", "devin/swe-2-flash"]
+    assert entry["error"] is None and [m["id"] for m in entry["models"]] == [
+        "devin/swe-2",
+        "devin/swe-2-flash",
+    ]
 
 
 def test_router_uses_snapshot_and_never_spawns_subprocess(queue):
@@ -316,7 +367,13 @@ def test_router_uses_snapshot_and_never_spawns_subprocess(queue):
         assert "Popen" not in inspect.getsource(module)
     queue.settings({"provider": "magpie", "magpie_model": "devin/swe-2-flash", "retries": 0})
     submitted = queue.submit("alice", "ask", "test")
-    queue.settings({"provider": "deepseek", "deepseek_model": "later-model", "deepseek_api_key": "synthetic-later-key"})
+    queue.settings(
+        {
+            "provider": "deepseek",
+            "deepseek_model": "later-model",
+            "deepseek_api_key": "synthetic-later-key",
+        }
+    )
     job = queue.claim()
     snapshot = json.loads(job["config"])
     assert snapshot["provider"] == "magpie" and snapshot["magpie_model"] == "devin/swe-2-flash"
@@ -329,6 +386,10 @@ def test_router_uses_snapshot_and_never_spawns_subprocess(queue):
 
     router = Router(queue, job, queue.directory, "policy", call=call)
     assert router("answer", {}) == {"files": []}
-    assert calls == [("magpie", "devin/swe-2-flash", "http://127.0.0.1:3425", "openai", "test-magpie-key")]
+    assert calls == [
+        ("magpie", "devin/swe-2-flash", "http://127.0.0.1:3425", "openai", "test-magpie-key")
+    ]
     with queue.db() as db:
-        assert not db.execute("SELECT 1 FROM events WHERE job_id=? AND kind='fallback'", (job["id"],)).fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM events WHERE job_id=? AND kind='fallback'", (job["id"],)
+        ).fetchone()

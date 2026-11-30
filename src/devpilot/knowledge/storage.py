@@ -26,11 +26,21 @@ def _repository_path(value):
 def repositories():
     path = Path(storage_file())
     if not path.exists():
-        return {DEFAULT: {"repo": setting("COMPANY_REPOSITORY", "/opt/devpilot/knowledge-base"), "schedule": "03:00"}}
+        return {
+            DEFAULT: {
+                "repo": setting("COMPANY_REPOSITORY", "/opt/devpilot/knowledge-base"),
+                "schedule": "03:00",
+            }
+        }
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536 or info.st_mode & 0o022:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_size > 65536
+            or info.st_mode & 0o022
+        ):
             raise ValueError("Invalid company storage registry")
         if str(path) == "/etc/devpilot-storage.json" and info.st_uid != 0:
             raise ValueError("Storage registry must be root-owned")
@@ -45,6 +55,10 @@ def repositories():
             raise ValueError("Invalid repository registry entry")
         _repository_path(row.get("repo"))
         schedule = row.get("schedule", "")
-        if not isinstance(schedule, str) or len(schedule) > 40 or any(ord(c) < 32 for c in schedule):
+        if (
+            not isinstance(schedule, str)
+            or len(schedule) > 40
+            or any(ord(c) < 32 for c in schedule)
+        ):
             raise ValueError("Invalid repository schedule")
     return data

@@ -16,8 +16,12 @@ from devpilot.knowledge.retrieval import RETRIEVAL_DEFAULTS
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="DevPilot AI 链路冒烟检查（合成文档，真实推理）。")
-    parser.add_argument("--model", default="", help="以白名单中的指定模型提问；省略时使用公司默认模型")
-    parser.add_argument("--list-models", action="store_true", help="只打印当前公司的启用模型与默认模型，不发起推理")
+    parser.add_argument(
+        "--model", default="", help="以白名单中的指定模型提问；省略时使用公司默认模型"
+    )
+    parser.add_argument(
+        "--list-models", action="store_true", help="只打印当前公司的启用模型与默认模型，不发起推理"
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="devpilot-ai-smoke-") as folder:
         root = Path(folder)
@@ -46,7 +50,10 @@ if __name__ == "__main__":
         for number, description in [(1, "query"), (2, "continued_question"), (3, "daily_draft")]:
             if number == 2:
                 submitted = jobs.submit(
-                    "qa_smoke", "ask", question="上一轮说的第二步，请具体解释", conversation_id=first["conversation_id"]
+                    "qa_smoke",
+                    "ask",
+                    question="上一轮说的第二步，请具体解释",
+                    conversation_id=first["conversation_id"],
                 )
             elif number == 3:
                 # The production per-minute limit is respected: this is the third task.
@@ -65,7 +72,9 @@ if __name__ == "__main__":
             result = process_job(
                 job,
                 infer=router,
-                retrieve=lambda _, query: retrieve_context(kb, query, dict(RETRIEVAL_DEFAULTS, coverage_floor=0)),
+                retrieve=lambda _, query: retrieve_context(
+                    kb, query, dict(RETRIEVAL_DEFAULTS, coverage_floor=0)
+                ),
                 validate=lambda _, sources: source_versions(kb, sources),
             )
             result.update(

@@ -52,7 +52,12 @@ async def call(client, name, args=None, token="read-token"):
     r = await client.post(
         "/mcp",
         headers=headers(token),
-        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": args or {}},
+        },
     )
     assert r.status_code == 200, r.text
     return r.json()
@@ -62,7 +67,11 @@ async def call(client, name, args=None, token="read-token"):
 async def test_auth_and_protocol(service):
     pid = service.store.create_user("http_platform", "Synthetic-http-password-2026", "admin")
     uid = service.store.create_user(
-        "http_member", "Synthetic-http-password-2026", "viewer", "acme-travel", service.store.identity(pid)
+        "http_member",
+        "Synthetic-http-password-2026",
+        "viewer",
+        "acme-travel",
+        service.store.identity(pid),
     )
     TOKENS["read-token"] = service.store.create_key(service.store.identity(uid), "read")["token"]
     TOKENS["write-token"] = service.store.create_key(service.store.identity(uid), "write")["token"]
@@ -78,7 +87,9 @@ async def test_auth_and_protocol(service):
                 and unauthenticated.headers["WWW-Authenticate"] == 'Bearer realm="devpilot"'
             )
             assert (await c.post("/mcp", headers=headers("wrong"), json={})).status_code == 401
-            listed = await c.post("/mcp", headers=headers(), json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+            listed = await c.post(
+                "/mcp", headers=headers(), json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            )
             assert listed.status_code == 200, listed.text
             names = {t["name"] for t in listed.json()["result"]["tools"]}
             assert names == {
@@ -101,16 +112,26 @@ async def test_auth_and_protocol(service):
 
             path = "项目/finance/故障案例/BUG-test.md"
             content = case()
-            preview = await call(c, "kb_preview_save", {"path": path, "content": content}, "write-token")
+            preview = await call(
+                c, "kb_preview_save", {"path": path, "content": content}, "write-token"
+            )
             receipt = json.loads(preview["result"]["content"][0]["text"])["preview_id"]
-            saved = await call(c, "kb_save", {"path": path, "content": content, "preview_id": receipt}, "write-token")
+            saved = await call(
+                c,
+                "kb_save",
+                {"path": path, "content": content, "preview_id": receipt},
+                "write-token",
+            )
             assert not saved["result"].get("isError")
             queued = list((service.inbox.root / "acme-travel" / "MCP收件箱" / "提交").glob("*.md"))
             assert len(queued) == 1 and queued[0].read_text().endswith(content)
             assert not (service.kb.root / path).exists()
             before = service.kb.raw("00-知识库首页.md")
             denied_overwrite = await call(
-                c, "kb_save", {"path": "test.md", "content": "no", "preview_id": receipt}, "write-token"
+                c,
+                "kb_save",
+                {"path": "test.md", "content": "no", "preview_id": receipt},
+                "write-token",
             )
             assert denied_overwrite["result"]["isError"]
             assert service.kb.raw("00-知识库首页.md") == before
@@ -124,7 +145,9 @@ async def test_auth_and_protocol(service):
             hostile["Origin"] = "https://attacker.example"
             r = await c.post("/mcp", headers=hostile, json={})
             assert r.status_code == 403
-            assert (await c.post("/mcp", headers=headers(), content=b"x" * (768 * 1024 + 1))).status_code == 413
+            assert (
+                await c.post("/mcp", headers=headers(), content=b"x" * (768 * 1024 + 1))
+            ).status_code == 413
 
 
 @pytest.mark.asyncio

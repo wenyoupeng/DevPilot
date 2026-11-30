@@ -40,7 +40,8 @@ def test_prompt_seed_edit_delete_and_restart(tmp_path):
 def test_todos_private_revision_status_and_persistence(tmp_path):
     store = Content(tmp_path)
     task = store.save_todo(
-        "admin_one", {"title": "想增加功能", "notes": "<img src=x onerror=alert(1)>", "priority": "high"}
+        "admin_one",
+        {"title": "想增加功能", "notes": "<img src=x onerror=alert(1)>", "priority": "high"},
     )
     assert store.todos("admin_two")["items"] == []
     with pytest.raises(ValueError):
@@ -62,10 +63,14 @@ def test_todo_skip_and_restore_preserves_other_users(tmp_path):
     first = store.save_todo("admin_one", {"title": "第一项", "priority": "high"})
     second = store.save_todo("admin_one", {"title": "第二项", "priority": "high"})
     other = store.save_todo("admin_two", {"title": "私人事项"})
-    skipped = store.save_todo("admin_one", dict(first, status="done", resolution="skipped", outcome_note="暂不适用"))
+    skipped = store.save_todo(
+        "admin_one", dict(first, status="done", resolution="skipped", outcome_note="暂不适用")
+    )
     assert skipped["outcome_note"] == "暂不适用"
     assert Content(tmp_path).todos("admin_one")["items"][1]["resolution"] == "skipped"
-    restored = store.save_todo("admin_one", dict(skipped, status="pending", resolution="", outcome_note=""))
+    restored = store.save_todo(
+        "admin_one", dict(skipped, status="pending", resolution="", outcome_note="")
+    )
     assert [x["id"] for x in store.todos("admin_one")["items"]] == [restored["id"], second["id"]]
     assert store.todos("admin_two")["items"][0]["id"] == other["id"]
     with pytest.raises(ValueError):
@@ -80,11 +85,15 @@ def test_todo_planning_columns_migrate_and_survive_legacy_updates(tmp_path):
             "notes TEXT NOT NULL,status TEXT NOT NULL,priority TEXT NOT NULL,revision INTEGER NOT NULL,"
             "created REAL NOT NULL,updated REAL NOT NULL)"
         )
-        db.execute("INSERT INTO todos VALUES('legacy','admin_one','旧待办','原说明','pending','high',1,1,1)")
+        db.execute(
+            "INSERT INTO todos VALUES('legacy','admin_one','旧待办','原说明','pending','high',1,1,1)"
+        )
     store = Content(tmp_path)
     legacy = store.todos("admin_one")["items"][0]
     assert legacy["notes"] == "原说明" and legacy["problem"] == ""
-    task = store.save_todo("admin_one", dict(legacy, notes="隔离工作区", problem="避免污染开发目录"))
+    task = store.save_todo(
+        "admin_one", dict(legacy, notes="隔离工作区", problem="避免污染开发目录")
+    )
     # An older open page can still mark a task complete without losing the new column.
     old_payload = {key: value for key, value in task.items() if key != "problem"}
     done = store.save_todo("admin_one", dict(old_payload, status="done"))
@@ -133,29 +142,48 @@ def content_app(tmp_path, monkeypatch):
 
 
 async def login(c, username):
-    r = await c.post("/api/admin/login", headers={"Origin": ORIGIN}, json={"username": username, "password": PASS})
+    r = await c.post(
+        "/api/admin/login",
+        headers={"Origin": ORIGIN},
+        json={"username": username, "password": PASS},
+    )
     assert r.status_code == 200, r.text
     return {"Origin": ORIGIN, "X-CSRF-Token": r.json()["csrf"]}
 
 
 @pytest.mark.asyncio
 async def test_content_routes_auth_roles_owner_and_csrf(content_app):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN
+    ) as c:
         assert (await c.get("/api/admin/prompts")).status_code == 401
         h = await login(c, "admin_one")
-        assert (await c.post("/api/admin/todos/save", json={"title": "missing csrf"})).status_code == 403
-        r = await c.post("/api/admin/todos/save", headers=h, json={"title": "管理员功能想法", "owner": "admin_two"})
+        assert (
+            await c.post("/api/admin/todos/save", json={"title": "missing csrf"})
+        ).status_code == 403
+        r = await c.post(
+            "/api/admin/todos/save",
+            headers=h,
+            json={"title": "管理员功能想法", "owner": "admin_two"},
+        )
         assert r.status_code == 200, r.text
         task = r.json()
         assert task["owner"] == "admin_one"
         r = await c.post(
             "/api/admin/prompts/save",
             headers=h,
-            json={"title": "测试模板", "category": "测试", "body": "任务：{{任务}}", "scope": "public"},
+            json={
+                "title": "测试模板",
+                "category": "测试",
+                "body": "任务：{{任务}}",
+                "scope": "public",
+            },
         )
         assert r.status_code == 200, r.text
         prompt = r.json()
-        assert (await c.post("/api/admin/prompts/save", headers=h, json=dict(prompt, revision=0))).status_code == 409
+        assert (
+            await c.post("/api/admin/prompts/save", headers=h, json=dict(prompt, revision=0))
+        ).status_code == 409
         h = await login(c, "admin_two")
         assert (await c.get("/api/admin/todos")).json()["items"] == []
         assert (
@@ -164,14 +192,24 @@ async def test_content_routes_auth_roles_owner_and_csrf(content_app):
         assert (await c.post("/api/admin/todos/delete", headers=h, json=task)).status_code == 400
         for member in ("member_one", "member_two"):
             h = await login(c, member)
-            assert any(p["id"] == prompt["id"] for p in (await c.get("/api/admin/prompts")).json()["items"])
+            assert any(
+                p["id"] == prompt["id"] for p in (await c.get("/api/admin/prompts")).json()["items"]
+            )
             assert (await c.get("/api/admin/todos")).status_code == 403
-            assert (await c.post("/api/admin/todos/save", headers=h, json={"title": "forbidden"})).status_code == 403
-            assert (await c.post("/api/admin/prompts/save", headers=h, json=prompt)).status_code == 403
-            assert (await c.post("/api/admin/prompts/delete", headers=h, json=prompt)).status_code == 403
+            assert (
+                await c.post("/api/admin/todos/save", headers=h, json={"title": "forbidden"})
+            ).status_code == 403
+            assert (
+                await c.post("/api/admin/prompts/save", headers=h, json=prompt)
+            ).status_code == 403
+            assert (
+                await c.post("/api/admin/prompts/delete", headers=h, json=prompt)
+            ).status_code == 403
         h = await login(c, "admin_one")
         assert (await c.get("/api/admin/todos")).json()["items"][0]["title"] == "管理员功能想法"
-        assert (await c.post("/api/admin/todos/save", headers=h, json=dict(task, status="done"))).status_code == 200
+        assert (
+            await c.post("/api/admin/todos/save", headers=h, json=dict(task, status="done"))
+        ).status_code == 200
         assert (await c.post("/api/admin/todos/delete", headers=h, json=task)).status_code == 409
         assert (await c.get("/admin/content.js")).status_code == 200
         assert (await c.get("/admin/content.css")).status_code == 200
@@ -179,7 +217,9 @@ async def test_content_routes_auth_roles_owner_and_csrf(content_app):
 
 @pytest.mark.asyncio
 async def test_prompt_public_company_private_boundaries(content_app):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN
+    ) as c:
         h = await login(c, "owner_one")
         r = await c.post(
             "/api/admin/prompts/save",
@@ -201,14 +241,21 @@ async def test_prompt_public_company_private_boundaries(content_app):
         assert (await c.post("/api/admin/prompts/save", headers=h, json=company)).status_code == 403
         assert (
             await c.post(
-                "/api/admin/prompts/save", headers=h, json={"title": "越权公司发布", "body": "x", "scope": "company"}
+                "/api/admin/prompts/save",
+                headers=h,
+                json={"title": "越权公司发布", "body": "x", "scope": "company"},
             )
         ).status_code == 403
         private = (
             await c.post(
                 "/api/admin/prompts/save",
                 headers=h,
-                json={"title": "我的提示词", "body": "私人上下文", "scope": "private", "owner": "member_two"},
+                json={
+                    "title": "我的提示词",
+                    "body": "私人上下文",
+                    "scope": "private",
+                    "owner": "member_two",
+                },
             )
         ).json()
         assert private["owner"] == "member_one"
@@ -217,21 +264,35 @@ async def test_prompt_public_company_private_boundaries(content_app):
             h = await login(c, username)
             visible = (await c.get("/api/admin/prompts")).json()["items"]
             assert not any(p["id"] == private["id"] for p in visible)
-            assert (await c.post("/api/admin/prompts/delete", headers=h, json=private)).status_code == 400
-            assert (await c.post("/api/admin/prompts/save", headers=h, json=private)).status_code == 400
+            assert (
+                await c.post("/api/admin/prompts/delete", headers=h, json=private)
+            ).status_code == 400
+            assert (
+                await c.post("/api/admin/prompts/save", headers=h, json=private)
+            ).status_code == 400
             if username != "owner_one":
                 assert not any(p["id"] == company["id"] for p in visible)
-                assert (await c.post("/api/admin/prompts/delete", headers=h, json=company)).status_code == 400
+                assert (
+                    await c.post("/api/admin/prompts/delete", headers=h, json=company)
+                ).status_code == 400
         h = await login(c, "admin_one")
-        mine = (await c.post("/api/admin/prompts/save", headers=h, json={"title": "平台私人", "body": "仅本人"})).json()
+        mine = (
+            await c.post(
+                "/api/admin/prompts/save", headers=h, json={"title": "平台私人", "body": "仅本人"}
+            )
+        ).json()
         assert mine["scope"] == "private"
         h = await login(c, "admin_two")
-        assert not any(p["id"] == mine["id"] for p in (await c.get("/api/admin/prompts")).json()["items"])
+        assert not any(
+            p["id"] == mine["id"] for p in (await c.get("/api/admin/prompts")).json()["items"]
+        )
 
 
 def test_legacy_prompt_cleanup_keeps_custom_edits_and_todos(tmp_path):
     store = legacy_content(tmp_path)
-    custom = store.save_prompt(ADMIN, {"title": "自定义内容", "body": "不要删除", "scope": "public"})
+    custom = store.save_prompt(
+        ADMIN, {"title": "自定义内容", "body": "不要删除", "scope": "public"}
+    )
     review = store.prompts(ADMIN, scope="public")["items"][0]
     review = store.save_prompt(ADMIN, dict(review, body="我自己修改的审阅说明"))
     todo = store.save_todo("admin_one", {"title": "保留待办"})
@@ -242,7 +303,11 @@ def test_legacy_prompt_cleanup_keeps_custom_edits_and_todos(tmp_path):
         )
     store = legacy_content(tmp_path)
     prompts = store.prompts(ADMIN)["items"]
-    assert {p["id"] for p in prompts} == {"plan-review", custom["id"], *(p[0] for p in CODING_PROMPTS)}
+    assert {p["id"] for p in prompts} == {
+        "plan-review",
+        custom["id"],
+        *(p[0] for p in CODING_PROMPTS),
+    }
     assert next(p for p in prompts if p["id"] == "plan-review")["body"] == "我自己修改的审阅说明"
     assert store.todos("admin_one")["items"][0]["id"] == todo["id"]
 
@@ -254,9 +319,16 @@ def test_coding_prompts_catalog_and_restart(tmp_path):
     assert set(p[2] for p in CODING_PROMPTS) == set(PROMPT_CATEGORIES)
     for ident, title, category, summary, body in CODING_PROMPTS:
         p = items[ident]
-        assert (p["title"], p["category"], p["summary"], p["body"]) == (title, category, summary, body)
+        assert (p["title"], p["category"], p["summary"], p["body"]) == (
+            title,
+            category,
+            summary,
+            body,
+        )
         assert summary and len(summary) <= 300 and len(body) <= 16000
-        assert not any(marker in summary + body for marker in ("来源：", "https://x.com/", "Asia/Shanghai"))
+        assert not any(
+            marker in summary + body for marker in ("来源：", "https://x.com/", "Asia/Shanghai")
+        )
     assert items["coding-claude-review-agent"]["body"].startswith("---\nname: code-reviewer\n")
     assert "[Feature X]" in items["coding-specification-draft"]["body"]
     assert "npx playwright test" in items["coding-playwright-tests"]["body"]
@@ -272,7 +344,9 @@ def test_coding_prompts_catalog_and_restart(tmp_path):
 def test_coding_prompt_migration_preserves_existing_content(tmp_path, category):
     store = legacy_content(tmp_path)
     review = store.prompts(ADMIN)["items"][0]
-    review = store.save_prompt(ADMIN, dict(review, title="管理员标题", body="管理员正文", category=category))
+    review = store.save_prompt(
+        ADMIN, dict(review, title="管理员标题", body="管理员正文", category=category)
+    )
     custom = store.save_prompt(ADMIN, {"title": "自定义", "body": "自定义正文", "scope": "public"})
     todo = store.save_todo(ADMIN["username"], {"title": "私人待办"})
     with store.db() as db:
@@ -307,8 +381,12 @@ def test_prompt_categories_filter_visible_scope_before_search(tmp_path):
     company = store.save_prompt(
         owner, {"title": "公司方法", "body": "内容", "scope": "company", "category": "公司分类"}
     )
-    private = store.save_prompt(member, {"title": "个人方法", "body": "内容", "category": "个人分类"})
-    store.save_prompt(other, {"title": "其他公司", "body": "内容", "scope": "company", "category": "隐藏公司分类"})
+    private = store.save_prompt(
+        member, {"title": "个人方法", "body": "内容", "category": "个人分类"}
+    )
+    store.save_prompt(
+        other, {"title": "其他公司", "body": "内容", "scope": "company", "category": "隐藏公司分类"}
+    )
     store.save_prompt(owner, {"title": "他人私有", "body": "内容", "category": "隐藏个人分类"})
     data = store.prompts(member, query="不存在")
     assert not data["items"]
@@ -327,16 +405,22 @@ def test_prompt_categories_filter_visible_scope_before_search(tmp_path):
 
 @pytest.mark.asyncio
 async def test_prompt_category_api_and_copy_metadata(content_app):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN) as c:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=content_app), base_url=ORIGIN
+    ) as c:
         headers = await login(c, "member_one")
         data = (
-            await c.get("/api/admin/prompts", params={"scope": "public", "category": "Review", "q": "Staff"})
+            await c.get(
+                "/api/admin/prompts", params={"scope": "public", "category": "Review", "q": "Staff"}
+            )
         ).json()
         assert [p["id"] for p in data["items"]] == ["premium-staff-reviewer"]
         assert data["categories"] == list(PROMPT_CATEGORIES)
         source = data["items"][0]
         copy = {key: source[key] for key in ("title", "category", "summary", "body")}
-        saved = await c.post("/api/admin/prompts/save", headers=headers, json=dict(copy, scope="private"))
+        saved = await c.post(
+            "/api/admin/prompts/save", headers=headers, json=dict(copy, scope="private")
+        )
         assert saved.status_code == 200
         assert all(saved.json()[key] == value for key, value in copy.items())
         assert saved.json()["scope"] == "private"
@@ -389,7 +473,9 @@ def test_premium_failed_import_rolls_back_all_scopes(tmp_path, monkeypatch):
         Content(tmp_path)
     assert old.prompts(ADMIN) == before
     with old.db() as db:
-        assert not db.execute("SELECT 1 FROM content_meta WHERE name='premium-prompts-20261111-v1'").fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM content_meta WHERE name='premium-prompts-20261111-v1'"
+        ).fetchone()
 
 
 def test_premium_catalog(tmp_path):

@@ -6,8 +6,9 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, cast
+from typing import Any, cast
 
 from .queue import LeaseQueue
 from .storage import ConflictError, RdStore
@@ -88,7 +89,13 @@ class Worker:
         self.suspend = suspend
         self.reconcile = reconcile
 
-    def run(self, stop: threading.Event, *, idle_wait: float, maintenance: Callable[[], None] | None = None) -> None:
+    def run(
+        self,
+        stop: threading.Event,
+        *,
+        idle_wait: float,
+        maintenance: Callable[[], None] | None = None,
+    ) -> None:
         if not math.isfinite(idle_wait) or idle_wait <= 0:
             raise ValueError("Worker 队列检查间隔必须大于零")
         while not stop.is_set():
@@ -114,7 +121,9 @@ class Worker:
                 if not self.reconcile(lease):
                     continue
                 self.queue.reconcile(lease, process_stopped=True, workspace_reconciled=True)
-                LOG.warning("研发隔离租约已自动重协调 task=%s token=%s", task_id, lease.get("fencing_token"))
+                LOG.warning(
+                    "研发隔离租约已自动重协调 task=%s token=%s", task_id, lease.get("fencing_token")
+                )
             except (ConflictError, KeyError):
                 LOG.info("研发租约状态已变化，等待下轮重协调，任务 %s", task_id)
             except Exception:
@@ -122,14 +131,19 @@ class Worker:
 
     def run_once(self, stop: threading.Event | None = None) -> str | None:
         lease = self.queue.claim_next(
-            self.company, self.holder, lease_seconds=self.lease_seconds, grace_seconds=self.grace_seconds
+            self.company,
+            self.holder,
+            lease_seconds=self.lease_seconds,
+            grace_seconds=self.grace_seconds,
         )
         if lease is None:
             return None
         stop = stop or threading.Event()
         done, lost = threading.Event(), threading.Event()
         deadline = [None]
-        heartbeat = threading.Thread(target=self._heartbeat, args=(lease, done, lost, deadline), daemon=True)
+        heartbeat = threading.Thread(
+            target=self._heartbeat, args=(lease, done, lost, deadline), daemon=True
+        )
         heartbeat.start()
         task_id = cast(str, lease["task_id"])
         try:
@@ -175,7 +189,9 @@ class Worker:
                 # renewing so the lease expires into quarantine, retaining capacity.
                 return
             try:
-                self.queue.heartbeat(lease, lease_seconds=self.lease_seconds, grace_seconds=self.grace_seconds)
+                self.queue.heartbeat(
+                    lease, lease_seconds=self.lease_seconds, grace_seconds=self.grace_seconds
+                )
             except Exception:
                 lost.set()
                 return
@@ -211,7 +227,9 @@ class Worker:
             self._release(lease)
             return "released"
         try:
-            attempt = self.store.begin_attempt(self.company, task_id, node=node, auth_check=self.authorize, lease=lease)
+            attempt = self.store.begin_attempt(
+                self.company, task_id, node=node, auth_check=self.authorize, lease=lease
+            )
         except (ConflictError, PermissionError):
             return "stop"
 
@@ -237,15 +255,26 @@ class Worker:
                 raise ConflictError("Worker 已停止或租约失效")
             if timed_out():
                 raise TimeoutError("当前尝试无执行进展")
-            self.store.authorize_attempt(self.company, task_id, attempt["id"], lease=lease, auth_check=self.authorize)
+            self.store.authorize_attempt(
+                self.company, task_id, attempt["id"], lease=lease, auth_check=self.authorize
+            )
 
         def progress(kind, payload):
             authorize()
             self.store.record_event(
-                self.company, task_id, kind, payload, node=node, attempt_id=attempt["id"], lease=lease
+                self.company,
+                task_id,
+                kind,
+                payload,
+                node=node,
+                attempt_id=attempt["id"],
+                lease=lease,
             )
             self.queue.heartbeat(
-                lease, lease_seconds=self.lease_seconds, grace_seconds=self.grace_seconds, progress=True
+                lease,
+                lease_seconds=self.lease_seconds,
+                grace_seconds=self.grace_seconds,
+                progress=True,
             )
             deadline[0] = None if idle_seconds is None else time.monotonic() + idle_seconds
 
@@ -259,7 +288,8 @@ class Worker:
             result = handler(context)
         except PermissionError:
             result = NodeResult(
-                pause_kind="authorization_revoked", evidence={"message": "执行中的授权发生变化，等待人工处理"}
+                pause_kind="authorization_revoked",
+                evidence={"message": "执行中的授权发生变化，等待人工处理"},
             )
         except TimeoutError:
             result = NodeResult(status="failed", outcome="timeout", error="当前尝试执行超时")
@@ -272,7 +302,11 @@ class Worker:
         except Exception as error:
             infrastructure_failure = True
             LOG.warning(
-                "研发节点执行异常 task=%s node=%s error_type=%s", task_id, node, type(error).__name__, exc_info=True
+                "研发节点执行异常 task=%s node=%s error_type=%s",
+                task_id,
+                node,
+                type(error).__name__,
+                exc_info=True,
             )
             result = NodeResult(
                 status="failed",
@@ -322,7 +356,12 @@ class Worker:
                 )
                 return "held"
             self.store.pause_attempt(
-                self.company, task_id, attempt["id"], lease=lease, kind=result.pause_kind, context=result.evidence
+                self.company,
+                task_id,
+                attempt["id"],
+                lease=lease,
+                kind=result.pause_kind,
+                context=result.evidence,
             )
             self._release(lease)
             return "released"

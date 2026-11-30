@@ -60,10 +60,16 @@ def skills_app(tmp_path, monkeypatch):
 
 async def login(client, username):
     response = await client.post(
-        "/api/admin/login", headers={"Origin": ORIGIN}, json={"username": username, "password": PASSWORD}
+        "/api/admin/login",
+        headers={"Origin": ORIGIN},
+        json={"username": username, "password": PASSWORD},
     )
     assert response.status_code == 200, response.text
-    return {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf"], "X-Knowledge-Path": "acme-travel"}
+    return {
+        "Origin": ORIGIN,
+        "X-CSRF-Token": response.json()["csrf"],
+        "X-Knowledge-Path": "acme-travel",
+    }
 
 
 @pytest.mark.asyncio
@@ -75,17 +81,31 @@ async def test_web_drafts_review_csrf_and_version_download(skills_app, tmp_path)
         httpx.AsyncClient(transport=transport, base_url=ORIGIN) as admin,
         httpx.AsyncClient(transport=transport, base_url=ORIGIN) as bob,
     ):
-        ah, mh, bh = await login(alice, "alice"), await login(admin, "skill_admin"), await login(bob, "bob")
+        ah, mh, bh = (
+            await login(alice, "alice"),
+            await login(admin, "skill_admin"),
+            await login(bob, "bob"),
+        )
         response = await alice.post("/api/admin/skills/create", headers=ah, json=content())
         assert response.status_code == 200, response.text
         draft = response.json()
-        assert (await bob.get("/api/admin/skills/draft?id=" + draft["id"], headers=bh)).status_code == 400
-        assert (await admin.get("/api/admin/skills/draft?id=" + draft["id"], headers=mh)).status_code == 400
-        assert (await alice.post("/api/admin/skills/save", headers={"Origin": ORIGIN}, json=draft)).status_code == 403
-        response = await alice.post("/api/admin/skills/submit", headers=ah, json={"id": draft["id"], "revision": 1})
+        assert (
+            await bob.get("/api/admin/skills/draft?id=" + draft["id"], headers=bh)
+        ).status_code == 400
+        assert (
+            await admin.get("/api/admin/skills/draft?id=" + draft["id"], headers=mh)
+        ).status_code == 400
+        assert (
+            await alice.post("/api/admin/skills/save", headers={"Origin": ORIGIN}, json=draft)
+        ).status_code == 403
+        response = await alice.post(
+            "/api/admin/skills/submit", headers=ah, json={"id": draft["id"], "revision": 1}
+        )
         rid = response.json()["review_id"]
         review = (await admin.get("/api/admin/skills/review?id=" + rid, headers=mh)).json()
-        assert (await alice.get("/api/admin/skills/review?id=" + rid, headers=ah)).status_code == 400
+        assert (
+            await alice.get("/api/admin/skills/review?id=" + rid, headers=ah)
+        ).status_code == 400
         assert (
             await alice.post(
                 "/api/admin/skills/decide",
@@ -94,19 +114,29 @@ async def test_web_drafts_review_csrf_and_version_download(skills_app, tmp_path)
             )
         ).status_code == 400
         decision = await admin.post(
-            "/api/admin/skills/decide", headers=mh, json={"id": rid, "sha256": review["sha256"], "decision": "approve"}
+            "/api/admin/skills/decide",
+            headers=mh,
+            json={"id": rid, "sha256": review["sha256"], "decision": "approve"},
         )
         assert decision.status_code == 200, decision.text
-        assert (await bob.get("/api/admin/skills/published?id=" + draft["id"], headers=bh)).status_code == 400
+        assert (
+            await bob.get("/api/admin/skills/published?id=" + draft["id"], headers=bh)
+        ).status_code == 400
         assert process_one(web.skills.outbox, publisher(tmp_path))
-        response = await bob.get("/api/admin/skills/published?id=" + draft["id"] + "&version=1", headers=bh)
+        response = await bob.get(
+            "/api/admin/skills/published?id=" + draft["id"] + "&version=1", headers=bh
+        )
         assert response.status_code == 200 and response.json()["git_commit"]
-        response = await bob.get("/api/admin/skills/download?id=" + draft["id"] + "&version=1", headers=bh)
+        response = await bob.get(
+            "/api/admin/skills/download?id=" + draft["id"] + "&version=1", headers=bh
+        )
         assert response.status_code == 200 and response.content == packages.download(
             web.skills.published("acme-travel", draft["id"], 1)["snapshot"]
         )
         foreign = dict(mh, **{"X-Knowledge-Path": "%E5%85%B6%E4%BB%96%E5%85%AC%E5%8F%B8"})
-        assert (await admin.get("/api/admin/skills/published?id=" + draft["id"], headers=foreign)).status_code == 403
+        assert (
+            await admin.get("/api/admin/skills/published?id=" + draft["id"], headers=foreign)
+        ).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -114,12 +144,23 @@ async def test_factory_queue_isolation_and_explicit_application(skills_app):
     web, auth, jobs = skills_app
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web), base_url=ORIGIN) as client:
         headers = await login(client, "alice")
-        draft = (await client.post("/api/admin/skills/create", headers=headers, json=content())).json()
-        body = {"id": draft["id"], "revision": 1, "question": "增加使用示例", "request_id": "synthetic-request-1"}
-        response = await client.post("/api/admin/skill-factory/generate", headers=headers, json=body)
+        draft = (
+            await client.post("/api/admin/skills/create", headers=headers, json=content())
+        ).json()
+        body = {
+            "id": draft["id"],
+            "revision": 1,
+            "question": "增加使用示例",
+            "request_id": "synthetic-request-1",
+        }
+        response = await client.post(
+            "/api/admin/skill-factory/generate", headers=headers, json=body
+        )
         assert response.status_code == 200, response.text
         job = response.json()
-        repeated = await client.post("/api/admin/skill-factory/generate", headers=headers, json=body)
+        repeated = await client.post(
+            "/api/admin/skill-factory/generate", headers=headers, json=body
+        )
         assert repeated.json()["job_id"] == job["job_id"]
         assert jobs.listing("alice") == [] and jobs.conversations("alice") == []
         with pytest.raises(ValueError):
@@ -136,10 +177,14 @@ async def test_factory_queue_isolation_and_explicit_application(skills_app):
             },
             claim_token=claimed["claim_token"],
         )
-        result = await client.get("/api/admin/skill-factory/job?id=" + job["job_id"], headers=headers)
+        result = await client.get(
+            "/api/admin/skill-factory/job?id=" + job["job_id"], headers=headers
+        )
         assert result.status_code == 200 and result.json()["status"] == "done"
         assert web.skills.draft("acme-travel", "alice", draft["id"])["revision"] == 1
-        applied = await client.post("/api/admin/skill-factory/apply", headers=headers, json={"job_id": job["job_id"]})
+        applied = await client.post(
+            "/api/admin/skill-factory/apply", headers=headers, json={"job_id": job["job_id"]}
+        )
         assert applied.status_code == 200, applied.text
         assert web.skills.draft("acme-travel", "alice", draft["id"])["revision"] == 2
 
@@ -160,7 +205,9 @@ async def test_import_above_old_http_limit_and_safe_assets(skills_app):
         value = dict(content(), format="zip", data=base64.b64encode(raw).decode())
         response = await client.post("/api/admin/skills/import", headers=headers, json=value)
         assert response.status_code == 200, response.text
-        assert any(f["path"] == "assets/blob.bin" and f.get("preserve") for f in response.json()["files"])
+        assert any(
+            f["path"] == "assets/blob.bin" and f.get("preserve") for f in response.json()["files"]
+        )
         for name in ["skills.js", "skills.css"]:
             assert (await client.get("/admin/" + name)).status_code == 200
 
@@ -204,7 +251,12 @@ async def test_factory_rejects_credentials_before_enqueue(skills_app):
         result = await client.post(
             "/api/admin/skill-factory/generate",
             headers=h,
-            json={"id": draft["id"], "revision": 1, "request_id": "secret-check", "question": "api_key=" + "x" * 20},
+            json={
+                "id": draft["id"],
+                "revision": 1,
+                "request_id": "secret-check",
+                "question": "api_key=" + "x" * 20,
+            },
         )
         assert result.status_code == 400 and "凭据" in result.json()["error"]
         with jobs.db() as db:
@@ -217,15 +269,23 @@ async def test_invalid_draft_delete_does_not_require_validation(skills_app, monk
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web), base_url=ORIGIN) as client:
         h = await login(client, "alice")
         value = content()
-        value["files"][0]["text"] = value["files"][0]["text"].replace("name: sample-skill", "name: Invalid Name")
+        value["files"][0]["text"] = value["files"][0]["text"].replace(
+            "name: sample-skill", "name: Invalid Name"
+        )
         draft = (await client.post("/api/admin/skills/create", headers=h, json=value)).json()
         assert not draft["validation"]["valid"]
         response = await client.post(
             "/api/admin/skills/repair-name", headers=h, json={"id": draft["id"], "revision": 1}
         )
         assert response.status_code == 200 and response.json()["validation"]["valid"]
-        monkeypatch.setattr(packages, "validate", lambda _: (_ for _ in ()).throw(ValueError("validation unavailable")))
-        response = await client.post("/api/admin/skills/delete", headers=h, json={"id": draft["id"]})
+        monkeypatch.setattr(
+            packages,
+            "validate",
+            lambda _: (_ for _ in ()).throw(ValueError("validation unavailable")),
+        )
+        response = await client.post(
+            "/api/admin/skills/delete", headers=h, json={"id": draft["id"]}
+        )
         assert response.status_code == 200 and response.json()["deleted"]
 
 
@@ -269,7 +329,9 @@ async def test_skill_traffic_holds_memory_slot_until_response_finishes():
     assert next(m for m in messages[2:] if m["type"] == "http.response.start")["status"] == 200
 
 
-@pytest.mark.skipif(os.name != "posix", reason="Full MCP service requires the Linux safe filesystem runtime")
+@pytest.mark.skipif(
+    os.name != "posix", reason="Full MCP service requires the Linux safe filesystem runtime"
+)
 @pytest.mark.asyncio
 async def test_key_reading_rechecks_company_membership_and_revocation(tmp_path, monkeypatch):
     import importlib
@@ -302,7 +364,9 @@ async def test_key_reading_rechecks_company_membership_and_revocation(tmp_path, 
     approve(store, draft, "personal", "skill_admin")
     process_one(store.outbox, publisher(tmp_path))
     async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as client:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+        ) as client:
             h = {"Authorization": "Bearer " + key["token"]}
             endpoint = "/client/skills/" + draft["id"] + "/versions/1"
             manifest = await client.get(endpoint + "/manifest", headers=h)

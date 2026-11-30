@@ -23,7 +23,8 @@ def main():
     values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
     secret = {key: values.get(key) for key in ("username", "password")}
     if result.returncode or not all(
-        isinstance(v, str) and 0 < len(v) < 8192 and "\r" not in v and "\n" not in v for v in secret.values()
+        isinstance(v, str) and 0 < len(v) < 8192 and "\r" not in v and "\n" not in v
+        for v in secret.values()
     ):
         raise ValueError("本机没有可用的 Gitee Git 凭据，请先通过系统凭据管理器登录目标仓库")
     code = """import grp,json,os,pathlib,secrets,stat,sys
@@ -47,7 +48,11 @@ finally:
 print('Skills repository credential provisioned; no credential values logged.')
 """
     encoded = base64.b64encode(code.encode()).decode()
-    command = "sudo -n /opt/devpilot/venv/bin/python -c \"import base64;exec(base64.b64decode('" + encoded + "'))\""
+    command = (
+        "sudo -n /opt/devpilot/venv/bin/python -c \"import base64;exec(base64.b64decode('"
+        + encoded
+        + "'))\""
+    )
     result = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "aliyun", command],
         input=json.dumps(secret).encode(),

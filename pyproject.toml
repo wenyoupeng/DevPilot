@@ -27,14 +27,32 @@ asyncio_mode = "auto"
 
 [tool.ruff]
 target-version = "py312"
-line-length = 120
+line-length = 100
+exclude = [".venv", "build", "dist", "__pycache__"]
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
-ignore = ["E501"]
+select = [
+    "E",    # pycodestyle 错误
+    "W",    # pycodestyle 警告
+    "F",    # Pyflakes（未定义变量、未使用的 import 等）
+    "I",    # isort（自动整理 import 顺序）
+    "B",    # flake8-bugbear（拦截极易出 Bug 的写法，如可变默认参数）
+    "UP",   # pyupgrade（强制使用现代 Python 语法）
+    "SIM",  # flake8-simplify（简化冗余条件判断）
+    "S",    # flake8-bandit（基础安全检查，拦住硬编码密钥、危险 eval 等）
+    "C90",  # mccabe（限制函数圈复杂度，防止写出超长面条函数）
+    "RUF",  # Ruff 专属实用规则
+]
+ignore = [
+    "E501", # 行宽交给 ruff format 自动处理，不在 lint 里报错
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
 "eval/脚本/lib/eval_archive.py" = ["E402"]
 "eval/脚本/lib/运行清单.py" = ["E402"]
 "eval/脚本/问答端到端评测.py" = ["E402"]
@@ -44,6 +62,11 @@ ignore = ["E501"]
 "tests/test_employees.py" = ["E402"]
 "tests/test_index_milvus_live.py" = ["E402"]
 "tests/test_sync_integration.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
 
 [tool.mypy]
 python_version = "3.12"

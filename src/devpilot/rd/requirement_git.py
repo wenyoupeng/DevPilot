@@ -1,0 +1,269 @@
+"""Host-owned Git snapshots and create-only initialization for requirements."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from .requirements import RequirementStore
+from .sources import probe_remote, ssh_prefix
+from .storage import ConflictError
+from .workspace import WorkspaceError, WorkspaceManager
+
+SHA = re.compile(r"[0-9a-f]{40}")
+BASELINE = "baseline"
+EXTENSIONS = {
+    ".py",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".vue",
+    ".svelte",
+    ".go",
+    ".rs",
+    ".java",
+    ".kt",
+    ".cs",
+    ".c",
+    ".h",
+    ".cpp",
+    ".rb",
+    ".php",
+    ".swift",
+    ".sh",
+    ".sql",
+    ".html",
+    ".css",
+}
+
+
+class RequirementGit:
+    def __init__(self, requirements: RequirementStore, manager: WorkspaceManager):
+        self.requirements, self.manager = requirements, manager
+        self.root = requirements.store.root / "requirement-bases"
+
+    def path(self, sha: str) -> Path:
+        if not SHA.fullmatch(sha):
+            raise ValueError("Git 提交编号无效")
+        return self.root / (sha + ".git")
+
+    def checked(self, sha: str) -> Path:
+        path = self.path(sha)
+        if self.rev(path, f"refs/heads/{BASELINE}") != sha:
+            raise ConflictError("需求冻结的 Git 基线不一致")
+        return path
+
+    def rev(self, source: Path, ref: str) -> str:
+        return (
+            self.manager._run(["rev-parse", "--verify", ref], cwd=source, timeout=30)
+            .stdout.decode("ascii")
+            .strip()
+        )
+
+    def pin(self, source: Path, sha: str) -> Path:
+        target = self.path(sha)
+        if not target.exists():
+            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=self.root) as temporary:
+                stage = Path(temporary) / "bare.git"
+                self.manager._run(["init", "--bare", "-b", BASELINE, str(stage)], timeout=30)
+                self.manager._run(
+                    [
+                        "-c",
+                        "protocol.file.allow=always",
+                        "fetch",
+                        "--no-tags",
+                        "--",
+                        str(source),
+                        f"{sha}:refs/heads/{BASELINE}",
+                    ],
+                    cwd=stage,
+                    timeout=120,
+                )
+                try:
+                    os.replace(stage, target)
+                except OSError:
+                    if not target.is_dir():
+                        raise
+        return self.checked(sha)
+
+    def inspect(
+        self, remote: str, credentials: dict | None, branch: str | None, *, initialize: bool = False
+    ) -> tuple[str, str, dict[str, Any], bool]:
+        state = probe_remote(remote, credentials)
+        if not state["ok"]:
+            raise ConflictError("无法核对 Git 远端，请检查 SSH 授权")
+        if branch is not None:
+            self.manager._run(["check-ref-format", f"refs/heads/{branch}"], timeout=20)
+        if state["empty"]:
+            if not initialize or not branch:
+                raise ConflictError("空仓需要确认默认分支并授权首次写入")
+            sha = self._initialize(remote, credentials, branch)
+            return branch, sha, self.summary(sha), True
+        tracked = state["default_branch"]
+        if tracked and branch and tracked != branch:
+            raise ConflictError(f"远端默认分支为 {tracked}，请按该分支绑定")
+        branch = tracked or branch
+        if branch not in state["branches"]:
+            raise ConflictError("远端未公布默认分支，请选择一个现有分支")
+        assert branch is not None
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "repo.git"
+            self.manager._run(
+                [
+                    *ssh_prefix(credentials),
+                    "-c",
+                    "protocol.file.allow=always",
+                    "clone",
+                    "--bare",
+                    "--no-local",
+                    "--single-branch",
+                    "--no-tags",
+                    "--branch",
+                    branch,
+                    "--",
+                    remote,
+                    str(source),
+                ],
+                timeout=120,
+            )
+            sha = self.rev(source, f"refs/heads/{branch}")
+            self.pin(source, sha)
+        return branch, sha, self.summary(sha), False
+
+    def _initialize(self, remote: str, credentials: dict | None, branch: str) -> str:
+        ref = f"refs/heads/{branch}"
+        if credentials is None and not Path(remote).is_absolute():
+            raise ConflictError("未配置空仓的宿主交付凭据")
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary)
+            self.manager._run(["init", "-b", branch, str(source)], timeout=30)
+            (source / ".gitignore").write_text(
+                "__pycache__/\n.venv/\nnode_modules/\n", encoding="utf-8"
+            )
+            (source / "README.md").write_text("# 项目\n", encoding="utf-8")
+            self.manager._run(["add", "--all"], cwd=source, timeout=30)
+            self.manager._run(
+                [
+                    "-c",
+                    "user.name=DevPilot RD",
+                    "-c",
+                    "user.email=rd@localhost",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "commit",
+                    "-m",
+                    "初始化空仓",
+                    "-m",
+                    "建立研发任务可克隆的默认分支。",
+                ],
+                cwd=source,
+                timeout=30,
+            )
+            sha = self.rev(source, "HEAD")
+            if not probe_remote(remote, credentials)["empty"]:
+                raise ConflictError("远端已变化，请重新绑定并核对默认分支")
+            try:
+                self.manager._run(
+                    [
+                        *ssh_prefix(credentials),
+                        "-c",
+                        "protocol.file.allow=always",
+                        "push",
+                        f"--force-with-lease={ref}:",
+                        "--",
+                        remote,
+                        f"{sha}:{ref}",
+                    ],
+                    cwd=source,
+                    timeout=60,
+                )
+            except (WorkspaceError, subprocess.TimeoutExpired):
+                pass
+            readback = self.manager._run(
+                [
+                    *ssh_prefix(credentials),
+                    "-c",
+                    "protocol.file.allow=always",
+                    "ls-remote",
+                    "--heads",
+                    "--",
+                    remote,
+                    ref,
+                ],
+                cwd=source,
+                timeout=30,
+            )
+            if readback.stdout.strip() != f"{sha}\t{ref}".encode():
+                raise ConflictError("初始化提交未获远端确认，请检查分支保护和仓库状态")
+            self.pin(source, sha)
+            return sha
+
+    def summary(self, sha: str) -> dict[str, Any]:
+        source = self.checked(sha)
+        result = self.manager._run(["ls-tree", "-r", "-z", sha], cwd=source, timeout=30)
+        paths: list[str] = []
+        source_count = 0
+        manifests = []
+        languages: set[str] = set()
+        for entry in result.stdout.split(b"\0"):
+            mode, separator, raw_path = entry.partition(b"\t")
+            if not separator or not mode.startswith(b"100"):
+                continue
+            name = raw_path.decode("utf-8", errors="replace")
+            path = PurePosixPath(name)
+            if any(
+                part.startswith(".")
+                or part in {"vendor", "node_modules", "build", "dist", "__pycache__"}
+                for part in path.parts[:-1]
+            ):
+                continue
+            if len(paths) < 300:
+                paths.append(name)
+            if path.name in {
+                "pyproject.toml",
+                "package.json",
+                "go.mod",
+                "Cargo.toml",
+                "pom.xml",
+                "openapi.yaml",
+                "openapi.json",
+            }:
+                manifests.append(name)
+            if path.suffix.lower() in EXTENSIONS:
+                source_count += 1
+                languages.add(path.suffix.lower().lstrip("."))
+        return dict(
+            source_count=source_count,
+            paths=paths if source_count else [],
+            technologies=sorted(languages),
+            manifests=manifests[:30] if source_count else [],
+        )
+
+    def stage_paths(self, source: Path, base: str) -> set[str]:
+        paths: set[str] = set()
+        for reference in ("HEAD", base):
+            result = self.manager._run(
+                ["diff", "--cached", "--name-only", "--no-renames", "-z", reference, "--"],
+                cwd=source,
+                timeout=30,
+            )
+            paths.update(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
+        return paths
+
+    def business_docs(self, workspace_id: str) -> str:
+        directory = self.requirements.store.root / "business-docs" / workspace_id
+        if directory.is_symlink() or not directory.is_dir():
+            return ""
+        documents = {}
+        for path in sorted(directory.glob("*.md"))[:8]:
+            if path.is_file() and not path.is_symlink():
+                with path.open("rb") as stream:
+                    documents[path.name] = stream.read(8000).decode("utf-8", errors="replace")
+        return json.dumps(documents, ensure_ascii=False)

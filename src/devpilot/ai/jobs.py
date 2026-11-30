@@ -57,7 +57,9 @@ class Jobs:
                 ("factory_ready", "'1'"),
             ]:
                 if name not in columns:
-                    db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {default}")
+                    db.execute(
+                        f"ALTER TABLE jobs ADD COLUMN {name} TEXT NOT NULL DEFAULT {default}"
+                    )
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS conversation_owner ON conversations(owner, updated);
@@ -78,7 +80,9 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS ai_migrations(id INTEGER PRIMARY KEY);
             """)
             if not db.execute("SELECT 1 FROM ai_migrations WHERE id=1").fetchone():
-                db.execute("INSERT OR IGNORE INTO company_settings SELECT 'acme-travel',value FROM settings WHERE id=1")
+                db.execute(
+                    "INSERT OR IGNORE INTO company_settings SELECT 'acme-travel',value FROM settings WHERE id=1"
+                )
                 db.execute(
                     "INSERT OR IGNORE INTO company_secrets SELECT 'acme-travel',provider,ciphertext,revision FROM ai_secrets"
                 )
@@ -139,13 +143,25 @@ class Jobs:
                             (json.dumps(value, ensure_ascii=False), row["company"]),
                         )
                 db.execute("INSERT INTO ai_migrations VALUES(2)")
-            if "deleted_at" not in {row[1] for row in db.execute("PRAGMA table_info(conversations)")}:
+            if "deleted_at" not in {
+                row[1] for row in db.execute("PRAGMA table_info(conversations)")
+            }:
                 db.execute("ALTER TABLE conversations ADD COLUMN deleted_at REAL")
             for table in ["jobs", "conversations"]:
-                if "company" not in {row[1] for row in db.execute("PRAGMA table_info(" + table + ")")}:
-                    db.execute("ALTER TABLE " + table + " ADD COLUMN company TEXT NOT NULL DEFAULT 'acme-travel'")
-                if "source" not in {row[1] for row in db.execute("PRAGMA table_info(" + table + ")")}:
-                    db.execute("ALTER TABLE " + table + " ADD COLUMN source TEXT NOT NULL DEFAULT 'chat'")
+                if "company" not in {
+                    row[1] for row in db.execute("PRAGMA table_info(" + table + ")")
+                }:
+                    db.execute(
+                        "ALTER TABLE "
+                        + table
+                        + " ADD COLUMN company TEXT NOT NULL DEFAULT 'acme-travel'"
+                    )
+                if "source" not in {
+                    row[1] for row in db.execute("PRAGMA table_info(" + table + ")")
+                }:
+                    db.execute(
+                        "ALTER TABLE " + table + " ADD COLUMN source TEXT NOT NULL DEFAULT 'chat'"
+                    )
             db.execute(
                 "INSERT OR IGNORE INTO conversations(id,owner,title,created,updated,company,source) "
                 "SELECT id,owner,substr(CASE WHEN question='' THEN kind ELSE question END,1,100),created,COALESCE(finished,created),company,source "
@@ -159,11 +175,20 @@ class Jobs:
     def db(self):
         if os.environ.get("KB_AI_REQUIRE_PINNED") == "1":
             directory = self.directory.lstat()
-            if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or directory.st_mode & 0o027:
+            if (
+                not stat.S_ISDIR(directory.st_mode)
+                or directory.st_uid != 0
+                or directory.st_mode & 0o027
+            ):
                 raise ValueError("AI queue directory must be root-pinned")
             for path in [self.path, Path(str(self.path) + "-journal")]:
                 info = path.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o007:
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != 0
+                    or info.st_nlink != 1
+                    or info.st_mode & 0o007
+                ):
                     raise ValueError("AI queue files must be root-pinned")
             self._acl(self.directory, True)
             for path in [self.path, Path(str(self.path) + "-journal")]:
@@ -263,14 +288,24 @@ class Jobs:
             conversation_id and not re.fullmatch("[a-f0-9]{32}", conversation_id)
         ):
             raise ValueError("无效会话编号")
-        if not isinstance(request_id, str) or (request_id and not re.fullmatch("[a-zA-Z0-9_-]{8,80}", request_id)):
+        if not isinstance(request_id, str) or (
+            request_id and not re.fullmatch("[a-zA-Z0-9_-]{8,80}", request_id)
+        ):
             raise ValueError("无效请求编号")
-        if not isinstance(model, str) or len(model) > 200 or (model and not re.fullmatch(MODEL_ID_PATTERN, model)):
+        if (
+            not isinstance(model, str)
+            or len(model) > 200
+            or (model and not re.fullmatch(MODEL_ID_PATTERN, model))
+        ):
             raise ValueError("无效模型选择")
         from devpilot.knowledge.tenants import segment
 
         segment(company)
-        access = json.dumps(access_scope, sort_keys=True, ensure_ascii=False) if access_scope is not None else ""
+        access = (
+            json.dumps(access_scope, sort_keys=True, ensure_ascii=False)
+            if access_scope is not None
+            else ""
+        )
         legacy_scope_allowed = bool(access_scope and access_scope.get("unrestricted"))
         now, job_id = time.time(), secrets.token_hex(16)
         with self.db() as db:
@@ -285,7 +320,9 @@ class Jobs:
                     self._conversation(db, owner, old["conversation_id"], company)
                     if old["source"] != source:
                         raise ValueError("请求编号的任务来源不匹配")
-                    if old["access_scope"] != access and not (not old["access_scope"] and legacy_scope_allowed):
+                    if old["access_scope"] != access and not (
+                        not old["access_scope"] and legacy_scope_allowed
+                    ):
                         raise ValueError("公司项目配置已变化，请新建会话")
                     snapshot = normalize_legacy(json.loads(old["config"] or "{}"))
                     provider = snapshot.get("provider", "magpie")
@@ -307,7 +344,8 @@ class Jobs:
                 ).fetchone():
                     raise ValueError("公司项目配置已变化，请新建会话")
                 if db.execute(
-                    "SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')", (conversation_id,)
+                    "SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')",
+                    (conversation_id,),
                 ).fetchone():
                     raise ValueError("本会话仍有待处理任务")
             else:
@@ -316,7 +354,10 @@ class Jobs:
                     "INSERT INTO conversations(id,owner,title,created,updated) VALUES(?,?,?,?,?)",
                     (conversation_id, owner, (question or kind)[:100], now, now),
                 )
-                db.execute("UPDATE conversations SET company=?,source=? WHERE id=?", (company, source, conversation_id))
+                db.execute(
+                    "UPDATE conversations SET company=?,source=? WHERE id=?",
+                    (company, source, conversation_id),
+                )
             context = []
             for row in reversed(
                 db.execute(
@@ -353,29 +394,47 @@ class Jobs:
                     raise ValueError("所选模型不在启用白名单中，请联系管理员添加")
                 selected_config["magpie_model"] = model
             selected_config.pop("magpie_models", None)
-            pages = db.execute("PRAGMA page_count").fetchone()[0] - db.execute("PRAGMA freelist_count").fetchone()[0]
+            pages = (
+                db.execute("PRAGMA page_count").fetchone()[0]
+                - db.execute("PRAGMA freelist_count").fetchone()[0]
+            )
             if pages * db.execute("PRAGMA page_size").fetchone()[0] > 320 * 1024 * 1024:
                 raise ValueError("AI 历史存储接近上限，请等待历史过期或联系管理员")
             # 评测等内部账号可通过 KB_AI_UNLIMITED_OWNERS 声明豁免配额（逗号分隔用户名）；
             # 输入校验与 1500 条历史硬上限仍然生效。
             unlimited = owner in {
-                x.strip() for x in os.environ.get("KB_AI_UNLIMITED_OWNERS", "").split(",") if x.strip()
+                x.strip()
+                for x in os.environ.get("KB_AI_UNLIMITED_OWNERS", "").split(",")
+                if x.strip()
             }
             if db.execute("SELECT count(*) FROM jobs").fetchone()[0] >= 1500:
                 raise ValueError("任务历史已满，请稍后重试")
             if not unlimited:
-                if db.execute("SELECT count(*) FROM jobs WHERE created>?", (now - 86400,)).fetchone()[0] >= 50:
+                if (
+                    db.execute(
+                        "SELECT count(*) FROM jobs WHERE created>?", (now - 86400,)
+                    ).fetchone()[0]
+                    >= 50
+                ):
                     raise ValueError("今天的 AI 任务已达到 50 次上限")
                 if (
-                    db.execute("SELECT count(*) FROM jobs WHERE owner=? AND created>?", (owner, now - 60)).fetchone()[0]
+                    db.execute(
+                        "SELECT count(*) FROM jobs WHERE owner=? AND created>?", (owner, now - 60)
+                    ).fetchone()[0]
                     >= 3
                 ):
                     raise ValueError("每个账号每分钟最多提交 3 个任务")
-                if db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0] >= 10:
+                if (
+                    db.execute(
+                        "SELECT count(*) FROM jobs WHERE status IN ('queued','running')"
+                    ).fetchone()[0]
+                    >= 10
+                ):
                     raise ValueError("任务队列已满，请稍后重试")
                 if (
                     db.execute(
-                        "SELECT count(*) FROM jobs WHERE owner=? AND status IN ('queued','running')", (owner,)
+                        "SELECT count(*) FROM jobs WHERE owner=? AND status IN ('queued','running')",
+                        (owner,),
                     ).fetchone()[0]
                     >= 2
                 ):
@@ -498,7 +557,12 @@ class Jobs:
             if changed.rowcount:
                 db.execute(
                     "INSERT INTO events(job_id,kind,payload,at) VALUES(?,?,?,?)",
-                    (job_id, "failed" if error else "done", json.dumps({"job_id": job_id}), time.time()),
+                    (
+                        job_id,
+                        "failed" if error else "done",
+                        json.dumps({"job_id": job_id}),
+                        time.time(),
+                    ),
                 )
             return changed.rowcount == 1
 
@@ -513,7 +577,11 @@ class Jobs:
     def worker_status(self):
         with self.db() as db:
             row = db.execute("SELECT observed,state,model FROM worker WHERE id=1").fetchone()
-        return dict(row, online=time.time() - row["observed"] < 45) if row else {"online": False, "model": MODEL}
+        return (
+            dict(row, online=time.time() - row["observed"] < 45)
+            if row
+            else {"online": False, "model": MODEL}
+        )
 
     @staticmethod
     def _cleanup(db, now):
@@ -524,7 +592,8 @@ class Jobs:
         )
         db.execute("DELETE FROM jobs WHERE created<? AND finished IS NOT NULL", (cutoff,))
         db.execute(
-            "DELETE FROM conversations WHERE updated<? AND id NOT IN (SELECT conversation_id FROM jobs)", (cutoff,)
+            "DELETE FROM conversations WHERE updated<? AND id NOT IN (SELECT conversation_id FROM jobs)",
+            (cutoff,),
         )
 
     @staticmethod
@@ -532,7 +601,8 @@ class Jobs:
         if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):
             raise ValueError("无效会话编号")
         row = db.execute(
-            "SELECT * FROM conversations WHERE id=? AND owner=? AND deleted_at IS NULL", (ident, owner)
+            "SELECT * FROM conversations WHERE id=? AND owner=? AND deleted_at IS NULL",
+            (ident, owner),
         ).fetchone()
         if not row or (company is not None and row["company"] != company):
             raise ValueError("会话不存在或无权访问")
@@ -565,12 +635,16 @@ class Jobs:
         if not isinstance(title, str):
             raise ValueError("请输入会话名称")
         title = " ".join(title.split())
-        if not 1 <= len(title) <= 60 or any(unicodedata.category(char).startswith("C") for char in title):
+        if not 1 <= len(title) <= 60 or any(
+            unicodedata.category(char).startswith("C") for char in title
+        ):
             raise ValueError("会话名称需要1–60个可见字符")
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             self._conversation(db, owner, ident, company)
-            db.execute("UPDATE conversations SET title=? WHERE id=? AND owner=?", (title, ident, owner))
+            db.execute(
+                "UPDATE conversations SET title=? WHERE id=? AND owner=?", (title, ident, owner)
+            )
         return {"id": ident, "title": title}
 
     def cancel(self, owner, ident, company=None):
@@ -592,10 +666,14 @@ class Jobs:
             db.execute("BEGIN IMMEDIATE")
             self._conversation(db, owner, ident, company)
             if db.execute(
-                "SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')", (ident,)
+                "SELECT 1 FROM jobs WHERE conversation_id=? AND status IN ('queued','running')",
+                (ident,),
             ).fetchone():
                 raise ValueError("请先停止此会话中正在生成的回答，再删除会话")
-            db.execute("UPDATE conversations SET deleted_at=? WHERE id=? AND owner=?", (time.time(), ident, owner))
+            db.execute(
+                "UPDATE conversations SET deleted_at=? WHERE id=? AND owner=?",
+                (time.time(), ident, owner),
+            )
         return {"ok": True, "id": ident}
 
     def cancelled(self, ident):
@@ -618,7 +696,8 @@ class Jobs:
             db.execute("BEGIN IMMEDIATE")
             for record in records:
                 if not isinstance(record, dict) or not all(
-                    isinstance(record.get(k), str) for k in ("job_id", "conversation_id", "company", "question_sha256")
+                    isinstance(record.get(k), str)
+                    for k in ("job_id", "conversation_id", "company", "question_sha256")
                 ):
                     raise ValueError("评测关联信息无效")
                 if not all(
@@ -630,14 +709,20 @@ class Jobs:
                     "SELECT * FROM jobs WHERE id=? AND owner=? AND company=? AND conversation_id=?",
                     (record["job_id"], owner, record["company"], record["conversation_id"]),
                 ).fetchone()
-                if not row or hashlib.sha256(row["question"].encode()).hexdigest() != record["question_sha256"]:
+                if (
+                    not row
+                    or hashlib.sha256(row["question"].encode()).hexdigest()
+                    != record["question_sha256"]
+                ):
                     continue
                 matched.add(row["id"])
                 conversations.add(row["conversation_id"])
                 db.execute("UPDATE jobs SET source='eval' WHERE id=?", (row["id"],))
             hidden = 0
             for ident in conversations:
-                if not db.execute("SELECT 1 FROM jobs WHERE conversation_id=? AND source!='eval'", (ident,)).fetchone():
+                if not db.execute(
+                    "SELECT 1 FROM jobs WHERE conversation_id=? AND source!='eval'", (ident,)
+                ).fetchone():
                     hidden += db.execute(
                         "UPDATE conversations SET source='eval' WHERE id=? AND owner=? AND source!='eval'",
                         (ident, owner),
@@ -664,9 +749,13 @@ class Jobs:
     @classmethod
     def _settings(cls, db, company="acme-travel"):
         merged = dict(DEFAULTS, **cls._gateway(db))
-        row = db.execute("SELECT value FROM company_settings WHERE company=?", (company,)).fetchone()
+        row = db.execute(
+            "SELECT value FROM company_settings WHERE company=?", (company,)
+        ).fetchone()
         if row:
-            merged.update({k: v for k, v in normalize_legacy(json.loads(row[0])).items() if k in COMPANY_KEYS})
+            merged.update(
+                {k: v for k, v in normalize_legacy(json.loads(row[0])).items() if k in COMPANY_KEYS}
+            )
         merged["magpie_default_model"] = merged["magpie_model"]
         return settings(merged)
 
@@ -681,13 +770,17 @@ class Jobs:
             )
         }
         try:
-            grow = db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'").fetchone()
+            grow = db.execute(
+                "SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'"
+            ).fetchone()
         except sqlite3.Error:
             grow = None
         if grow:
             revisions["magpie"] = grow["revision"]
         revision = revisions.get(config["provider"], "")
-        config_revision = hashlib.sha256(json.dumps([company, config, revisions], sort_keys=True).encode()).hexdigest()
+        config_revision = hashlib.sha256(
+            json.dumps([company, config, revisions], sort_keys=True).encode()
+        ).hexdigest()
         flags = {}
         for provider in ("deepseek", "zhipu", "custom", "bailian", "magpie"):
             flags[provider + "_key_configured"] = provider in revisions
@@ -697,7 +790,8 @@ class Jobs:
                     grow
                     if provider == "magpie"
                     else db.execute(
-                        "SELECT ciphertext FROM company_secrets WHERE company=? AND provider=?", (company, provider)
+                        "SELECT ciphertext FROM company_secrets WHERE company=? AND provider=?",
+                        (company, provider),
                     ).fetchone()
                 )
                 try:
@@ -710,7 +804,9 @@ class Jobs:
             config,
             **flags,
             configured=company == "acme-travel"
-            or bool(db.execute("SELECT 1 FROM company_settings WHERE company=?", (company,)).fetchone()),
+            or bool(
+                db.execute("SELECT 1 FROM company_settings WHERE company=?", (company,)).fetchone()
+            ),
             credential_revision=revision,
             config_revision=config_revision,
         )
@@ -737,7 +833,9 @@ class Jobs:
                         raise ValueError("默认模型必须在启用白名单中")
                     if len(selected["magpie_models"]) >= 50:
                         raise ValueError("启用模型白名单已满")
-                    selected["magpie_models"] = selected["magpie_models"] + [selected["magpie_model"]]
+                    selected["magpie_models"] = selected["magpie_models"] + [
+                        selected["magpie_model"]
+                    ]
                 if conn:
                     merged_conn = dict(self._gateway(db), **global_settings(conn))
                     db.execute(
@@ -768,21 +866,29 @@ class Jobs:
                             db.execute("DELETE FROM ai_secrets WHERE provider='magpie'")
                         else:
                             db.execute(
-                                "DELETE FROM company_secrets WHERE company=? AND provider=?", (company, provider)
+                                "DELETE FROM company_secrets WHERE company=? AND provider=?",
+                                (company, provider),
                             )
                 if selected["provider"] in credentials:
                     if selected["provider"] == "magpie":
-                        exists = db.execute("SELECT 1 FROM ai_secrets WHERE provider='magpie'").fetchone()
+                        exists = db.execute(
+                            "SELECT 1 FROM ai_secrets WHERE provider='magpie'"
+                        ).fetchone()
                     else:
                         exists = db.execute(
                             "SELECT 1 FROM company_secrets WHERE company=? AND provider=?",
                             (company, selected["provider"]),
                         ).fetchone()
                     if not exists:
-                        raise ValueError("选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎")
+                        raise ValueError(
+                            "选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎"
+                        )
                 db.execute(
                     "INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value",
-                    (company, json.dumps({k: selected[k] for k in COMPANY_KEYS}, ensure_ascii=False)),
+                    (
+                        company,
+                        json.dumps({k: selected[k] for k in COMPANY_KEYS}, ensure_ascii=False),
+                    ),
                 )
             return self._public_settings(db, company)
 
@@ -791,7 +897,9 @@ class Jobs:
             raise ValueError("无效 API 引擎")
         with self.db() as db:
             if provider == "magpie":
-                row = db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'").fetchone()
+                row = db.execute(
+                    "SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'"
+                ).fetchone()
             else:
                 row = db.execute(
                     "SELECT ciphertext,revision FROM company_secrets WHERE company=? AND provider=?",
@@ -807,7 +915,9 @@ class Jobs:
         """Company magpie whitelist for the ask page; marks models missing from the latest catalog. Never exposes secrets."""
         with self.db() as db:
             config = self._settings(db, company)
-            row = db.execute("SELECT value,updated FROM model_catalog WHERE provider='magpie'").fetchone()
+            row = db.execute(
+                "SELECT value,updated FROM model_catalog WHERE provider='magpie'"
+            ).fetchone()
         catalog = json.loads(row[0]) if row else {}
         checked = bool(row) and not catalog.get("error")
         entries = [m for m in catalog.get("models", []) if isinstance(m, dict)]
@@ -906,7 +1016,8 @@ class Jobs:
             elif kind == "reset":
                 db.execute("UPDATE jobs SET draft_text='' WHERE id=?", (ident,))
             db.execute(
-                "INSERT INTO events(job_id,kind,payload,at) VALUES(?,?,?,?)", (ident, kind, encoded, time.time())
+                "INSERT INTO events(job_id,kind,payload,at) VALUES(?,?,?,?)",
+                (ident, kind, encoded, time.time()),
             )
             db.execute(
                 "DELETE FROM events WHERE job_id=? AND seq < COALESCE((SELECT seq FROM events WHERE job_id=? ORDER BY seq DESC LIMIT 1 OFFSET 2047),0)",
@@ -920,13 +1031,27 @@ class Jobs:
             db.execute("BEGIN")
             job = db.execute("SELECT status,draft_text FROM jobs WHERE id=?", (ident,)).fetchone()
             rows = db.execute(
-                "SELECT seq,kind,payload FROM events WHERE job_id=? AND seq>? ORDER BY seq LIMIT 100", (ident, after)
+                "SELECT seq,kind,payload FROM events WHERE job_id=? AND seq>? ORDER BY seq LIMIT 100",
+                (ident, after),
             ).fetchall()
-            latest = db.execute("SELECT max(seq) FROM events WHERE job_id=?", (ident,)).fetchone()[0] or 0
+            latest = (
+                db.execute("SELECT max(seq) FROM events WHERE job_id=?", (ident,)).fetchone()[0]
+                or 0
+            )
             # Sequence IDs are global; detect retention gaps using the oldest job event.
-            earliest = db.execute("SELECT min(seq) FROM events WHERE job_id=?", (ident,)).fetchone()[0] or 0
+            earliest = (
+                db.execute("SELECT min(seq) FROM events WHERE job_id=?", (ident,)).fetchone()[0]
+                or 0
+            )
             if not after or (earliest and after < earliest - 1):
                 return [
-                    {"seq": latest, "kind": "snapshot", "payload": {"text": job["draft_text"], "status": job["status"]}}
+                    {
+                        "seq": latest,
+                        "kind": "snapshot",
+                        "payload": {"text": job["draft_text"], "status": job["status"]},
+                    }
                 ]
-            return [{"seq": r["seq"], "kind": r["kind"], "payload": json.loads(r["payload"])} for r in rows]
+            return [
+                {"seq": r["seq"], "kind": r["kind"], "payload": json.loads(r["payload"])}
+                for r in rows
+            ]

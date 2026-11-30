@@ -24,7 +24,9 @@ def section_bounds(lines, start, end):
     if not preceding:
         return body + 1, next((i for i in headings if i >= end), len(lines))
     anchor, level = preceding[-1]
-    stop = next((i for i, (depth, _) in headings.items() if i > anchor and depth <= level), len(lines))
+    stop = next(
+        (i for i, (depth, _) in headings.items() if i > anchor and depth <= level), len(lines)
+    )
     return anchor + 1, max(end, stop)
 
 
@@ -56,12 +58,19 @@ def retrieve_context(kb, query, config):
         # Small parent documents carry context across headings (for example a
         # project's purpose, architecture and delivery rules). Keep them intact;
         # large documents still expand just the matching section.
-        first, last = (1, len(lines)) if len(raw.decode("utf-8-sig")) <= 26000 else section_bounds(lines, start, end)
+        first, last = (
+            (1, len(lines))
+            if len(raw.decode("utf-8-sig")) <= 26000
+            else section_bounds(lines, start, end)
+        )
         section_first = first
         # Keep the actual hit even when it is deep inside a very large section.
         if sum(len(x) + 12 for x in lines[first - 1 : last]) > 26000:
             first = max(first, start - 20)
-            while first < start and sum(min(len(x), 1500) + 12 for x in lines[first - 1 : start - 1]) > 6000:
+            while (
+                first < start
+                and sum(min(len(x), 1500) + 12 for x in lines[first - 1 : start - 1]) > 6000
+            ):
                 first += 1
         clipped, consumed = [], 0
         for number in range(first, last + 1):
@@ -77,7 +86,9 @@ def retrieve_context(kb, query, config):
             continue
         used += consumed
         truncated = (
-            first > section_first or actual_end < last or any(len(x) > 1500 for x in lines[first - 1 : actual_end])
+            first > section_first
+            or actual_end < last
+            or any(len(x) > 1500 for x in lines[first - 1 : actual_end])
         )
         bounded |= truncated
         sources.append(

@@ -30,7 +30,9 @@ def accounts(service, monkeypatch):
 
 async def login(c, username="qa_admin", password=PASS):
     return await c.post(
-        "/api/admin/login", headers={"Origin": ORIGIN}, json={"username": username, "password": password}
+        "/api/admin/login",
+        headers={"Origin": ORIGIN},
+        json={"username": username, "password": password},
     )
 
 
@@ -39,19 +41,26 @@ async def test_login_security_and_accounts(accounts):
     s, a, b = accounts
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
         assert (await c.get("/api/admin/overview")).status_code == 401
-        assert (await c.post("/api/admin/login", json={"username": "qa_admin", "password": PASS})).status_code == 403
+        assert (
+            await c.post("/api/admin/login", json={"username": "qa_admin", "password": PASS})
+        ).status_code == 403
         r = await login(c, password="bad")
         assert r.status_code == 401
         r = await login(c)
         assert r.status_code == 200
         cookie = r.headers["set-cookie"]
         assert (
-            "__Host-kb_admin=" in cookie and "Secure" in cookie and "HttpOnly" in cookie and "SameSite=strict" in cookie
+            "__Host-kb_admin=" in cookie
+            and "Secure" in cookie
+            and "HttpOnly" in cookie
+            and "SameSite=strict" in cookie
         )
         assert "password" not in r.json()["user"]
         csrf = {"Origin": ORIGIN, "X-CSRF-Token": r.json()["csrf"]}
         assert (await c.get("/api/admin/overview")).status_code == 200
-        assert (await c.post("/api/admin/logout", headers={"Origin": ORIGIN}, json={})).status_code == 403
+        assert (
+            await c.post("/api/admin/logout", headers={"Origin": ORIGIN}, json={})
+        ).status_code == 403
         assert (
             await c.post("/api/admin/users/enabled", headers=csrf, json={"id": a, "enabled": False})
         ).status_code == 400
@@ -68,7 +77,9 @@ async def test_login_security_and_accounts(accounts):
 async def test_key_only_mcp_and_revocation(accounts):
     s, a, b = accounts
     async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+        ) as c:
             admin = {"id": a, "role": "admin", "username": "qa_admin"}
             viewer_account = {"id": b, "role": "viewer", "username": "qa_viewer"}
             h = headers(s.store.create_key(admin, "test")["token"])
@@ -78,8 +89,12 @@ async def test_key_only_mcp_and_revocation(accounts):
                 "method": "tools/call",
                 "params": {"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}},
             }
-            assert (await c.post("/mcp", headers=headers("unbound-legacy-token"), json=request)).status_code == 401
-            assert (await c.post("/mcp", headers=dict(h, Authorization=basic()), json=request)).status_code == 401
+            assert (
+                await c.post("/mcp", headers=headers("unbound-legacy-token"), json=request)
+            ).status_code == 401
+            assert (
+                await c.post("/mcp", headers=dict(h, Authorization=basic()), json=request)
+            ).status_code == 401
             assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
             assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
             viewer = headers(s.store.create_key(viewer_account, "test")["token"])
@@ -98,7 +113,9 @@ async def test_key_only_mcp_and_revocation(accounts):
             assert (
                 await c.post(
                     "/mcp",
-                    headers=dict(h, Authorization=basic(password="Changed-Synthetic-password-2026")),
+                    headers=dict(
+                        h, Authorization=basic(password="Changed-Synthetic-password-2026")
+                    ),
                     json=request,
                 )
             ).status_code == 401
@@ -118,20 +135,36 @@ async def test_viewer_csrf_and_tools(accounts):
             await c.post(
                 "/api/admin/tool",
                 headers=h,
-                json={"name": "kb_save", "arguments": {"path": "x.md", "content": "x"}, "confirmed": True},
+                json={
+                    "name": "kb_save",
+                    "arguments": {"path": "x.md", "content": "x"},
+                    "confirmed": True,
+                },
             )
         ).status_code == 400
         r = await c.post(
-            "/api/admin/tool", headers=h, json={"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}}
+            "/api/admin/tool",
+            headers=h,
+            json={"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}},
         )
         assert r.json()["result"]["content"] == "knowledge example"
         assert (
-            await c.post("/api/admin/tool", headers=h, json={"name": "kb_read", "arguments": {"path": "../outside.md"}})
+            await c.post(
+                "/api/admin/tool",
+                headers=h,
+                json={"name": "kb_read", "arguments": {"path": "../outside.md"}},
+            )
         ).status_code == 400
-        r = await c.post("/api/admin/tool", headers=dict(h, Origin="https://evil.example"), json={"name": "kb_list"})
+        r = await c.post(
+            "/api/admin/tool",
+            headers=dict(h, Origin="https://evil.example"),
+            json={"name": "kb_list"},
+        )
         assert r.status_code == 403
         assert (await c.get("/admin/", headers={"Host": "evil.example"})).status_code == 421
-        assert (await c.post("/api/admin/tool", headers=h, content=b"x" * (768 * 1024 + 1))).status_code == 413
+        assert (
+            await c.post("/api/admin/tool", headers=h, content=b"x" * (768 * 1024 + 1))
+        ).status_code == 413
 
 
 def test_persistent_failure_limit(accounts):
@@ -198,7 +231,10 @@ def test_self_password_change_cannot_overwrite_concurrent_reset(accounts, monkey
     with pytest.raises(ValueError, match="已改变"):
         s.store.change_password(a, PASS, "New-synthetic-password-2026")
     with s.store.db() as db:
-        assert db.execute("SELECT password FROM users WHERE id=?", (a,)).fetchone()[0] == "concurrent-reset"
+        assert (
+            db.execute("SELECT password FROM users WHERE id=?", (a,)).fetchone()[0]
+            == "concurrent-reset"
+        )
 
 
 def test_concurrent_admin_disable_preserves_one_administrator(accounts):
@@ -218,10 +254,15 @@ def test_concurrent_admin_disable_preserves_one_administrator(accounts):
             return False
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda pair: disable(*pair), [(actor_a, other), (actor_b, platform["id"])]))
+        results = list(
+            pool.map(lambda pair: disable(*pair), [(actor_a, other), (actor_b, platform["id"])])
+        )
     assert results.count(True) == 1
     with s.store.db() as db:
-        assert db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0] == 1
+        assert (
+            db.execute("SELECT count(*) FROM users WHERE role='admin' AND enabled=1").fetchone()[0]
+            == 1
+        )
 
 
 def test_index_scripts_allowed_by_asset_whitelist():
@@ -230,10 +271,20 @@ def test_index_scripts_allowed_by_asset_whitelist():
     from pathlib import Path
 
     pkg = Path(__file__).resolve().parents[1] / "src" / "devpilot"
-    refs = set(re.findall(r'(?:src|href)="/admin/([\w.-]+)"', (pkg / "web" / "index.html").read_text(encoding="utf-8")))
-    allowed = set(
-        re.findall(r"'([\w.-]+\.(?:js|css|png|svg))'", (pkg / "api" / "admin.py").read_text(encoding="utf-8"))
+    refs = set(
+        re.findall(
+            r'(?:src|href)="/admin/([\w.-]+)"',
+            (pkg / "web" / "index.html").read_text(encoding="utf-8"),
+        )
     )
-    assert refs <= allowed, "index.html references assets missing from the admin whitelist: %s" % (refs - allowed)
+    allowed = set(
+        re.findall(
+            r"'([\w.-]+\.(?:js|css|png|svg))'",
+            (pkg / "api" / "admin.py").read_text(encoding="utf-8"),
+        )
+    )
+    assert refs <= allowed, "index.html references assets missing from the admin whitelist: %s" % (
+        refs - allowed
+    )
     missing = [name for name in refs if not (pkg / "web" / name).exists()]
     assert not missing, "index.html references assets that do not exist: %s" % missing

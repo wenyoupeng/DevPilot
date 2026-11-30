@@ -30,7 +30,11 @@ csrf = ""
 
 def api(path, body=None):
     headers = (
-        {"Origin": "https://demo.example.com", "Content-Type": "application/json", "X-CSRF-Token": csrf}
+        {
+            "Origin": "https://demo.example.com",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf,
+        }
         if body is not None
         else {}
     )
@@ -73,10 +77,16 @@ def wait(job):
 query = wait(
     call(
         "kb_ai_ask",
-        {"question": "知识库里有哪些接口或数据异常的排查经验？请概括三种有原文依据的排查方法，并标明文档来源。"},
+        {
+            "question": "知识库里有哪些接口或数据异常的排查经验？请概括三种有原文依据的排查方法，并标明文档来源。"
+        },
     )
 )
-assert query.get("provider") in {"magpie", "deepseek", "zhipu", "custom"} and query["markdown"] and query["citations"]
+assert (
+    query.get("provider") in {"magpie", "deepseek", "zhipu", "custom"}
+    and query["markdown"]
+    and query["citations"]
+)
 print("Public password-authenticated web -> private configured AI engine: OK", flush=True)
 print(
     json.dumps(
@@ -110,6 +120,9 @@ assert (
     and report["saved"] is False
     and report["markdown"]
 )
-print("Public web weekly draft generation: OK; no knowledge file saved or Git push triggered.", flush=True)
+print(
+    "Public web weekly draft generation: OK; no knowledge file saved or Git push triggered.",
+    flush=True,
+)
 
 api("logout", {})

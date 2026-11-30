@@ -44,6 +44,34 @@
 
 安装方法：发布包内含 `JobWorker/install-rd-worker.sh`，与其他安装脚本一样从 root 所有、SHA256 校验过的发布快照目录（`JobWorker/` 子目录）以 root 运行；脚本创建 rd-egress 网络（已存在则跳过）、安装配置与镜像上下文、复制 devin/busybox 静态二进制、克隆 origin、安装并启用两个服务。运行状态用 `journalctl -u devpilot-rd-worker`（及 `-u devpilot-rd-proxy`）查看。
 
+### 三岗需求协同试点
+
+在 Web 服务和研发 Worker 的环境中设置 `RD_REQUIREMENT_COMPANIES=personal`，重新加载服务后，研发工作台显示「需求」。产品分析和 QA 归因沿用公司的 AI 模型设置。私有业务文档可由管理员以 UTF-8 Markdown 放在研发数据目录的 `business-docs/<workspace_id>/`。
+
+在 Worker 的 `runtime-config.json` 按已登记的 `project_id` 配置 `requirement_qa_profiles`。镜像应预装 `python3`、项目运行时及离线依赖，`image` 填部署机器上已核对的镜像 ID。安装、检查和冒烟入口由管理员维护。以下为 Python 项目的配置形态，入口需要匹配项目实际结构。
+
+```json
+{
+  "requirement_qa_profiles": {
+    "<project_id>": {
+      "image": "sha256:<64 位十六进制镜像 ID>",
+      "cli": ["python3", "-m", "app.cli"],
+      "service": ["python3", "-m", "app.server"],
+      "port": 8080,
+      "bootstrap": {
+        "install": ["python3", "-m", "pip", "install", "--user", "--no-index", "--find-links=/wheels", "."],
+        "check": ["python3", "-m", "ruff", "check", "."],
+        "smoke": ["python3", "-m", "app.cli", "--help"]
+      }
+    }
+  }
+}
+```
+
+按项目需要配置 CLI 或 HTTP 入口。空仓另外配置 `bootstrap` 三项。QA 命令应在无网络条件下可运行，HTTP 服务在所选端口监听容器内的 loopback 或所有地址。结构化断言支持 API 的状态码和完整 JSON 相等、CLI 的退出码和输出片段。仓库绑定或刷新会固定当前默认分支 SHA。默认分支首次写入需要登记仓库的推送权限和工作台中的用户确认。
+
+备份研发 SQLite 时同时备份 `requirements/` 和 `requirement-bases/`。运行证据由宿主机持有。试点时在一个项目上先核对审批、`READY_FOR_MERGE`、退出后的验收容器清理和临时目录回收。关闭试点前先归档或取消未结束需求，以便释放仓库锁并回收现场。
+
 ## 用户选用的完整管理员授权
 
 2026-10-21，所有者明确选择让 `agentops` 获得完整服务器免密 sudo，替代最初禁止免密 sudo 的要求。

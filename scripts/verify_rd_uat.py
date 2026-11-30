@@ -28,7 +28,16 @@ from devpilot.rd.worker import NodeResult, SavedExecution, Worker
 
 def _git(directory, *args, check=True):
     return subprocess.run(
-        ["git", "-C", str(directory), "-c", "protocol.file.allow=always", "-c", "core.hooksPath=/dev/null", *args],
+        [
+            "git",
+            "-C",
+            str(directory),
+            "-c",
+            "protocol.file.allow=always",
+            "-c",
+            "core.hooksPath=/dev/null",
+            *args,
+        ],
         check=check,
         text=True,
         capture_output=True,
@@ -61,8 +70,12 @@ def verify(root, docker, image_context):
     remote.mkdir()
     _git(origin, "init", "-b", "develop")
     _git(remote, "init", "--bare")
-    (origin / "stage.sh").write_text("printf '%s\\n' 'UAT checkpoint' > uat-checkpoint.txt\n", encoding="utf-8")
-    (origin / "checks.sh").write_text("/bin/busybox test -s /workspace/uat-checkpoint.txt\n", encoding="utf-8")
+    (origin / "stage.sh").write_text(
+        "printf '%s\\n' 'UAT checkpoint' > uat-checkpoint.txt\n", encoding="utf-8"
+    )
+    (origin / "checks.sh").write_text(
+        "/bin/busybox test -s /workspace/uat-checkpoint.txt\n", encoding="utf-8"
+    )
     baseline_sha = _commit(origin, "UAT 验收基线")
 
     auth = AuthStore(state / "auth", state / "unused.json")
@@ -70,7 +83,10 @@ def verify(root, docker, image_context):
     fixture_password = secrets.token_urlsafe(24)
     admin = auth.identity(auth.create_user("uat_admin", fixture_password, "admin"))
     auth.configure_company_with_git(
-        "uat_admin", company, {"fixture": "UAT验收"}, {"UAT验收": ["https://example.invalid/uat/fixture.git"]}
+        "uat_admin",
+        company,
+        {"fixture": "UAT验收"},
+        {"UAT验收": ["https://example.invalid/uat/fixture.git"]},
     )
     auth.create_user("uat_owner", fixture_password, "owner", company, admin)
     project_id = auth.registered_git_projects("uat_owner", company)[0]["id"]
@@ -136,7 +152,9 @@ def verify(root, docker, image_context):
     history = {}
 
     def docker_command(*args):
-        return subprocess.run([*docker, *args], check=True, text=True, capture_output=True, timeout=20).stdout.strip()
+        return subprocess.run(
+            [*docker, *args], check=True, text=True, capture_output=True, timeout=20
+        ).stdout.strip()
 
     def run_container(command, context, *, read_logs=False):
         context.authorize()
@@ -169,8 +187,14 @@ def verify(root, docker, image_context):
         old_container = host.run(first, workspace, ("/bin/busybox", "sleep", "120"), policy=policy)
         try:
             fixture_input.write_bytes(original + b"uat-dependency-change\n")
-            changed = host.ensure_image(company, project_id, inputs, policy=policy, context=image_context)
-            assert not changed.reused and changed.input_hash != first.input_hash and changed.digest != first.digest
+            changed = host.ensure_image(
+                company, project_id, inputs, policy=policy, context=image_context
+            )
+            assert (
+                not changed.reused
+                and changed.input_hash != first.input_hash
+                and changed.digest != first.digest
+            )
 
             def save_and_stop():
                 saved = local.suspend(context.task, context.lease)
@@ -200,14 +224,19 @@ def verify(root, docker, image_context):
         if "paused" not in history:
             versions = {}
             for cli in ("codex", "devin"):
-                exit_code, output = run_container((f"/usr/bin/{cli}", "--version"), context, read_logs=True)
+                exit_code, output = run_container(
+                    (f"/usr/bin/{cli}", "--version"), context, read_logs=True
+                )
                 assert exit_code == 0 and cli in output.lower()
                 versions[cli] = output.splitlines()[-1]
             history["versions"] = versions
             cwd_probe, _ = run_container(("/bin/busybox", "sh", "/workspace/stage.sh"), context)
             assert cwd_probe == 0 and checkpoint.exists()
             history["paused"] = True
-            return NodeResult(pause_kind="missing_information", evidence={"message": "确认现场已保存，继续单任务验收"})
+            return NodeResult(
+                pause_kind="missing_information",
+                evidence={"message": "确认现场已保存，继续单任务验收"},
+            )
         assert checkpoint.read_text(encoding="utf-8").strip() == "UAT checkpoint"
         context.authorize()
         history["sha"] = _commit(workspace, "UAT 容器写入并恢复的验收变更")
@@ -216,7 +245,9 @@ def verify(root, docker, image_context):
     def identity():
         assert not _git(workspace, "status", "--porcelain").stdout.strip()
         return ExecutionIdentity(
-            _git(workspace, "rev-parse", "HEAD").stdout.strip(), history["image"].digest, history["versions"]["codex"]
+            _git(workspace, "rev-parse", "HEAD").stdout.strip(),
+            history["image"].digest,
+            history["versions"]["codex"],
         )
 
     def checks(context):
@@ -225,7 +256,10 @@ def verify(root, docker, image_context):
             return run_container(tuple(command.split()), context)[0]
 
         result = run_fixed_checks(
-            context.attempt["config"], identity=identity, execute=run_check, authorize=context.authorize
+            context.attempt["config"],
+            identity=identity,
+            execute=run_check,
+            authorize=context.authorize,
         )
         report = local.artifacts.publish_bytes(
             company,
@@ -243,7 +277,9 @@ def verify(root, docker, image_context):
 
     def read_ref(ref):
         result = _git(remote, "show-ref", "--hash", "--verify", ref, check=False)
-        if result.returncode == 1 or (result.returncode == 128 and "not a valid ref" in result.stderr):
+        if result.returncode == 1 or (
+            result.returncode == 128 and "not a valid ref" in result.stderr
+        ):
             return None
         result.check_returncode()
         return result.stdout.strip()
@@ -267,10 +303,17 @@ def verify(root, docker, image_context):
         assert result.status == "pushed"
         assert deliver_task_branch(task_id, **options).status == "already_present"
         history["delivery"] = result
-        return NodeResult(evidence={"destination": "disposable_local_git_fixture", "remote_sha": result.remote_sha})
+        return NodeResult(
+            evidence={
+                "destination": "disposable_local_git_fixture",
+                "remote_sha": result.remote_sha,
+            }
+        )
 
     def knowledge(context):
-        candidate = knowledge_candidate(task_id, history["delivery"], history["checks"], history["report"])
+        candidate = knowledge_candidate(
+            task_id, history["delivery"], history["checks"], history["report"]
+        )
         artifact = local.artifacts.publish_bytes(
             company,
             task_id,
@@ -279,7 +322,8 @@ def verify(root, docker, image_context):
             lease_token=context.lease["fencing_token"],
         )
         return NodeResult(
-            pause_kind="knowledge_governance", evidence={"status": candidate["status"], "artifact_id": artifact["id"]}
+            pause_kind="knowledge_governance",
+            evidence={"status": candidate["status"], "artifact_id": artifact["id"]},
         )
 
     worker = Worker(
@@ -305,9 +349,9 @@ def verify(root, docker, image_context):
     )
     assert worker.run_once() == task_id
     first = store.task(company, task_id)
-    assert first["task"]["status"] == "waiting_info" and first["task"]["lease"]["status"] == "released", first["task"][
-        "status"
-    ]
+    assert (
+        first["task"]["status"] == "waiting_info" and first["task"]["lease"]["status"] == "released"
+    ), first["task"]["status"]
     (workspace / "uat-checkpoint.txt").unlink()
     store.decide(
         company,
@@ -319,7 +363,10 @@ def verify(root, docker, image_context):
     assert worker.run_once() == task_id
     trace = store.task(company, task_id)
     assert trace["task"]["lease"]["fencing_token"] > first["task"]["lease"]["fencing_token"]
-    assert trace["task"]["delivery_status"] == "succeeded" and trace["task"]["lease"]["status"] == "released"
+    assert (
+        trace["task"]["delivery_status"] == "succeeded"
+        and trace["task"]["lease"]["status"] == "released"
+    )
     assert trace["human_tasks"][-1]["kind"] == "knowledge_governance"
     assert len(trace["nodes"]) == 9
     return {
@@ -335,7 +382,10 @@ def verify(root, docker, image_context):
         "cli_versions": history["versions"],
         "cli_model_sessions": "not_run",
         "isolation": history["isolation"],
-        "lease_generations": [first["task"]["lease"]["fencing_token"], trace["task"]["lease"]["fencing_token"]],
+        "lease_generations": [
+            first["task"]["lease"]["fencing_token"],
+            trace["task"]["lease"]["fencing_token"],
+        ],
         "git_destination": "disposable_local_git_fixture",
         "knowledge": "draft_pending_governance",
         "task_status": trace["task"]["status"],
@@ -354,7 +404,9 @@ def main():
         args.error("专用 UAT Docker socket 不存在")
     os.environ["DOCKER_CONFIG"] = str(root / "docker-config")
     result = verify(
-        root, (str(root / "packages/usr/bin/docker"), "--host", "unix://" + str(socket)), root / "image-context"
+        root,
+        (str(root / "packages/usr/bin/docker"), "--host", "unix://" + str(socket)),
+        root / "image-context",
     )
     print(json.dumps(result, ensure_ascii=False))
 

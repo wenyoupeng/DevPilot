@@ -46,7 +46,8 @@ def response_error(provider, status, raw, api_key, retry_after=""):
     summary = label + " HTTP " + str(status)
     if status == 402 or (
         provider == "zhipu"
-        and business in {"1113", "1308", "1309", "1310", "1314", "1316", "1317", "1318", "1319", "1320", "1321"}
+        and business
+        in {"1113", "1308", "1309", "1310", "1314", "1316", "1317", "1318", "1319", "1320", "1321"}
     ):
         summary += " quota exhausted"
     elif provider == "zhipu" and business == "1211":
@@ -87,7 +88,9 @@ def anthropic_error(provider, status, raw, api_key):
     except (ValueError, AttributeError):
         pass
     label = ENDPOINTS[provider][1]
-    result = InferenceError(label + " HTTP " + str(status) + (": " + message if message else ""), provider)
+    result = InferenceError(
+        label + " HTTP " + str(status) + (": " + message if message else ""), provider
+    )
     if kind in ANTHROPIC_CODES:
         result.code = ANTHROPIC_CODES[kind]
         result.retryable = result.code in {"rate_limited", "network", "timeout"}
@@ -159,7 +162,9 @@ def invoke_api(
         "messages": [
             {
                 "role": "user",
-                "content": prompt + "\n只输出 JSON，遵循以下 JSON Schema：\n" + json.dumps(schema, ensure_ascii=False),
+                "content": prompt
+                + "\n只输出 JSON，遵循以下 JSON Schema：\n"
+                + json.dumps(schema, ensure_ascii=False),
             }
         ],
         "response_format": {"type": "json_object"},
@@ -209,7 +214,11 @@ def invoke_api(
                             if len(raw) >= 8192:
                                 break
                         raise response_error(
-                            provider, response.status_code, raw, api_key, response.headers.get("retry-after", "")
+                            provider,
+                            response.status_code,
+                            raw,
+                            api_key,
+                            response.headers.get("retry-after", ""),
                         )
                     for chunk in response.iter_bytes():
                         if cancelled():
@@ -253,7 +262,9 @@ def invoke_api(
                                 raise ValueError("Invalid content")
                             text += piece
                             if len(text.encode()) > 180000:
-                                raise InferenceError(label + " JSON output limit exceeded", provider)
+                                raise InferenceError(
+                                    label + " JSON output limit exceeded", provider
+                                )
                             emitted = emit_delta(text, emitted, emit)
                         if completed:
                             break
@@ -261,14 +272,15 @@ def invoke_api(
                             raise InferenceError(label + " SSE line limit exceeded", provider)
             if not completed or reason != "stop":
                 raise InferenceError(
-                    label + " response incomplete: " + str(reason).replace(api_key, "[Key已隐藏]"), provider
+                    label + " response incomplete: " + str(reason).replace(api_key, "[Key已隐藏]"),
+                    provider,
                 )
             result = json.loads(text)
             validate(result, schema)
             if isinstance(usage, dict):
                 result["_usage"] = usage
             return result
-        except (httpx.TimeoutException,):
+        except httpx.TimeoutException:
             raise InferenceError(label + " request timeout", provider) from None
         except httpx.HTTPError:
             raise InferenceError(label + " network error", provider) from None
@@ -286,7 +298,11 @@ def invoke_api(
         degraded = dict(payload)
         if "stream_options" in degraded and "stream_options" in error.message.lower():
             degraded.pop("stream_options")
-        if provider == "magpie" and "response_format" in degraded and "response_format" in error.message.lower():
+        if (
+            provider == "magpie"
+            and "response_format" in degraded
+            and "response_format" in error.message.lower()
+        ):
             degraded.pop("response_format")
         if degraded != payload:
             return request(degraded)
@@ -294,7 +310,16 @@ def invoke_api(
 
 
 def invoke_anthropic(
-    provider, model, prompt, schema, cancelled, emit, timeout=180, api_key=None, transport=None, base_url=None
+    provider,
+    model,
+    prompt,
+    schema,
+    cancelled,
+    emit,
+    timeout=180,
+    api_key=None,
+    transport=None,
+    base_url=None,
 ):
     """Anthropic-compatible POST {base}/v1/messages via the magpie gateway."""
     label = ENDPOINTS[provider][1]
@@ -307,11 +332,17 @@ def invoke_anthropic(
         "messages": [
             {
                 "role": "user",
-                "content": prompt + "\n只输出 JSON，遵循以下 JSON Schema：\n" + json.dumps(schema, ensure_ascii=False),
+                "content": prompt
+                + "\n只输出 JSON，遵循以下 JSON Schema：\n"
+                + json.dumps(schema, ensure_ascii=False),
             }
         ],
     }
-    headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
     text = emitted = ""
     buffer = b""
     total = 0
@@ -368,7 +399,9 @@ def invoke_anthropic(
                                 raise ValueError("Invalid content")
                             text += piece
                             if len(text.encode()) > 180000:
-                                raise InferenceError(label + " JSON output limit exceeded", provider)
+                                raise InferenceError(
+                                    label + " JSON output limit exceeded", provider
+                                )
                             emitted = emit_delta(text, emitted, emit)
                         elif kind == "message_delta":
                             stop = (value.get("delta") or {}).get("stop_reason")
@@ -392,7 +425,8 @@ def invoke_anthropic(
                         raise InferenceError(label + " SSE line limit exceeded", provider)
         if not completed or reason != "end_turn":
             raise InferenceError(
-                label + " response incomplete: " + str(reason).replace(api_key, "[Key已隐藏]"), provider
+                label + " response incomplete: " + str(reason).replace(api_key, "[Key已隐藏]"),
+                provider,
             )
         result = json.loads(text)
         validate(result, schema)
@@ -400,10 +434,11 @@ def invoke_anthropic(
             result["_usage"] = {
                 "prompt_tokens": usage.get("input_tokens"),
                 "completion_tokens": usage.get("output_tokens"),
-                "total_tokens": (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0),
+                "total_tokens": (usage.get("input_tokens") or 0)
+                + (usage.get("output_tokens") or 0),
             }
         return result
-    except (httpx.TimeoutException,):
+    except httpx.TimeoutException:
         raise InferenceError(label + " request timeout", provider) from None
     except httpx.HTTPError:
         raise InferenceError(label + " network error", provider) from None
@@ -427,10 +462,14 @@ def _valid_tool_call(item):
         and 1 <= len(function["name"]) <= 64
         and re.fullmatch(r"[A-Za-z0-9_-]+", function["name"]) is not None
         and (
-            isinstance(function.get("arguments"), str)
-            and len(function["arguments"].encode()) <= 65536
-            or isinstance(function.get("arguments"), dict)
-            and len(json.dumps(function["arguments"]).encode()) <= 65536
+            (
+                isinstance(function.get("arguments"), str)
+                and len(function["arguments"].encode()) <= 65536
+            )
+            or (
+                isinstance(function.get("arguments"), dict)
+                and len(json.dumps(function["arguments"]).encode()) <= 65536
+            )
         )
     )
 
@@ -504,7 +543,10 @@ def invoke_turn(
             if cancelled():
                 raise InferenceError("任务已取消", provider)
             response = client.post(
-                url, headers={"Authorization": "Bearer " + api_key, **extra_headers}, json=body, extensions=extensions
+                url,
+                headers={"Authorization": "Bearer " + api_key, **extra_headers},
+                json=body,
+                extensions=extensions,
             )
             if response.status_code != 200:
                 raise response_error(
@@ -531,10 +573,16 @@ def invoke_turn(
             if not isinstance(message, dict):
                 raise ValueError("Invalid message")
             content = message.get("content")
-            if content is not None and (not isinstance(content, str) or len(content.encode()) > 180000):
+            if content is not None and (
+                not isinstance(content, str) or len(content.encode()) > 180000
+            ):
                 raise ValueError("Invalid content")
             calls = message.get("tool_calls") or []
-            if not isinstance(calls, list) or len(calls) > 20 or not all(_valid_tool_call(c) for c in calls):
+            if (
+                not isinstance(calls, list)
+                or len(calls) > 20
+                or not all(_valid_tool_call(c) for c in calls)
+            ):
                 raise ValueError("Invalid tool_calls")
             parsed = [
                 {

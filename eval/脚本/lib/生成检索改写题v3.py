@@ -62,7 +62,12 @@ def jaccard(a, b):
 
 def is_meta(query):
     q = query.strip()
-    return len(q) < 8 or META_LINE.match(q) or q.startswith(("!", "#", "|", ">", "`", ":", "---")) or "![" in q
+    return (
+        len(q) < 8
+        or META_LINE.match(q)
+        or q.startswith(("!", "#", "|", ">", "`", ":", "---"))
+        or "![" in q
+    )
 
 
 def paragraphs(text):
@@ -100,7 +105,12 @@ def collect_docs(root):
             continue
         rel = f.relative_to(root).as_posix()
         docs.append(
-            {"path": rel, "text": text, "sha": hashlib.sha256(f.read_bytes()).hexdigest(), "paras": paragraphs(text)}
+            {
+                "path": rel,
+                "text": text,
+                "sha": hashlib.sha256(f.read_bytes()).hexdigest(),
+                "paras": paragraphs(text),
+            }
         )
     return docs
 
@@ -131,7 +141,12 @@ def pick_samples(docs, count, seed):
 
 
 def call_model(base_url, api_key, model, prompt, timeout=120):
-    payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.8, "max_tokens": 800}
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.8,
+        "max_tokens": 800,
+    }
     if "bigmodel" in base_url:  # glm-4.5 是思考模型，禁用推理避免超时
         payload["thinking"] = {"type": "disabled"}
     req = urllib.request.Request(
@@ -172,7 +187,7 @@ def accept(query, segment, used):
 def emit_candidates(samples, results, existing_used):
     added, used = [], set(existing_used)
     seq = 1
-    for sample, rewrites in zip(samples, results):
+    for sample, rewrites in zip(samples, results, strict=False):
         for cls in CLASSES:
             q = rewrites.get(cls, "")
             if not q or not accept(q, sample["segment"], used):
@@ -234,7 +249,11 @@ def negative_candidates(docs, samples, count, seed):
                 "expected_path": "",
                 "needs_verification": True,
                 "similar_docs": suspects[:5],
-                "note": "由 " + a["path"] + " 的标识符嫁接到 " + b["path"] + "；审核时确认全库无答案",
+                "note": "由 "
+                + a["path"]
+                + " 的标识符嫁接到 "
+                + b["path"]
+                + "；审核时确认全库无答案",
             }
         )
     return out
@@ -253,7 +272,11 @@ def platform_endpoint(company, explicit_provider=""):
     if not queue_dir:
         legacy_queue = "/var/lib/kb-ai-queue"
         modern_queue = "/var/lib/devpilot/ai-queue"
-        queue_dir = legacy_queue if os.path.isdir(legacy_queue) and not os.path.isdir(modern_queue) else modern_queue
+        queue_dir = (
+            legacy_queue
+            if os.path.isdir(legacy_queue) and not os.path.isdir(modern_queue)
+            else modern_queue
+        )
     jobs = Jobs(queue_dir)
     cfg = jobs.settings(company=company)
     urls = {"deepseek": "https://api.deepseek.com", "zhipu": "https://open.bigmodel.cn/api/paas/v4"}
@@ -261,7 +284,9 @@ def platform_endpoint(company, explicit_provider=""):
         db.row_factory = sqlite3.Row
         secrets = {
             r["provider"]: r["ciphertext"]
-            for r in db.execute("SELECT provider, ciphertext FROM company_secrets WHERE company=?", (company,))
+            for r in db.execute(
+                "SELECT provider, ciphertext FROM company_secrets WHERE company=?", (company,)
+            )
         }
     provider = explicit_provider or cfg["provider"]
     if provider not in urls and provider not in ("custom", "magpie"):
@@ -298,7 +323,9 @@ def write_candidates(rows):
     with CANDIDATES.open("a", encoding="utf-8", newline="\n") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"追加候选 {len(rows)} 条 → {CANDIDATES}（候选累计 {len(existing) + len(rows)} 条，请人工审核）")
+    print(
+        f"追加候选 {len(rows)} 条 → {CANDIDATES}（候选累计 {len(existing) + len(rows)} 条，请人工审核）"
+    )
 
 
 def main():
@@ -308,9 +335,13 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--negatives", type=int, default=15)
     parser.add_argument(
-        "--base-url", default=os.environ.get("DEVPILOT_EVAL_BASE_URL", os.environ.get("WEN_EVAL_BASE_URL", ""))
+        "--base-url",
+        default=os.environ.get("DEVPILOT_EVAL_BASE_URL", os.environ.get("WEN_EVAL_BASE_URL", "")),
     )
-    parser.add_argument("--model", default=os.environ.get("DEVPILOT_EVAL_MODEL", os.environ.get("WEN_EVAL_MODEL", "")))
+    parser.add_argument(
+        "--model",
+        default=os.environ.get("DEVPILOT_EVAL_MODEL", os.environ.get("WEN_EVAL_MODEL", "")),
+    )
     parser.add_argument("--api-key-env", default="DASHSCOPE_API_KEY")
     parser.add_argument(
         "--via-platform",
@@ -319,7 +350,10 @@ def main():
     )
     parser.add_argument("--company", default="acme-travel")
     parser.add_argument(
-        "--provider", default="", choices=["", "deepseek", "zhipu", "custom"], help="via-platform 时指定引擎"
+        "--provider",
+        default="",
+        choices=["", "deepseek", "zhipu", "custom"],
+        help="via-platform 时指定引擎",
     )
     parser.add_argument("--emit-prompts", type=Path, help="只生成提示词文件，不调模型")
     parser.add_argument("--apply-responses", type=Path, help="读取模型回复 jsonl，生成候选")
@@ -337,7 +371,11 @@ def main():
             {
                 "id": f"P-{i:04d}",
                 "prompt": PROMPT.format(
-                    path=s["path"], title=s["title"], start=s["start"], end=s["end"], segment=s["segment"]
+                    path=s["path"],
+                    title=s["title"],
+                    start=s["start"],
+                    end=s["end"],
+                    segment=s["segment"],
                 ),
             }
             for i, s in enumerate(samples[: args.limit_emit or None])
@@ -353,7 +391,11 @@ def main():
         prompts = load_jsonl(args.emit_prompts) if args.emit_prompts else []
         by_id = {p["id"]: i for i, p in enumerate(prompts)}
         results = [resp.get(pid, {}) for pid in sorted(resp, key=lambda x: by_id.get(x, 10**6))]
-        ordered = [samples[by_id[pid]] for pid in resp if pid in by_id] if by_id else samples[: len(results)]
+        ordered = (
+            [samples[by_id[pid]] for pid in resp if pid in by_id]
+            if by_id
+            else samples[: len(results)]
+        )
         used = {re.sub(r"\W+", "", c["query"].casefold()) for c in load_jsonl(CANDIDATES)}
         added = emit_candidates(ordered, results, used)
         write_candidates(added)
@@ -374,10 +416,12 @@ def main():
     args.base_url, args.model = base_url, model
     results = []
     for i, s in enumerate(samples, 1):
-        prompt = PROMPT.format(path=s["path"], title=s["title"], start=s["start"], end=s["end"], segment=s["segment"])
+        prompt = PROMPT.format(
+            path=s["path"], title=s["title"], start=s["start"], end=s["end"], segment=s["segment"]
+        )
         try:
             results.append(parse_rewrites(call_model(args.base_url, api_key, args.model, prompt)))
-        except Exception as exc:  # noqa: BLE001 生成失败跳过该段，不让整批中断
+        except Exception as exc:
             print(f"[{i}/{len(samples)}] 模型调用失败跳过：{exc}", file=sys.stderr)
             results.append({})
         if i % 10 == 0:

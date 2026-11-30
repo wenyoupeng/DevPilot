@@ -58,7 +58,10 @@ def git(repo, *args, check=True, input_data=None):
 
 def navigation(repo, namespace="acme-travel"):
     # The new project-spec/case layout owns its homepage; never resurrect deleted legacy navigation.
-    if not (repo / namespace / "知识导航.md").exists() and (repo / namespace / "00-知识库首页.md").exists():
+    if (
+        not (repo / namespace / "知识导航.md").exists()
+        and (repo / namespace / "00-知识库首页.md").exists()
+    ):
         return
     files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
     organization = repo / namespace
@@ -75,7 +78,14 @@ def navigation(repo, namespace="acme-travel"):
     prefix = namespace + "/"
     groups = {
         name: []
-        for name in ["开发与 AI 规范", "经验与技术沉淀", "问题排查与 Bug", "日报周报", "工作模板", "项目与其他资料"]
+        for name in [
+            "开发与 AI 规范",
+            "经验与技术沉淀",
+            "问题排查与 Bug",
+            "日报周报",
+            "工作模板",
+            "项目与其他资料",
+        ]
     }
     for raw in files.split(b"\0"):
         if not raw:
@@ -125,16 +135,16 @@ def navigation(repo, namespace="acme-travel"):
     end = "<!-- DEVPILOT_NAV_END -->"
     block = begin + digest + " -->\n" + generated + "\n" + end
     previous = target.read_text(encoding="utf-8") if target.exists() else ""
-    pattern = (
-        r"<!-- (?:DEVPILOT|WEN_KB)_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- (?:DEVPILOT|WEN_KB)_NAV_END -->"
-    )
+    pattern = r"<!-- (?:DEVPILOT|WEN_KB)_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- (?:DEVPILOT|WEN_KB)_NAV_END -->"
     matches = list(re.finditer(pattern, previous, re.S))
     if len(matches) > 1:
         raise SyncError("Generated navigation has duplicate managed blocks; remove one manually")
     managed = matches[0] if matches else None
     if managed:
         if hashlib.sha256(managed[2].encode("utf-8")).hexdigest() != managed[1]:
-            raise SyncError("Generated navigation was manually edited; move custom content outside its managed markers")
+            raise SyncError(
+                "Generated navigation was manually edited; move custom content outside its managed markers"
+            )
         content = previous[: managed.start()] + block + previous[managed.end() :]
     elif previous == generated or not previous:
         content = block + "\n\n<!-- 可在本标记后添加手工笔记或导航，自动同步会保留。 -->\n"
@@ -158,9 +168,21 @@ def navigation(repo, namespace="acme-travel"):
 
 def excluded(name):
     path = Path(name)
-    prohibited = {"账号管理", ".obsidian", "temp", ".trash", ".env", ".ssh", "node_modules", "__pycache__"}
+    prohibited = {
+        "账号管理",
+        ".obsidian",
+        "temp",
+        ".trash",
+        ".env",
+        ".ssh",
+        "node_modules",
+        "__pycache__",
+    }
     return (
-        any(part.casefold() in prohibited or part.casefold().startswith(".env.") for part in path.parts)
+        any(
+            part.casefold() in prohibited or part.casefold().startswith(".env.")
+            for part in path.parts
+        )
         or path.suffix.lower() in {".pem", ".key", ".pfx", ".p12", ".kdbx", ".log", ".tmp"}
         or path.name.casefold() in {"credentials.json", "secrets.json"}
         or path.name.casefold().startswith(("id_rsa", "id_ed25519"))
@@ -239,7 +261,9 @@ def check_secrets(repo, tree=None):
         oid, kind, length = row.split()
         size = int(length)
         if kind != b"blob" or size > 8 * 1024 * 1024:
-            raise SyncError("Large or unexpected text object requires manual review: " + objects[oid][0])
+            raise SyncError(
+                "Large or unexpected text object requires manual review: " + objects[oid][0]
+            )
         total += size
     if total > 64 * 1024 * 1024:
         raise SyncError("Text scan exceeds 64 MiB; review the repository before synchronization")
@@ -259,7 +283,9 @@ def check_secrets(repo, tree=None):
             raise SyncError("Potential credential detected; review locally: " + names[0])
 
 
-def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_repository=None, namespace=None):
+def synchronize(
+    repo, branch, state_dir, repo_id, resume_merge=False, expected_repository=None, namespace=None
+):
     if git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip() != str(repo):
         # Resolve case and separators on Windows before rejecting.
         root = Path(git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
@@ -278,7 +304,9 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
     if not allowed_remotes:
         raise SyncError("No remote is explicitly allowed for this repository")
     for option in ((), ("--push",)):
-        urls = git(repo, "remote", "get-url", *option, "--all", "origin").stdout.decode().splitlines()
+        urls = (
+            git(repo, "remote", "get-url", *option, "--all", "origin").stdout.decode().splitlines()
+        )
         if not urls or any(url not in allowed_remotes for url in urls):
             raise SyncError("Origin must point to the explicitly allowed knowledge repository")
     if git(repo, "ls-files", "-u").stdout:
@@ -299,16 +327,23 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
         common = (common if common.is_absolute() else scratch / common).resolve()
         expected_common = git(repo, "rev-parse", "--git-common-dir").stdout.decode().strip()
         expected_common = Path(expected_common)
-        expected_common = (expected_common if expected_common.is_absolute() else repo / expected_common).resolve()
+        expected_common = (
+            expected_common if expected_common.is_absolute() else repo / expected_common
+        ).resolve()
         if common != expected_common:
             raise SyncError("Retained merge workspace belongs to another repository")
-        if git(repo, "status", "--porcelain").stdout or git(scratch, "status", "--porcelain").stdout:
+        if (
+            git(repo, "status", "--porcelain").stdout
+            or git(scratch, "status", "--porcelain").stdout
+        ):
             raise SyncError("Commit or preserve remaining edits in both workspaces before resuming")
         if git(scratch, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0:
             raise SyncError("Finish and commit the retained merge before resuming")
         merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
         if git(repo, "merge-base", "--is-ancestor", "HEAD", merged_head, check=False).returncode:
-            raise SyncError("Merge the live main branch into the retained workspace before resuming")
+            raise SyncError(
+                "Merge the live main branch into the retained workspace before resuming"
+            )
         check_secrets(repo, "HEAD")
         check_secrets(scratch, "HEAD")
         git(repo, "merge", "--ff-only", "--no-edit", merged_head)
@@ -344,7 +379,9 @@ def synchronize(repo, branch, state_dir, repo_id, resume_merge=False, expected_r
     if merged.returncode:
         # Original documents and both commits are untouched. Keep the separate
         # conflict workspace for inspection; never abort a live Obsidian merge.
-        raise SyncError("Merge stopped; originals retained. Review merge workspace: " + str(scratch))
+        raise SyncError(
+            "Merge stopped; originals retained. Review merge workspace: " + str(scratch)
+        )
     check_secrets(scratch, "HEAD")
     merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
     git(repo, "worktree", "remove", str(scratch))
@@ -384,9 +421,14 @@ def main():
         return
     if args.check_staged:
         check_secrets(repo)
-        sys.stdout.write("Staged credential check passed (text patterns; binary attachments are not inspected).\n")
+        sys.stdout.write(
+            "Staged credential check passed (text patterns; binary attachments are not inspected).\n"
+        )
         return
-    state_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local/state"))) / "DevPilotKnowledgeSync"
+    state_dir = (
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local/state")))
+        / "DevPilotKnowledgeSync"
+    )
     if state_dir.is_symlink() or repo == state_dir.resolve() or repo in state_dir.resolve().parents:
         raise SyncError("State directory must be outside the knowledge repository")
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -419,7 +461,10 @@ def main():
             raise SystemExit(3)
     report = {"time": dt.datetime.now().astimezone().isoformat(), "repo": str(repo)}
     try:
-        report.update(status="ok", commit=synchronize(repo, args.branch, state_dir, repo_id, args.resume_merge))
+        report.update(
+            status="ok",
+            commit=synchronize(repo, args.branch, state_dir, repo_id, args.resume_merge),
+        )
         sys.stdout.write("Knowledge synchronization completed: " + report["commit"] + "\n")
     except (SyncError, OSError) as exc:
         report.update(status="failed", error=str(exc))

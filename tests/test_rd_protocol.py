@@ -47,7 +47,9 @@ def platform_config(*, retry_limit=1):
 
 def configured_store(tmp_path, *, model="model-a", rework_limit=1, retry_limit=1):
     store = RdStore(tmp_path / "rd")
-    store.save_employee(COMPANY, PROJECT, "owner", employee_config(model=model, rework_limit=rework_limit))
+    store.save_employee(
+        COMPANY, PROJECT, "owner", employee_config(model=model, rework_limit=rework_limit)
+    )
     store.save_settings(COMPANY, platform_config(retry_limit=retry_limit))
     return store
 
@@ -331,7 +333,9 @@ def test_cancel_requires_cleanup_before_terminal_cancelled(tmp_path):
     cancelling = store.cancel(COMPANY, task["id"], "owner")
     assert cancelling["status"] == "cancelling"
     assert cancelling["current_node"] == "cleanup"
-    stopped = store.finish_attempt(COMPANY, task["id"], running["id"], status="cancelled", error="user requested")
+    stopped = store.finish_attempt(
+        COMPANY, task["id"], running["id"], status="cancelled", error="user requested"
+    )
     assert stopped["status"] == "cancelling"
     cleanup = store.begin_attempt(COMPANY, task["id"], node="cleanup", auth_check=lambda *_: True)
     final = store.finish_attempt(COMPANY, task["id"], cleanup["id"], status="succeeded")
@@ -348,7 +352,9 @@ def test_delivery_and_knowledge_statuses_are_independent(tmp_path):
     assert after_delivery["knowledge_status"] == "pending"
 
     knowledge = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
-    failed = store.finish_attempt(COMPANY, task["id"], knowledge["id"], status="failed", error="inbox unavailable")
+    failed = store.finish_attempt(
+        COMPANY, task["id"], knowledge["id"], status="failed", error="inbox unavailable"
+    )
     assert failed["delivery_status"] == "succeeded"
     assert failed["knowledge_status"] == "failed"
     assert failed["current_node"] == "knowledge"
@@ -359,7 +365,9 @@ def test_timeout_requires_observed_stop_then_waits_for_human(tmp_path):
     task = new_task(store)
     advance_to(store, task["id"], "execute")
     running = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
-    stopped = store.finish_attempt(COMPANY, task["id"], running["id"], status="failed", outcome="timeout")
+    stopped = store.finish_attempt(
+        COMPANY, task["id"], running["id"], status="failed", outcome="timeout"
+    )
     assert stopped["status"] == "running"
     assert "等待确认旧进程" in stopped["blocked_reason"]
     with pytest.raises(ConflictError):
@@ -382,11 +390,18 @@ def test_cleanup_failure_keeps_cancellation_pending_after_revocation(tmp_path):
     assert late["current_node"] == "cleanup" and late["attempts"][-1]["status"] == "cancelled"
     store.save_settings(COMPANY, {**platform_config(), "allowed_executors": []})
     cleanup = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: False)
-    failure = store.finish_attempt(COMPANY, task["id"], cleanup["id"], status="failed", error="清理失败")
+    failure = store.finish_attempt(
+        COMPANY, task["id"], cleanup["id"], status="failed", error="清理失败"
+    )
     assert failure["status"] == "waiting_approval"
     assert failure["human_tasks"][-1]["kind"] == "cleanup_failed"
-    store.decide(COMPANY, task["id"], failure["human_tasks"][-1]["id"], "owner", {"decision": "resume"})
-    assert run_success(store, task["id"], "cleanup", auth_check=lambda *_: False)["status"] == "cancelled"
+    store.decide(
+        COMPANY, task["id"], failure["human_tasks"][-1]["id"], "owner", {"decision": "resume"}
+    )
+    assert (
+        run_success(store, task["id"], "cleanup", auth_check=lambda *_: False)["status"]
+        == "cancelled"
+    )
 
 
 def test_inflight_check_resolves_using_its_snapshot(tmp_path):
@@ -395,7 +410,9 @@ def test_inflight_check_resolves_using_its_snapshot(tmp_path):
     advance_to(store, task["id"], "checks")
     check = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
     store.save_employee(COMPANY, PROJECT, "owner", employee_config(rework_limit=0))
-    result = store.finish_attempt(COMPANY, task["id"], check["id"], status="failed", outcome="verdict_failed")
+    result = store.finish_attempt(
+        COMPANY, task["id"], check["id"], status="failed", outcome="verdict_failed"
+    )
     assert result["rework_used"] == 1 and result["current_node"] == "execute"
     next_attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
     assert next_attempt["config"]["effective"]["rework_limit"] == 0

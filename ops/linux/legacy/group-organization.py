@@ -28,7 +28,11 @@ tops = sorted({name.split("/")[0] for name in business})
 # Validate every absolute source and destination before any directory move.
 for name in tops:
     source, destination = repo / name, organization / name
-    if source.is_symlink() or repo not in source.resolve().parents or repo not in destination.resolve().parents:
+    if (
+        source.is_symlink()
+        or repo not in source.resolve().parents
+        or repo not in destination.resolve().parents
+    ):
         raise SystemExit("Unexpected move path: " + name)
 organization.mkdir()
 for name in tops:
@@ -65,10 +69,14 @@ if templates.is_file():
     if folder == "模板" or folder.startswith("模板/"):
         backup = Path(r"E:\DevPilot\knowledge-sync\templates.before-organization.json")
         if backup.exists():
-            raise SystemExit("Template backup already exists; review before updating device settings.")
+            raise SystemExit(
+                "Template backup already exists; review before updating device settings."
+            )
         shutil.copy2(templates, backup)
         settings["folder"] = "acme-travel/" + folder
-        templates.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        templates.write_text(
+            json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
 
 report = {
     "moved_files": len(business),
@@ -79,4 +87,9 @@ report = {
 Path(r"E:\DevPilot\knowledge-sync\organization-move-report.json").write_text(
     json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
 )
-print(json.dumps({key: value for key, value in report.items() if key != "original_hashes"}, ensure_ascii=False))
+print(
+    json.dumps(
+        {key: value for key, value in report.items() if key != "original_hashes"},
+        ensure_ascii=False,
+    )
+)

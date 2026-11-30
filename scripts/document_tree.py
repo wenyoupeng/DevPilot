@@ -116,12 +116,19 @@ def purpose(name):
 
 def content():
     files = sorted(
-        filter(None, subprocess.check_output(["git", "ls-files", "--cached", "-z"], cwd=ROOT).decode().split("\0"))
+        filter(
+            None,
+            subprocess.check_output(["git", "ls-files", "--cached", "-z"], cwd=ROOT)
+            .decode()
+            .split("\0"),
+        )
     )
     if "docs/directory-guide.md" not in files:
         files.append("docs/directory-guide.md")
         files.sort()
-    dirs = sorted({str(p).replace("\\", "/") for name in files for p in Path(name).parents if str(p) != "."})
+    dirs = sorted(
+        {str(p).replace("\\", "/") for name in files for p in Path(name).parents if str(p) != "."}
+    )
     lines = [
         "# 目录与文件说明",
         "",

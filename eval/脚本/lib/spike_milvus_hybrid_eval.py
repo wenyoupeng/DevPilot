@@ -59,7 +59,9 @@ def main():
     client = MilvusClient(str(args.db))
 
     schema = MilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
-    schema.add_field(field_name="chunk_id", datatype=DataType.VARCHAR, is_primary=True, max_length=64)
+    schema.add_field(
+        field_name="chunk_id", datatype=DataType.VARCHAR, is_primary=True, max_length=64
+    )
     schema.add_field(
         field_name="text",
         datatype=DataType.VARCHAR,
@@ -163,18 +165,30 @@ def main():
         lat["bm25"].append((time.time() - t0) * 1000)
         b_docs = doc_ranks([{"path": p} for p in doc_paths(hb[0] if hb else [])])
 
-        d_req = AnnSearchRequest(data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=50)
-        t_req = AnnSearchRequest(data=[q], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=50)
-        i_req = AnnSearchRequest(data=[q], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=50)
+        d_req = AnnSearchRequest(
+            data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=50
+        )
+        t_req = AnnSearchRequest(
+            data=[q], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=50
+        )
+        i_req = AnnSearchRequest(
+            data=[q], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=50
+        )
 
         t0 = time.time()
-        h2 = client.hybrid_search("chunks", reqs=[d_req, t_req], ranker=RRFRanker(60), limit=10, output_fields=["path"])
+        h2 = client.hybrid_search(
+            "chunks", reqs=[d_req, t_req], ranker=RRFRanker(60), limit=10, output_fields=["path"]
+        )
         lat["rrf2"].append((time.time() - t0) * 1000)
         rrf2_docs = doc_ranks([{"path": p} for p in doc_paths(h2[0] if h2 else [])])
 
         t0 = time.time()
         h3 = client.hybrid_search(
-            "chunks", reqs=[d_req, t_req, i_req], ranker=RRFRanker(60), limit=10, output_fields=["path"]
+            "chunks",
+            reqs=[d_req, t_req, i_req],
+            ranker=RRFRanker(60),
+            limit=10,
+            output_fields=["path"],
         )
         lat["rrf3"].append((time.time() - t0) * 1000)
         rrf3_docs = doc_ranks([{"path": p} for p in doc_paths(h3[0] if h3 else [])])
@@ -240,7 +254,9 @@ def main():
         "rows": out_rows,
     }
     print(json.dumps(out, ensure_ascii=False, indent=1), flush=True)
-    Path(str(args.db) + ".hybrid.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    Path(str(args.db) + ".hybrid.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

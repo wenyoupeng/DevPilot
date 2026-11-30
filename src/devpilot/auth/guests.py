@@ -22,7 +22,9 @@ ACTOR_RE = re.compile(r"guest_[a-f0-9]{24}\Z")
 
 
 def shanghai_day(at=None):
-    return datetime.fromtimestamp(at if at is not None else time.time(), SHANGHAI).date().isoformat()
+    return (
+        datetime.fromtimestamp(at if at is not None else time.time(), SHANGHAI).date().isoformat()
+    )
 
 
 class GuestStore:
@@ -61,16 +63,27 @@ class GuestStore:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if replace_raw:
-                db.execute("DELETE FROM sessions WHERE digest=?", (hashlib.sha256(replace_raw.encode()).hexdigest(),))
+                db.execute(
+                    "DELETE FROM sessions WHERE digest=?",
+                    (hashlib.sha256(replace_raw.encode()).hexdigest(),),
+                )
             db.execute("DELETE FROM sessions WHERE expires<?", (now - LOOKUP_GRACE,))
-            live = db.execute("SELECT count(*) FROM sessions WHERE expires>=?", (now,)).fetchone()[0]
+            live = db.execute("SELECT count(*) FROM sessions WHERE expires>=?", (now,)).fetchone()[
+                0
+            ]
             if live >= MAX_LIVE_SESSIONS:
                 raise ValueError("访客演示当前繁忙，请稍后重试")
             db.execute(
                 "INSERT INTO sessions VALUES(?,?,?,?,?,?,?)",
                 (digest, actor, csrf, company, ip, now, now + SESSION_LIFETIME),
             )
-        return {"token": raw, "csrf": csrf, "actor": actor, "company": company, "expires": now + SESSION_LIFETIME}
+        return {
+            "token": raw,
+            "csrf": csrf,
+            "actor": actor,
+            "company": company,
+            "expires": now + SESSION_LIFETIME,
+        }
 
     def session(self, raw):
         if not raw or len(raw) > 256:
@@ -87,7 +100,9 @@ class GuestStore:
         if not raw:
             return
         with self.db() as db:
-            db.execute("DELETE FROM sessions WHERE digest=?", (hashlib.sha256(raw.encode()).hexdigest(),))
+            db.execute(
+                "DELETE FROM sessions WHERE digest=?", (hashlib.sha256(raw.encode()).hexdigest(),)
+            )
 
     def company_of(self, actor):
         """Bound company for a guest actor; expired rows survive 24h so running jobs can finish."""
@@ -95,7 +110,8 @@ class GuestStore:
             return None
         with self.db() as db:
             row = db.execute(
-                "SELECT company,expires FROM sessions WHERE actor=? ORDER BY created DESC LIMIT 1", (actor,)
+                "SELECT company,expires FROM sessions WHERE actor=? ORDER BY created DESC LIMIT 1",
+                (actor,),
             ).fetchone()
         if not row or row["expires"] < time.time() - LOOKUP_GRACE:
             return None
@@ -114,8 +130,14 @@ class GuestStore:
                 return "ip"
             if global_count >= global_limit:
                 return "global"
-            db.execute("INSERT INTO usage VALUES(?,?,1) ON CONFLICT(day,ip) DO UPDATE SET count=count+1", (day, ip))
-            db.execute("INSERT INTO usage_global VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1", (day,))
+            db.execute(
+                "INSERT INTO usage VALUES(?,?,1) ON CONFLICT(day,ip) DO UPDATE SET count=count+1",
+                (day, ip),
+            )
+            db.execute(
+                "INSERT INTO usage_global VALUES(?,1) ON CONFLICT(day) DO UPDATE SET count=count+1",
+                (day,),
+            )
         return None
 
     def refund(self, ip):

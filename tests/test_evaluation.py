@@ -7,7 +7,14 @@ from pathlib import Path
 import httpx
 import pytest
 
-from devpilot.evaluation import EvalStore, aggregate, clean, commit_folder, export_cases, verified_bundle
+from devpilot.evaluation import (
+    EvalStore,
+    aggregate,
+    clean,
+    commit_folder,
+    export_cases,
+    verified_bundle,
+)
 from test_admin import ORIGIN, login
 
 COMPANY = "acme-travel"
@@ -19,7 +26,10 @@ def raw_case(ident="A-001", passed=True, score=0, error=None):
         "testCase": {
             "id": ident,
             "vars": {"question": "如何检查？"},
-            "metadata": {"expected_sources": ["项目/demo/故障案例/test.md"], "checkpoints": ["检查"]},
+            "metadata": {
+                "expected_sources": ["项目/demo/故障案例/test.md"],
+                "checkpoints": ["检查"],
+            },
         },
         "provider": {"id": "devpilot-agent"},
         "success": passed,
@@ -29,28 +39,48 @@ def raw_case(ident="A-001", passed=True, score=0, error=None):
                 "markdown": "# 检查\n\n<script>alert(1)</script>",
                 "model": "test-model",
                 "latency_ms": 150,
-                "citations": [{"path": "项目/demo/故障案例/test.md", "start_line": 3, "end_line": 8}],
+                "citations": [
+                    {"path": "项目/demo/故障案例/test.md", "start_line": 3, "end_line": 8}
+                ],
                 "error": error,
                 "isError": bool(error),
             }
         },
         "gradingResult": {
             "componentResults": [
-                {"assertion": {"metric": "missing_steps"}, "pass": True, "score": score, "reason": "需要补充证据"}
+                {
+                    "assertion": {"metric": "missing_steps"},
+                    "pass": True,
+                    "score": score,
+                    "reason": "需要补充证据",
+                }
             ]
         },
     }
 
 
-def bundle(root, run_id=RUN, company=COMPANY, rows=None, legacy=False, test_hash="a" * 64, rules_hash="b" * 64):
-    cases = export_cases({"results": {"results": rows if rows is not None else [raw_case()]}}, run_id, company)
+def bundle(
+    root,
+    run_id=RUN,
+    company=COMPANY,
+    rows=None,
+    legacy=False,
+    test_hash="a" * 64,
+    rules_hash="b" * 64,
+):
+    cases = export_cases(
+        {"results": {"results": rows if rows is not None else [raw_case()]}}, run_id, company
+    )
     manifest = {
         "run_id": run_id,
         "suite": "端到端",
         "finished_at": "2026-10-22T11:32:38+08:00",
         "test_set_sha256": test_hash,
         "eval_rules_sha256": rules_hash,
-        "knowledge_base": {"vault_path": "C:/Users/private/file", "server_index": {"knowledge_path": company}},
+        "knowledge_base": {
+            "vault_path": "C:/Users/private/file",
+            "server_index": {"knowledge_path": company},
+        },
         "metrics": aggregate(cases["cases"]),
         "sanitized": True,
     }
@@ -58,7 +88,10 @@ def bundle(root, run_id=RUN, company=COMPANY, rows=None, legacy=False, test_hash
         manifest.update(schema_version=2, knowledge_path=company)
     folder = root / "runs" / run_id
     folder.mkdir(parents=True)
-    payload = {"manifest.json": json.dumps(manifest, ensure_ascii=False).encode(), "summary.md": b"# summary"}
+    payload = {
+        "manifest.json": json.dumps(manifest, ensure_ascii=False).encode(),
+        "summary.md": b"# summary",
+    }
     if not legacy:
         payload["cases.json"] = json.dumps(cases, ensure_ascii=False).encode()
     write_bundle(folder, payload)
@@ -69,7 +102,13 @@ def write_bundle(folder, payload):
     for name, content in payload.items():
         (folder / name).write_bytes(content)
     (folder / "payload_sha256.json").write_text(
-        json.dumps({"files": {name: hashlib.sha256(content).hexdigest() for name, content in payload.items()}})
+        json.dumps(
+            {
+                "files": {
+                    name: hashlib.sha256(content).hexdigest() for name, content in payload.items()
+                }
+            }
+        )
     )
 
 
@@ -89,7 +128,14 @@ def test_redaction_and_truncation(monkeypatch):
         "SyntheticExactCredential Basic QUJDRA== token=private-value C:\\Users\\test\\secret.txt sk-abcdefghijklmnop"
     )
     assert not any(
-        x in text for x in ("SyntheticExactCredential", "QUJDRA", "private-value", "Users", "abcdefghijklmnop")
+        x in text
+        for x in (
+            "SyntheticExactCredential",
+            "QUJDRA",
+            "private-value",
+            "Users",
+            "abcdefghijklmnop",
+        )
     )
     assert clean("a" * 100, 10).endswith("[内容已截断]")
     assert clean("https://example.org/path") == "https://example.org/path"
@@ -98,7 +144,13 @@ def test_redaction_and_truncation(monkeypatch):
 
 def test_transport_errors_are_not_assertion_failures():
     data = export_cases(
-        {"results": {"results": [raw_case(passed=False, error="请求超时"), raw_case("A-002", False)]}}, RUN, COMPANY
+        {
+            "results": {
+                "results": [raw_case(passed=False, error="请求超时"), raw_case("A-002", False)]
+            }
+        },
+        RUN,
+        COMPANY,
     )
     assert [c["outcome"] for c in data["cases"]] == ["timeout", "assertion_failed"]
 
@@ -181,7 +233,9 @@ def test_no_links_and_oversized_payload(tmp_path):
         verified_bundle(folder)
 
 
-@pytest.mark.parametrize("field,value", [("knowledge_base", "bad"), ("metrics", []), ("schema_version", 99)])
+@pytest.mark.parametrize(
+    "field,value", [("knowledge_base", "bad"), ("metrics", []), ("schema_version", 99)]
+)
 def test_malformed_archive_is_isolated(tmp_path, field, value):
     folder, _ = bundle(tmp_path)
     manifest = json.loads((folder / "manifest.json").read_bytes())
@@ -243,7 +297,9 @@ def test_concurrent_archive_has_single_winner(tmp_path):
     folder.rename(incoming)
     script = Path(__file__).resolve().parents[1] / "eval/脚本/lib/eval_archive.py"
     cmd = [sys.executable, str(script), "--base", str(tmp_path), "--run", RUN]
-    processes = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
+    processes = [
+        subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)
+    ]
     codes = []
     for process in processes:
         process.communicate(timeout=15)
@@ -260,7 +316,9 @@ async def test_admin_company_acl_and_pagination(accounts, tmp_path):
     bundle(tmp_path, RUN + "-other", company="另一公司")
     server.app.evaluations = EvalStore(tmp_path)
     # app is AdminWeb wrapped directly by server.
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         assert (await client.get("/api/admin/eval/runs")).status_code == 401
         await login(client, "qa_viewer")
         assert (await client.get("/api/admin/eval/runs")).status_code == 403
@@ -271,7 +329,8 @@ async def test_admin_company_acl_and_pagination(accounts, tmp_path):
         assert (await client.get("/api/admin/eval/runs/" + RUN + "-other")).status_code == 404
         assert (
             await client.get(
-                "/api/admin/eval/runs", headers={"X-Knowledge-Path": "%E5%8F%A6%E4%B8%80%E5%85%AC%E5%8F%B8"}
+                "/api/admin/eval/runs",
+                headers={"X-Knowledge-Path": "%E5%8F%A6%E4%B8%80%E5%85%AC%E5%8F%B8"},
             )
         ).status_code == 403
         details = await client.get("/api/admin/eval/runs/" + RUN + "/cases")

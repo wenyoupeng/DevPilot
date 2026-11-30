@@ -102,7 +102,9 @@ def test_manifest_idempotent_and_aba_reenqueue(env):
     # 终结 rev1 与 rev2 的任务后回到 A：永久唯一键会吞掉，revision 模型不会
     db.execute("UPDATE index_tasks SET status='done'")
     assert index_tasks.apply_manifest(db, COMPANY, {DOC_PATH: sha_a})["upserts"] == 1
-    rows = db.execute("SELECT revision,target_sha,status FROM index_tasks ORDER BY revision").fetchall()
+    rows = db.execute(
+        "SELECT revision,target_sha,status FROM index_tasks ORDER BY revision"
+    ).fetchall()
     assert [r["revision"] for r in rows] == [1, 2, 3]
     assert rows[2]["target_sha"] == sha_a and rows[2]["status"] == "pending"
     db.close()
@@ -183,7 +185,9 @@ def test_lease_recovery_respects_attempts(env):
 
 def consumer_for(env, files):
     kb = types.SimpleNamespace(raw=lambda p: files[p])
-    return Consumer(lambda c: kb, db_path=env["db"], embedder_for=lambda c: fake_embed, cfg_for=lambda c: {})
+    return Consumer(
+        lambda c: kb, db_path=env["db"], embedder_for=lambda c: fake_embed, cfg_for=lambda c: {}
+    )
 
 
 def run_task(env, consumer):
@@ -274,7 +278,9 @@ def test_publish_crash_before_ledger_commit_retries_clean(env, monkeypatch):
     store.rows[old_cid] = {"chunk_id": old_cid, "path": path, "doc_sha": old_sha}
     ledger = vectors._meta_db()
     ledger.execute("INSERT INTO docs VALUES(?,?,?,?)", (COMPANY, path, old_sha, 0))
-    ledger.execute("INSERT INTO chunks VALUES(?,?,?,?,?,?)", (old_cid, COMPANY, path, old_sha, 1, 5))
+    ledger.execute(
+        "INSERT INTO chunks VALUES(?,?,?,?,?,?)", (old_cid, COMPANY, path, old_sha, 1, 5)
+    )
     ledger.commit()
     ledger.close()
     new_sha, keep, why, meta = vectors.scan_blocks(path, DOC.encode())
@@ -339,7 +345,9 @@ def test_seed_expected_and_reconcile_report(env):
     ledger.close()
     seeded = index_tasks.seed_expected(db, vectors._meta_ro(), COMPANY)
     assert seeded == 2
-    report = index_tasks.reconcile_report(index_tasks.connect(env["db"], readonly=True), vectors._meta_ro(), COMPANY)
+    report = index_tasks.reconcile_report(
+        index_tasks.connect(env["db"], readonly=True), vectors._meta_ro(), COMPANY
+    )
     assert report["expected_total"] == 2 and not report["missing_in_index"]
     db.close()
 
@@ -371,7 +379,9 @@ def test_hybrid_drops_stale_hits_without_mismatched_excerpt(env, monkeypatch):
     store.hits = {"dense": [hit], "sparse_text": [hit], "sparse_ident": []}
     monkeypatch.setattr(vectors.VectorStore, "get", classmethod(lambda cls, c: store))
     monkeypatch.setattr(vectors, "embed_query", lambda *a, **k: [0.0] * vectors.DIM)
-    kb = types.SimpleNamespace(raw=lambda p: content, allowed_projects=None, shared_read=True, company=COMPANY)
+    kb = types.SimpleNamespace(
+        raw=lambda p: content, allowed_projects=None, shared_read=True, company=COMPANY
+    )
     cfg = retrieval._merged({"mode": "hybrid"})
     result = retrieval._hybrid(kb, COMPANY, "查询", 10, "", "", cfg)
     # 命中 doc_sha 与当前文件 sha 不符 → 丢弃且不返回错配正文
@@ -397,7 +407,9 @@ def test_hybrid_drops_hits_missing_from_ledger(env, monkeypatch):
     store.hits = {"dense": [hit], "sparse_text": [], "sparse_ident": []}
     monkeypatch.setattr(vectors.VectorStore, "get", classmethod(lambda cls, c: store))
     monkeypatch.setattr(vectors, "embed_query", lambda *a, **k: [0.0] * vectors.DIM)
-    kb = types.SimpleNamespace(raw=lambda p: b"# x", allowed_projects=None, shared_read=True, company=COMPANY)
+    kb = types.SimpleNamespace(
+        raw=lambda p: b"# x", allowed_projects=None, shared_read=True, company=COMPANY
+    )
     result = retrieval._hybrid(kb, COMPANY, "q", 10, "", "", retrieval._merged({"mode": "hybrid"}))
     assert result["matches"] == []
 
@@ -653,7 +665,9 @@ def test_same_doc_sha_different_index_fingerprint(env):
     consumer = consumer_for(env, {DOC_PATH: DOC.encode()})
     row = run_task(env, consumer)
     assert row["result"] == "ok"  # 指纹不符不视为已索引
-    target = {vectors.chunk_id(path, sha, b["start"]) for b in vectors.scan_blocks(path, DOC.encode())[1]}
+    target = {
+        vectors.chunk_id(path, sha, b["start"]) for b in vectors.scan_blocks(path, DOC.encode())[1]
+    }
     assert set(store.rows) == target  # 旧指纹块被清
     assert all(r["doc_sha"] == sha for r in store.rows.values())
     # 收敛态断言升级为 chunk 级：账本已发布集合恰为目标集合，读侧只放行这些块
@@ -680,7 +694,9 @@ def test_retrieval_uses_published_chunk_ids_in_cleanup_window(env, monkeypatch):
     ledger = vectors._meta_db()
     ledger.execute("INSERT INTO docs VALUES(?,?,?,?)", (COMPANY, path, doc_sha, 0))
     for cid in new_ids:
-        ledger.execute("INSERT INTO chunks VALUES(?,?,?,?,?,?)", (cid, COMPANY, path, doc_sha, 1, 3))
+        ledger.execute(
+            "INSERT INTO chunks VALUES(?,?,?,?,?,?)", (cid, COMPANY, path, doc_sha, 1, 3)
+        )
     ledger.commit()
     ledger.close()
     new_hit = {
@@ -707,7 +723,9 @@ def test_retrieval_uses_published_chunk_ids_in_cleanup_window(env, monkeypatch):
     store.hits = {"dense": [old_hit, new_hit], "sparse_text": [old_hit], "sparse_ident": []}
     monkeypatch.setattr(vectors.VectorStore, "get", classmethod(lambda cls, c: store))
     monkeypatch.setattr(vectors, "embed_query", lambda *a, **k: [0.0] * vectors.DIM)
-    kb = types.SimpleNamespace(raw=lambda p: DOC.encode(), allowed_projects=None, shared_read=True, company=COMPANY)
+    kb = types.SimpleNamespace(
+        raw=lambda p: DOC.encode(), allowed_projects=None, shared_read=True, company=COMPANY
+    )
     cfg = retrieval._merged({"mode": "hybrid"})
     result = retrieval._hybrid(kb, COMPANY, "q", 10, "", "", cfg)
     assert len(result["matches"]) == 1
@@ -809,7 +827,9 @@ def test_two_companies_same_path_same_sha_no_crosstalk(env, monkeypatch):
         seen.add(row["company"])
     assert seen == {COMPANY, other}
     ledger = vectors._meta_db()
-    per_company = {r[0]: r[1] for r in ledger.execute("SELECT company,COUNT(*) FROM chunks GROUP BY company")}
+    per_company = {
+        r[0]: r[1] for r in ledger.execute("SELECT company,COUNT(*) FROM chunks GROUP BY company")
+    }
     ledger.close()
     assert set(per_company) == {COMPANY, other}
     assert len(set(per_company.values())) == 1  # 各自独立同量
@@ -843,7 +863,9 @@ def test_zero_chunks_withdraws_old_index_and_not_reenqueued(env):
     skipped = ledger.execute(
         "SELECT doc_sha FROM skipped_sha WHERE company=? AND path=?", (COMPANY, DOC_PATH)
     ).fetchone()
-    reason = ledger.execute("SELECT reason FROM skipped WHERE company=? AND path=?", (COMPANY, DOC_PATH)).fetchone()
+    reason = ledger.execute(
+        "SELECT reason FROM skipped WHERE company=? AND path=?", (COMPANY, DOC_PATH)
+    ).fetchone()
     ledger.close()
     assert skipped[0] == sha_b and reason[0] == "zero_chunks"
     db = task_db(env)
@@ -864,7 +886,9 @@ def test_sensitive_only_doc_withdraws_index(env):
     assert row["result"] == "skipped_sensitive_only"
     assert not env["store"].rows
     ledger = vectors._meta_db()
-    reason = ledger.execute("SELECT reason FROM skipped WHERE company=? AND path=?", (COMPANY, DOC_PATH)).fetchone()
+    reason = ledger.execute(
+        "SELECT reason FROM skipped WHERE company=? AND path=?", (COMPANY, DOC_PATH)
+    ).fetchone()
     ledger.close()
     assert reason[0] == "sensitive_only"
 
@@ -895,7 +919,12 @@ def test_lifecycle_consumer_processes_then_stops(env):
     kb = types.SimpleNamespace(raw=lambda p: DOC.encode())
     app = Starlette()
     index_worker.install(
-        app, lambda c: kb, db_path=env["db"], embedder_for=lambda c: fake_embed, cfg_for=lambda c: {}, poll_s=0.05
+        app,
+        lambda c: kb,
+        db_path=env["db"],
+        embedder_for=lambda c: fake_embed,
+        cfg_for=lambda c: {},
+        poll_s=0.05,
     )
     with TestClient(app):
         deadline = time.time() + 5
@@ -905,7 +934,9 @@ def test_lifecycle_consumer_processes_then_stops(env):
         assert env["store"].rows
     db = task_db(env)
     new_doc = "# 标题\n\n第二轮内容，确认消费者已停止。" * 2
-    index_tasks.apply_manifest(db, COMPANY, {DOC_PATH: hashlib.sha256(new_doc.encode()).hexdigest()})
+    index_tasks.apply_manifest(
+        db, COMPANY, {DOC_PATH: hashlib.sha256(new_doc.encode()).hexdigest()}
+    )
     row = db.execute("SELECT status,result FROM index_tasks ORDER BY id").fetchall()
     db.close()
     assert row[0]["status"] == "done" and row[0]["result"] == "ok"
@@ -967,7 +998,9 @@ def test_cli_init_status_retry_dead_reconcile(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("KB_STATE", str(tmp_path / "state"))
     vectors._meta_db().close()
     meta = str(tmp_path / "state" / "vectors-meta.sqlite3")
-    assert index_tasks.main(["--db", db_path, "reconcile", "--company", COMPANY, "--meta", meta]) == 0
+    assert (
+        index_tasks.main(["--db", db_path, "reconcile", "--company", COMPANY, "--meta", meta]) == 0
+    )
     report = json.loads(capsys.readouterr().out)
     assert report["expected_total"] == 1 and report["missing_in_index"] == [DOC_PATH]
 
@@ -999,7 +1032,9 @@ def test_manifest_read_errors_block_deletes(env, monkeypatch, tmp_path):
     monkeypatch.setattr(core, "Knowledge", FakeKB)
     roster = tmp_path / "roster.json"
     roster.write_text(json.dumps([{"name": COMPANY, "projects": {"P": "P"}}]), encoding="utf-8")
-    manifest, incomplete, _ = index_tasks.visible_manifest(COMPANY, str(roster), str(tmp_path / "mirror"))
+    manifest, incomplete, _ = index_tasks.visible_manifest(
+        COMPANY, str(roster), str(tmp_path / "mirror")
+    )
     good_sha = hashlib.sha256(body).hexdigest()
     assert manifest == {"项目/P/good.md": good_sha}
     assert incomplete  # 旧实现为 False

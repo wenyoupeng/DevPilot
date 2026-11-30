@@ -44,7 +44,12 @@ class Database:
                 raise ValueError("同步队列目录必须由 root 固定")
             for path in (self.path, Path(str(self.path) + "-journal")):
                 info = path.lstat()
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o007:
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != 0
+                    or info.st_nlink != 1
+                    or info.st_mode & 0o007
+                ):
                     raise ValueError("同步队列文件必须由 root 固定")
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
@@ -65,7 +70,8 @@ class Outbox(Database):
         root = Path(
             directory
             or os.environ.get(
-                "KB_SKILLS_OUTBOX", str(Path(os.environ.get("KB_STATE", "/var/lib/devpilot")) / "skills-outbox")
+                "KB_SKILLS_OUTBOX",
+                str(Path(os.environ.get("KB_STATE", "/var/lib/devpilot")) / "skills-outbox"),
             )
         )
         super().__init__(root / "outbox.sqlite3", os.environ.get("KB_SKILLS_REQUIRE_PINNED") == "1")
@@ -83,7 +89,13 @@ class Outbox(Database):
                 raise ValueError("发布编号内容不一致")
             db.execute(
                 "INSERT OR IGNORE INTO publications(id,company,payload,payload_sha,updated) VALUES(?,?,?,?,?)",
-                (ident, payload["company"], json.dumps(payload, ensure_ascii=False), sha, time.time()),
+                (
+                    ident,
+                    payload["company"],
+                    json.dumps(payload, ensure_ascii=False),
+                    sha,
+                    time.time(),
+                ),
             )
 
     def receipt(self, ident, sha, company):
@@ -95,7 +107,12 @@ class Outbox(Database):
         return (
             dict(row)
             if row
-            else {"status": "unqueued", "commit_sha": "", "error": "发布尚未入队，请重试", "attempts": 0}
+            else {
+                "status": "unqueued",
+                "commit_sha": "",
+                "error": "发布尚未入队，请重试",
+                "attempts": 0,
+            }
         )
 
     def retry(self, ident):
@@ -136,7 +153,11 @@ def snapshot(value):
     result = {"kind": value["kind"], "slug": packages.slug(value.get("slug"))}
     for key, maximum in [("title", 100), ("description", 2000), ("dependencies", 4000)]:
         text = value.get(key, "")
-        if not isinstance(text, str) or len(text) > maximum or (key == "title" and not text.strip()):
+        if (
+            not isinstance(text, str)
+            or len(text) > maximum
+            or (key == "title" and not text.strip())
+        ):
             raise ValueError(key + " 为空或超过长度限制")
         result[key] = text.strip()
     tags = value.get("tags", [])
@@ -187,9 +208,9 @@ class Skills(Database):
         now = time.time()
         db.execute("DELETE FROM skill_mutations WHERE at<?", (now - 60,))
         if (
-            db.execute("SELECT count(*) FROM skill_mutations WHERE company=? AND owner=?", (company, owner)).fetchone()[
-                0
-            ]
+            db.execute(
+                "SELECT count(*) FROM skill_mutations WHERE company=? AND owner=?", (company, owner)
+            ).fetchone()[0]
             >= 30
         ):
             raise ValueError("技能修改过于频繁，每分钟最多30次，请稍后重试")
@@ -206,7 +227,8 @@ class Skills(Database):
             (company, company, company),
         ).fetchone()[0]
         used = (
-            db.execute("PRAGMA page_count").fetchone()[0] - db.execute("PRAGMA freelist_count").fetchone()[0]
+            db.execute("PRAGMA page_count").fetchone()[0]
+            - db.execute("PRAGMA freelist_count").fetchone()[0]
         ) * db.execute("PRAGMA page_size").fetchone()[0]
         if (
             draft_bytes + max(0, additional) > MAX_OWNER_BYTES
@@ -218,7 +240,9 @@ class Skills(Database):
 
     @staticmethod
     def _entry(db, company, ident, owner=None):
-        row = db.execute("SELECT * FROM entries WHERE id=? AND company=?", (identifier(ident), company)).fetchone()
+        row = db.execute(
+            "SELECT * FROM entries WHERE id=? AND company=?", (identifier(ident), company)
+        ).fetchone()
         if not row or (owner is not None and row["owner"] != owner):
             raise ValueError("技能不存在或无权访问")
         return row
@@ -229,13 +253,15 @@ class Skills(Database):
             with self.db() as db:
                 db.execute("BEGIN IMMEDIATE")
                 if (
-                    db.execute("SELECT count(*) FROM entries WHERE company=? AND owner=?", (company, owner)).fetchone()[
-                        0
-                    ]
+                    db.execute(
+                        "SELECT count(*) FROM entries WHERE company=? AND owner=?", (company, owner)
+                    ).fetchone()[0]
                     >= MAX_OWNER_DRAFTS
                 ):
                     raise ValueError("个人技能草稿已达到100份上限")
-                self.budget(db, company, owner, len(json.dumps(content, ensure_ascii=False).encode()))
+                self.budget(
+                    db, company, owner, len(json.dumps(content, ensure_ascii=False).encode())
+                )
                 db.execute(
                     "INSERT INTO entries VALUES(?,?,?,?,?,1,?,?,?)",
                     (
@@ -266,7 +292,8 @@ class Skills(Database):
             factory = [
                 dict(r)
                 for r in db.execute(
-                    "SELECT * FROM factory_jobs WHERE entry_id=? ORDER BY created DESC LIMIT 100", (ident,)
+                    "SELECT * FROM factory_jobs WHERE entry_id=? ORDER BY created DESC LIMIT 100",
+                    (ident,),
                 )
             ]
         value = json.loads(row["snapshot"])
@@ -280,7 +307,8 @@ class Skills(Database):
             files=packages.previews(
                 value["files"],
                 lambda p: (
-                    "/api/admin/skills/draft-file?" + urlencode({"id": ident, "path": p, "knowledge_path": company})
+                    "/api/admin/skills/draft-file?"
+                    + urlencode({"id": ident, "path": p, "knowledge_path": company})
                 ),
             ),
             validation=packages.validate(value),
@@ -303,9 +331,9 @@ class Skills(Database):
             for f in value["files"]:
                 if isinstance(f, dict) and f.get("preserve") is True:
                     original = existing.get(f.get("path"))
-                    if not original or packages.manifest(dict(previous, files=[original]))["files"][0][
-                        "sha256"
-                    ] != f.get("sha256"):
+                    if not original or packages.manifest(dict(previous, files=[original]))["files"][
+                        0
+                    ]["sha256"] != f.get("sha256"):
                         raise ValueError("保留资源的版本不一致，请刷新草稿")
                     hydrated.append(original)
                 else:
@@ -317,7 +345,8 @@ class Skills(Database):
                 db,
                 company,
                 owner,
-                len(json.dumps(content, ensure_ascii=False).encode()) - len(row["snapshot"].encode()),
+                len(json.dumps(content, ensure_ascii=False).encode())
+                - len(row["snapshot"].encode()),
             )
             db.execute(
                 "UPDATE entries SET snapshot=?,revision=revision+1,updated=? WHERE id=?",
@@ -349,7 +378,16 @@ class Skills(Database):
             self.budget(db, company, owner, len(row["snapshot"].encode()))
             db.execute(
                 "INSERT INTO reviews(id,entry_id,revision,snapshot,sha,status,created,updated) VALUES(?,?,?,?,?,?,?,?)",
-                (review, ident, revision, row["snapshot"], packages.digest(value), "pending", now, now),
+                (
+                    review,
+                    ident,
+                    revision,
+                    row["snapshot"],
+                    packages.digest(value),
+                    "pending",
+                    now,
+                    now,
+                ),
             )
         return {"review_id": review}
 
@@ -367,32 +405,49 @@ class Skills(Database):
         try:
             meta, body = packages.frontmatter(raw.decode("utf-8"))
         except (ValueError, UnicodeError):
-            raise ValueError("入口 YAML 格式无法自动修复，请在编辑器中修订；已有内容已保留") from None
+            raise ValueError(
+                "入口 YAML 格式无法自动修复，请在编辑器中修订；已有内容已保留"
+            ) from None
         if meta.get("name") == value["slug"]:
             return self.draft(company, owner, ident)
         meta["name"] = value["slug"]
         text = (
-            "---\n" + packages.yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).rstrip("\n") + "\n---\n" + body
+            "---\n"
+            + packages.yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).rstrip("\n")
+            + "\n---\n"
+            + body
         )
         value["files"] = [
-            ({"path": "SKILL.md", "text": text} if f["path"] == "SKILL.md" else f) for f in value["files"]
+            ({"path": "SKILL.md", "text": text} if f["path"] == "SKILL.md" else f)
+            for f in value["files"]
         ]
         return self.save(company, owner, ident, revision, value)
 
     def releases(self, company, ident):
         with self.db() as db:
             self._entry(db, company, ident)
-            rows = db.execute("SELECT * FROM releases WHERE entry_id=? ORDER BY version DESC", (ident,)).fetchall()
+            rows = db.execute(
+                "SELECT * FROM releases WHERE entry_id=? ORDER BY version DESC", (ident,)
+            ).fetchall()
         result = []
         for row in rows:
             receipt = self.outbox.receipt(row["id"], row["payload_sha"], company)
-            result.append({"publish_id": row["id"], "version": row["version"], "created": row["created"], **receipt})
+            result.append(
+                {
+                    "publish_id": row["id"],
+                    "version": row["version"],
+                    "created": row["created"],
+                    **receipt,
+                }
+            )
         return result
 
     def published(self, company, ident, version=None):
         with self.db() as db:
             self._entry(db, company, ident)
-            rows = db.execute("SELECT * FROM releases WHERE entry_id=? ORDER BY version DESC", (ident,)).fetchall()
+            rows = db.execute(
+                "SELECT * FROM releases WHERE entry_id=? ORDER BY version DESC", (ident,)
+            ).fetchall()
         for row in rows:
             receipt = self.outbox.receipt(row["id"], row["payload_sha"], company)
             if (
@@ -418,7 +473,7 @@ class Skills(Database):
         raise ValueError("技能版本尚未发布或无权访问")
 
     def listing(self, company, owner, scope="published", admin=False, query="", kind="", tag=""):
-        if scope not in ("published", "mine", "reviews") or scope == "reviews" and not admin:
+        if scope not in ("published", "mine", "reviews") or (scope == "reviews" and not admin):
             raise ValueError("无权访问此技能列表")
         with self.db() as db:
             if scope == "reviews":
@@ -442,7 +497,11 @@ class Skills(Database):
                     continue
                 content, extra = (
                     pub["snapshot"],
-                    {"version": pub["version"], "git_commit": pub["git_commit"], "status": "published"},
+                    {
+                        "version": pub["version"],
+                        "git_commit": pub["git_commit"],
+                        "status": "published",
+                    },
                 )
             else:
                 content = json.loads(row["snapshot"])
@@ -456,13 +515,18 @@ class Skills(Database):
             if (
                 query
                 and query.casefold()
-                not in (content["title"] + " " + content["slug"] + " " + content["description"]).casefold()
+                not in (
+                    content["title"] + " " + content["slug"] + " " + content["description"]
+                ).casefold()
             ):
                 continue
-            if kind and content["kind"] != kind or tag and tag not in content["tags"]:
+            if (kind and content["kind"] != kind) or (tag and tag not in content["tags"]):
                 continue
             items.append(
-                {k: content[k] for k in ("title", "slug", "kind", "description", "tags", "dependencies")}
+                {
+                    k: content[k]
+                    for k in ("title", "slug", "kind", "description", "tags", "dependencies")
+                }
                 | {"id": row["entry_id"] if scope == "reviews" else row["id"], **extra}
             )
         return {"items": items, "bounded": len(rows) == 500, "remote": REMOTE}
@@ -486,9 +550,17 @@ class Skills(Database):
             previous = {"files": []}
         old = {f["path"]: f for f in previous["files"]}
         new = {f["path"]: f for f in content["files"]}
-        diffs = [json.dumps({k: v for k, v in content.items() if k != "files"}, ensure_ascii=False, indent=2)]
+        diffs = [
+            json.dumps(
+                {k: v for k, v in content.items() if k != "files"}, ensure_ascii=False, indent=2
+            )
+        ]
         for path in sorted(old.keys() | new.keys()):
-            if path in old and path in new and packages.file_info(old[path]) == packages.file_info(new[path]):
+            if (
+                path in old
+                and path in new
+                and packages.file_info(old[path]) == packages.file_info(new[path])
+            ):
                 continue
             if (
                 max(
@@ -502,8 +574,12 @@ class Skills(Database):
             try:
                 diff = "".join(
                     difflib.unified_diff(
-                        (packages.read_file(previous["files"], path) or b"").decode("utf-8").splitlines(True),
-                        (packages.read_file(content["files"], path) or b"").decode("utf-8").splitlines(True),
+                        (packages.read_file(previous["files"], path) or b"")
+                        .decode("utf-8")
+                        .splitlines(True),
+                        (packages.read_file(content["files"], path) or b"")
+                        .decode("utf-8")
+                        .splitlines(True),
                         fromfile="原版/" + path,
                         tofile="新稿/" + path,
                     )
@@ -564,7 +640,12 @@ class Skills(Database):
                 if len(releases) >= 200:
                     raise ValueError("该技能已达到200个发布版本，请管理员归档")
                 for release in releases:
-                    if self.outbox.receipt(release["id"], release["payload_sha"], company)["status"] != "pushed":
+                    if (
+                        self.outbox.receipt(release["id"], release["payload_sha"], company)[
+                            "status"
+                        ]
+                        != "pushed"
+                    ):
                         raise ValueError("此技能仍有未完成同步的版本，请先处理")
                 base = json.loads(releases[0]["payload"])["snapshot"] if releases else None
                 publish_id = secrets.token_hex(16)
@@ -578,7 +659,12 @@ class Skills(Database):
                     "snapshot": content,
                     "base_files": packages.manifest(base)["files"] if base else [],
                 }
-                self.budget(db, company, entry["owner"], len(json.dumps(payload, ensure_ascii=False).encode()))
+                self.budget(
+                    db,
+                    company,
+                    entry["owner"],
+                    len(json.dumps(payload, ensure_ascii=False).encode()),
+                )
                 db.execute(
                     "INSERT INTO releases VALUES(?,?,?,?,?,?)",
                     (
@@ -592,11 +678,20 @@ class Skills(Database):
                 )
             db.execute(
                 "UPDATE reviews SET status=?,reviewer=?,note=?,updated=? WHERE id=?",
-                ("approved" if decision == "approve" else "rejected", reviewer, note, time.time(), ident),
+                (
+                    "approved" if decision == "approve" else "rejected",
+                    reviewer,
+                    note,
+                    time.time(),
+                    ident,
+                ),
             )
         if payload:
             self.outbox.enqueue(payload)
-        return {"status": "queued" if payload else "rejected", "publish_id": payload["publish_id"] if payload else None}
+        return {
+            "status": "queued" if payload else "rejected",
+            "publish_id": payload["publish_id"] if payload else None,
+        }
 
     def recover_outbox(self):
         """Called at service startup; recover an approved transaction interrupted before enqueue."""
@@ -641,7 +736,10 @@ class Skills(Database):
             self._entry(db, company, ident, owner)
             if db.execute("SELECT 1 FROM releases WHERE entry_id=?", (ident,)).fetchone():
                 raise ValueError("已有发布记录的技能不能删除，请保留历史版本")
-            return [r["job_id"] for r in db.execute("SELECT job_id FROM factory_jobs WHERE entry_id=?", (ident,))]
+            return [
+                r["job_id"]
+                for r in db.execute("SELECT job_id FROM factory_jobs WHERE entry_id=?", (ident,))
+            ]
 
     def delete_draft(self, company, owner, ident):
         with self.db() as db:
@@ -664,7 +762,9 @@ class Skills(Database):
                 row = self._entry(db, company, ident)
                 if not admin or row["owner"] == owner:
                     raise ValueError("仅管理员可接管其他作者的技能制作")
-                db.execute("UPDATE entries SET owner=?,updated=? WHERE id=?", (owner, time.time(), ident))
+                db.execute(
+                    "UPDATE entries SET owner=?,updated=? WHERE id=?", (owner, time.time(), ident)
+                )
             return self.draft(company, owner, ident)
         content = dict(pub["snapshot"], slug=packages.slug(new_slug))
         if content["kind"] == "skill":
@@ -672,7 +772,9 @@ class Skills(Database):
             files = packages.editable(content["files"])
             for f in files:
                 if f["path"] == "SKILL.md":
-                    f["text"] = re.sub(r"(?m)^name:.*$", "name: " + content["slug"], f["text"], count=1)
+                    f["text"] = re.sub(
+                        r"(?m)^name:.*$", "name: " + content["slug"], f["text"], count=1
+                    )
             content["files"] = files
         return self.create(company, owner, content)
 
@@ -701,14 +803,23 @@ class Skills(Database):
 
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            binding = db.execute("SELECT * FROM factory_jobs WHERE job_id=?", (identifier(job_id),)).fetchone()
+            binding = db.execute(
+                "SELECT * FROM factory_jobs WHERE job_id=?", (identifier(job_id),)
+            ).fetchone()
             if not binding:
                 raise ValueError("工厂任务不存在")
             row = self._entry(db, company, binding["entry_id"], owner)
-            if result.get("draft_id") != row["id"] or result.get("base_revision") != binding["revision"]:
+            if (
+                result.get("draft_id") != row["id"]
+                or result.get("base_revision") != binding["revision"]
+            ):
                 raise ValueError("模型结果与工厂草稿快照不匹配")
             if binding["applied_revision"] is not None:
-                return {"id": row["id"], "revision": binding["applied_revision"], "already_applied": True}
+                return {
+                    "id": row["id"],
+                    "revision": binding["applied_revision"],
+                    "already_applied": True,
+                }
             if row["revision"] != binding["revision"]:
                 raise ValueError("生成期间草稿已变化，请重新生成；当前草稿已保留")
             value = json.loads(row["snapshot"])
@@ -721,13 +832,19 @@ class Skills(Database):
             value["files"] = list(current.values())
             value = snapshot(value)
             self.budget(
-                db, company, owner, len(json.dumps(value, ensure_ascii=False).encode()) - len(row["snapshot"].encode())
+                db,
+                company,
+                owner,
+                len(json.dumps(value, ensure_ascii=False).encode()) - len(row["snapshot"].encode()),
             )
             db.execute(
                 "UPDATE entries SET snapshot=?,revision=revision+1,updated=? WHERE id=?",
                 (json.dumps(value, ensure_ascii=False), time.time(), row["id"]),
             )
-            db.execute("UPDATE factory_jobs SET applied_revision=? WHERE job_id=?", (row["revision"] + 1, job_id))
+            db.execute(
+                "UPDATE factory_jobs SET applied_revision=? WHERE job_id=?",
+                (row["revision"] + 1, job_id),
+            )
             db.execute(
                 "UPDATE reviews SET status='superseded',updated=? WHERE entry_id=? AND status='pending'",
                 (time.time(), row["id"]),

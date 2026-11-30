@@ -26,7 +26,8 @@ def verify():
     assert header.startswith("Basic ")
     username, password = base64.b64decode(header[6:], validate=True).decode().split(":", 1)
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
     )
     csrf = ""
 
@@ -83,7 +84,9 @@ def verify():
     )
     events = stream(first["job_id"])
     result = api("ai/result?id=" + first["job_id"])
-    assert result["status"] == "done" and result["result"]["citations"] and events.get("delta", 0) > 0
+    assert (
+        result["status"] == "done" and result["result"]["citations"] and events.get("delta", 0) > 0
+    )
     assert result["result"]["confidence"]["level"] in {"low", "medium", "high"}
     total += events.get("delta", 0)
     payload = {

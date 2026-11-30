@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """手写 Agent 问答循环 —— 本地隔离对比演示。
 
 固定测试库（fixtures/，全部为虚构文档）+ 固定问题（questions.json），
@@ -74,7 +73,13 @@ def run_baseline(question, kb, args):
             api_style="openai",
             timeout=180,
         )
-        steps.append({"stage": stage, "ms": round((time.monotonic() - t) * 1000), "usage": result.pop("_usage", None)})
+        steps.append(
+            {
+                "stage": stage,
+                "ms": round((time.monotonic() - t) * 1000),
+                "usage": result.pop("_usage", None),
+            }
+        )
         return result
 
     def retrieve(job, query):
@@ -91,11 +96,20 @@ def run_baseline(question, kb, args):
         )
         return evidence
 
-    job = dict(JOB_BASE, id="demo-" + question["id"], kind="ask", question=question["question"], company=DEMO_COMPANY)
+    job = dict(
+        JOB_BASE,
+        id="demo-" + question["id"],
+        kind="ask",
+        question=question["question"],
+        company=DEMO_COMPANY,
+    )
     t = time.monotonic()
     try:
         result = process_job(
-            job, infer=infer, retrieve=retrieve, validate=lambda j, sources: source_versions(kb, sources)
+            job,
+            infer=infer,
+            retrieve=retrieve,
+            validate=lambda j, sources: source_versions(kb, sources),
         )
         total = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "turns": 0}
         for step in steps:
@@ -105,7 +119,12 @@ def run_baseline(question, kb, args):
                 for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
                     total[key] += u.get(key) or 0
         result["usage"] = total if total["turns"] else None
-        return {"ok": True, "elapsed_ms": round((time.monotonic() - t) * 1000), "steps": steps, "result": result}
+        return {
+            "ok": True,
+            "elapsed_ms": round((time.monotonic() - t) * 1000),
+            "steps": steps,
+            "result": result,
+        }
     except Exception as error:
         return {
             "ok": False,
@@ -122,7 +141,9 @@ def run_agent_side(question, kb, args):
     from devpilot.knowledge.retrieval import company_config
 
     config = company_config(DEMO_COMPANY)
-    executor = ToolExecutor(search=lambda **kw: kb.search(config=config, **kw), read=lambda **kw: kb.read(**kw))
+    executor = ToolExecutor(
+        search=lambda **kw: kb.search(config=config, **kw), read=lambda **kw: kb.read(**kw)
+    )
     system = [{"role": "system", "content": AGENT_POLICY}]
 
     def call_turn(messages, tools, response_format, stage):
@@ -150,9 +171,17 @@ def run_agent_side(question, kb, args):
     t = time.monotonic()
     try:
         result = run_agent(
-            job, call_turn, executor, emit=lambda kind, payload: events.append({"kind": kind, "payload": payload})
+            job,
+            call_turn,
+            executor,
+            emit=lambda kind, payload: events.append({"kind": kind, "payload": payload}),
         )
-        return {"ok": True, "elapsed_ms": round((time.monotonic() - t) * 1000), "events": events, "result": result}
+        return {
+            "ok": True,
+            "elapsed_ms": round((time.monotonic() - t) * 1000),
+            "events": events,
+            "result": result,
+        }
     except Exception as error:
         return {
             "ok": False,
@@ -270,7 +299,9 @@ def main():
     parser.add_argument("--mode", choices=["baseline", "agent", "all"], default="all")
     parser.add_argument("--model", default="workbuddy/kimi-k3-1")
     parser.add_argument("--base-url", default="http://127.0.0.1:3425")
-    parser.add_argument("--api-key", default="local-demo", help="本地回环网关所需 Bearer；本地演示用占位值")
+    parser.add_argument(
+        "--api-key", default="local-demo", help="本地回环网关所需 Bearer；本地演示用占位值"
+    )
     parser.add_argument("--out", default="")
     args = parser.parse_args()
     run_id = time.strftime("%Y%m%d-%H%M%S")
@@ -291,11 +322,17 @@ def main():
         if args.mode in ("baseline", "all"):
             print(f"[{question['id']}] 旧方案…", flush=True)
             record["baseline"] = run_baseline(question, kb, args)
-            print(f"    ok={record['baseline']['ok']} elapsed={record['baseline']['elapsed_ms']}ms", flush=True)
+            print(
+                f"    ok={record['baseline']['ok']} elapsed={record['baseline']['elapsed_ms']}ms",
+                flush=True,
+            )
         if args.mode in ("agent", "all"):
             print(f"[{question['id']}] Agent 方案…", flush=True)
             record["agent"] = run_agent_side(question, kb, args)
-            print(f"    ok={record['agent']['ok']} elapsed={record['agent']['elapsed_ms']}ms", flush=True)
+            print(
+                f"    ok={record['agent']['ok']} elapsed={record['agent']['elapsed_ms']}ms",
+                flush=True,
+            )
         records.append(record)
 
     (out / "runs.json").write_text(

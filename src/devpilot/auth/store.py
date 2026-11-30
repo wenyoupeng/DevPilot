@@ -20,8 +20,15 @@ def password_hash(password):
     if not isinstance(password, str) or not 12 <= len(password) <= 128:
         raise ValueError("密码需要 12–128 个字符，建议使用长密码或短语")
     salt = secrets.token_bytes(16)
-    digest = hashlib.scrypt(password.encode(), salt=salt, n=32768, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32)
-    return "scrypt$32768$8$3$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(digest).decode()
+    digest = hashlib.scrypt(
+        password.encode(), salt=salt, n=32768, r=8, p=3, maxmem=64 * 1024 * 1024, dklen=32
+    )
+    return (
+        "scrypt$32768$8$3$"
+        + base64.b64encode(salt).decode()
+        + "$"
+        + base64.b64encode(digest).decode()
+    )
 
 
 def password_matches(password, stored):
@@ -56,7 +63,9 @@ class AuthStore:
         self.cache_lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
-            existing = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
+            existing = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
+            ).fetchone()
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS users (
                     id INTEGER PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE NOT NULL,
@@ -109,7 +118,10 @@ class AuthStore:
                 ),
             )
             if not db.execute("SELECT 1 FROM company_migrations WHERE id=1").fetchone():
-                db.execute("INSERT OR IGNORE INTO company_members SELECT username,? FROM users", (legacy_company(),))
+                db.execute(
+                    "INSERT OR IGNORE INTO company_members SELECT username,? FROM users",
+                    (legacy_company(),),
+                )
                 db.execute("INSERT INTO company_migrations VALUES(1)")
             if "search_matches" not in {r[1] for r in db.execute("PRAGMA table_info(events)")}:
                 db.execute("ALTER TABLE events ADD COLUMN search_matches INTEGER")
@@ -121,7 +133,9 @@ class AuthStore:
                 )
             if existing and "company" not in {r[1] for r in db.execute("PRAGMA table_info(users)")}:
                 db.execute("ALTER TABLE users ADD COLUMN company TEXT REFERENCES companies(name)")
-                db.execute("ALTER TABLE users ADD COLUMN identity_version INTEGER NOT NULL DEFAULT 0")
+                db.execute(
+                    "ALTER TABLE users ADD COLUMN identity_version INTEGER NOT NULL DEFAULT 0"
+                )
             if "deleted" not in {r[1] for r in db.execute("PRAGMA table_info(users)")}:
                 db.execute("ALTER TABLE users ADD COLUMN deleted REAL")
             # Legacy rows stay untouched until an explicit, backed-up migration.
@@ -147,8 +161,12 @@ class AuthStore:
             """)
         self.path.chmod(0o600)
         with self.db() as db:
-            if "display" not in {r[1] for r in db.execute("PRAGMA table_info(git_project_aliases)")}:
-                db.execute("ALTER TABLE git_project_aliases ADD COLUMN display TEXT NOT NULL DEFAULT ''")
+            if "display" not in {
+                r[1] for r in db.execute("PRAGMA table_info(git_project_aliases)")
+            }:
+                db.execute(
+                    "ALTER TABLE git_project_aliases ADD COLUMN display TEXT NOT NULL DEFAULT ''"
+                )
 
     @contextlib.contextmanager
     def db(self):
@@ -175,13 +193,17 @@ class AuthStore:
             username = username.strip().lower()
         except (ValueError, UnicodeError):
             return None
-        digest, now = hashlib.sha256((username + "\0" + password).encode()).hexdigest(), time.monotonic()
+        digest, now = (
+            hashlib.sha256((username + "\0" + password).encode()).hexdigest(),
+            time.monotonic(),
+        )
         with self.cache_lock:
             cached = self.basic_cache.get(digest)
         if cached and cached["until"] > now:
             with self.db() as db:
                 row = db.execute(
-                    "SELECT id,username,role,enabled,password FROM users WHERE id=?", (cached["id"],)
+                    "SELECT id,username,role,enabled,password FROM users WHERE id=?",
+                    (cached["id"],),
                 ).fetchone()
             if row and row["enabled"] and hmac.compare_digest(row["password"], cached["hash"]):
                 return {
@@ -195,14 +217,20 @@ class AuthStore:
         if not user:
             return None
         with self.db() as db:
-            row = db.execute("SELECT enabled,password,role FROM users WHERE id=?", (user["id"],)).fetchone()
+            row = db.execute(
+                "SELECT enabled,password,role FROM users WHERE id=?", (user["id"],)
+            ).fetchone()
         if not row or not row["enabled"] or row["password"] != user["_verified_hash"]:
             return None
         with self.cache_lock:
             self.basic_cache = {k: v for k, v in self.basic_cache.items() if v["until"] > now}
             if len(self.basic_cache) >= 256:
                 self.basic_cache.pop(next(iter(self.basic_cache)))
-            self.basic_cache[digest] = {"until": now + 30, "id": user["id"], "hash": user["_verified_hash"]}
+            self.basic_cache[digest] = {
+                "until": now + 30,
+                "id": user["id"],
+                "hash": user["_verified_hash"],
+            }
         return {
             "role": "write" if row["role"] == "admin" else "read",
             "actor": user["username"],
@@ -236,7 +264,10 @@ class AuthStore:
                     raise ValueError("无权创建此账号")
             elif db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                 raise ValueError("创建账号需要明确操作者")
-            if company is not None and not db.execute("SELECT 1 FROM companies WHERE name=?", (company,)).fetchone():
+            if (
+                company is not None
+                and not db.execute("SELECT 1 FROM companies WHERE name=?", (company,)).fetchone()
+            ):
                 raise ValueError("公司尚未登记")
             if db.execute("SELECT count(*) FROM users WHERE enabled=1").fetchone()[0] >= 20:
                 raise ValueError("账号数量已达到上限")
@@ -259,11 +290,14 @@ class AuthStore:
             "role": row["role"],
             "company": row["company"],
             "account_type": "platform_admin" if row["role"] == "admin" else "company_user",
-            "company_role": None if row["role"] == "admin" else ("owner" if row["role"] == "owner" else "member"),
+            "company_role": None
+            if row["role"] == "admin"
+            else ("owner" if row["role"] == "owner" else "member"),
             "capabilities": (
                 ["platform", "accounts", "models"]
                 if row["role"] == "admin"
-                else ["business", "keys"] + (["accounts", "review"] if row["role"] == "owner" else [])
+                else ["business", "keys"]
+                + (["accounts", "review"] if row["role"] == "owner" else [])
             ),
         }
 
@@ -299,7 +333,11 @@ class AuthStore:
                 ).fetchall()
             )
         return [
-            {"name": r["name"], "company_id": self.company_id(r["name"]), "projects": json.loads(r["projects"])}
+            {
+                "name": r["name"],
+                "company_id": self.company_id(r["name"]),
+                "projects": json.loads(r["projects"]),
+            }
             for r in rows
         ]
 
@@ -314,7 +352,11 @@ class AuthStore:
             ).fetchone()
         if not row:
             raise ValueError("无权访问此公司知识库")
-        return {"name": name, "company_id": self.company_id(name), "projects": json.loads(row["projects"])}
+        return {
+            "name": name,
+            "company_id": self.company_id(name),
+            "projects": json.loads(row["projects"]),
+        }
 
     @staticmethod
     def company_id(name):
@@ -328,7 +370,11 @@ class AuthStore:
 
     def access_scope(self, username, company):
         info = self.company(username, company)
-        return {"projects": sorted(set(info["projects"].values())), "shared_read": True, "unrestricted": True}
+        return {
+            "projects": sorted(set(info["projects"].values())),
+            "shared_read": True,
+            "unrestricted": True,
+        }
 
     def git_project_aliases(self, company):
         with self.db() as db:
@@ -340,7 +386,8 @@ class AuthStore:
         for row in rows:
             host, port, path = json.loads(row["remote"])
             result.setdefault(row["project"], []).append(
-                row["display"] or "ssh://git@" + host + (":" + str(port) if port else "") + "/" + path + ".git"
+                row["display"]
+                or "ssh://git@" + host + (":" + str(port) if port else "") + "/" + path + ".git"
             )
         return result
 
@@ -357,7 +404,11 @@ class AuthStore:
                 ORDER BY p.project""",
                 (company,),
             ).fetchall()
-        return [{"id": row["project_id"], "name": row["project"]} for row in rows if row["project"] in configured]
+        return [
+            {"id": row["project_id"], "name": row["project"]}
+            for row in rows
+            if row["project"] in configured
+        ]
 
     def registered_git_projects(self, username, company):
         """Read the owner's current projects with a configured Git remote."""
@@ -382,10 +433,12 @@ class AuthStore:
     @staticmethod
     def require_company_manager(db, actor, company):
         account = db.execute(
-            "SELECT role,company FROM users WHERE username=? AND enabled=1 AND identity_version=1", (actor,)
+            "SELECT role,company FROM users WHERE username=? AND enabled=1 AND identity_version=1",
+            (actor,),
         ).fetchone()
         if not account or not (
-            account["role"] == "admin" or account["role"] == "owner" and account["company"] == company
+            account["role"] == "admin"
+            or (account["role"] == "owner" and account["company"] == company)
         ):
             raise ValueError("需要本公司负责人或平台管理员权限")
 
@@ -406,14 +459,17 @@ class AuthStore:
                     raise ValueError("项目未登记或 Git 地址列表无效")
                 for url in urls:
                     host, port, path = normalize_git_remote(url)
-                    canonical = json.dumps([host, port, path], ensure_ascii=False, separators=(",", ":"))
+                    canonical = json.dumps(
+                        [host, port, path], ensure_ascii=False, separators=(",", ":")
+                    )
                     if canonical in normalized and normalized[canonical][0] != project:
                         raise ValueError("Git 地址已属于其他项目")
                     normalized[canonical] = (project, url)
             db.execute("DELETE FROM git_project_aliases WHERE company=?", (company,))
             for remote, (project, display) in normalized.items():
                 db.execute(
-                    "INSERT OR IGNORE INTO git_projects VALUES(?,?,?)", (company, project, secrets.token_hex(16))
+                    "INSERT OR IGNORE INTO git_projects VALUES(?,?,?)",
+                    (company, project, secrets.token_hex(16)),
                 )
                 db.execute(
                     "INSERT INTO git_project_aliases(company,project,remote,display) VALUES(?,?,?,?)",
@@ -441,14 +497,17 @@ class AuthStore:
                 "knowledge_directory": "项目/" + row["project"],
             }
         matches = (
-            {v for k, v in info["projects"].items() if k.casefold() == directory.casefold()} if directory else set()
+            {v for k, v in info["projects"].items() if k.casefold() == directory.casefold()}
+            if directory
+            else set()
         )
         if len(matches) != 1:
             return {"status": "ambiguous" if matches else "unknown"}
         project = next(iter(matches))
         with self.db() as db:
             row = db.execute(
-                "SELECT project_id FROM git_projects WHERE company=? AND project=?", (company, project)
+                "SELECT project_id FROM git_projects WHERE company=? AND project=?",
+                (company, project),
             ).fetchone()
         return {
             "status": "matched_legacy",
@@ -511,7 +570,10 @@ class AuthStore:
                 (name, json.dumps(projects, ensure_ascii=False)),
             )
             for project in set(projects.values()) - old_projects:
-                db.execute("INSERT OR IGNORE INTO git_projects VALUES(?,?,?)", (name, project, secrets.token_hex(16)))
+                db.execute(
+                    "INSERT OR IGNORE INTO git_projects VALUES(?,?,?)",
+                    (name, project, secrets.token_hex(16)),
+                )
 
     def company_membership(self, username, company, enabled):
         raise ValueError("公司绑定创建后不可更改，请创建独立公司账号或执行明确的迁移")
@@ -522,7 +584,9 @@ class AuthStore:
         now = time.time()
         with self.db() as db:
             db.execute("DELETE FROM login_failures WHERE at < ?", (now - 600,))
-            failures = db.execute("SELECT count(*) FROM login_failures WHERE ip=?", (ip,)).fetchone()[0]
+            failures = db.execute(
+                "SELECT count(*) FROM login_failures WHERE ip=?", (ip,)
+            ).fetchone()[0]
             specific = db.execute(
                 "SELECT count(*) FROM login_failures WHERE ip=? AND username=?", (ip, username)
             ).fetchone()[0]
@@ -551,8 +615,14 @@ class AuthStore:
         digest = hashlib.sha256(raw.encode()).hexdigest()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            current = db.execute("SELECT enabled,password,role FROM users WHERE id=?", (user["id"],)).fetchone()
-            if not current or not current["enabled"] or current["password"] != user["_verified_hash"]:
+            current = db.execute(
+                "SELECT enabled,password,role FROM users WHERE id=?", (user["id"],)
+            ).fetchone()
+            if (
+                not current
+                or not current["enabled"]
+                or current["password"] != user["_verified_hash"]
+            ):
                 return None
             user["role"] = current["role"]
             db.execute("DELETE FROM sessions WHERE expires<? OR last_seen<?", (now, now - 1800))
@@ -561,9 +631,16 @@ class AuthStore:
                 "(SELECT digest FROM sessions WHERE user_id=? ORDER BY created DESC LIMIT 4)",
                 (user["id"], user["id"]),
             )
-            db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?)", (digest, user["id"], csrf, now, now, now + 8 * 3600))
+            db.execute(
+                "INSERT INTO sessions VALUES(?,?,?,?,?,?)",
+                (digest, user["id"], csrf, now, now, now + 8 * 3600),
+            )
         self.audit(user["username"], "login", True)
-        return {"token": raw, "csrf": csrf, "user": {k: v for k, v in user.items() if not k.startswith("_")}}
+        return {
+            "token": raw,
+            "csrf": csrf,
+            "user": {k: v for k, v in user.items() if not k.startswith("_")},
+        }
 
     def session(self, raw):
         if not raw or len(raw) > 256:
@@ -590,7 +667,10 @@ class AuthStore:
     def logout(self, raw):
         if raw:
             with self.db() as db:
-                db.execute("DELETE FROM sessions WHERE digest=?", (hashlib.sha256(raw.encode()).hexdigest(),))
+                db.execute(
+                    "DELETE FROM sessions WHERE digest=?",
+                    (hashlib.sha256(raw.encode()).hexdigest(),),
+                )
 
     def change_password(self, user_id, current, new):
         with self.db() as db:
@@ -617,7 +697,8 @@ class AuthStore:
             return [
                 x
                 for x in json.loads(data)["credentials"]
-                if re.fullmatch("[0-9a-f]{64}", x.get("sha256", "")) and x.get("role") in {"read", "write"}
+                if re.fullmatch("[0-9a-f]{64}", x.get("sha256", ""))
+                and x.get("role") in {"read", "write"}
             ]
         except (OSError, ValueError, KeyError, TypeError):
             return []
@@ -659,16 +740,21 @@ class AuthStore:
                 + "ORDER BY k.created DESC",
                 () if admin else (user_id,),
             ).fetchall()
-            result = [dict(r, legacy=False) for r in rows if company is None or r["company"] == company]
+            result = [
+                dict(r, legacy=False) for r in rows if company is None or r["company"] == company
+            ]
             if admin and os.environ.get("KB_LEGACY_BEARER") == "1":
                 for index, entry in enumerate(self.legacy()):
                     row = db.execute(
-                        "SELECT enabled,last_used FROM legacy_state WHERE digest=?", (entry["sha256"],)
+                        "SELECT enabled,last_used FROM legacy_state WHERE digest=?",
+                        (entry["sha256"],),
                     ).fetchone()
                     result.append(
                         {
                             "id": f"legacy-{index}",
-                            "name": "本机 Codex / Cursor" if entry["role"] == "read" else "初始可写连接",
+                            "name": "本机 Codex / Cursor"
+                            if entry["role"] == "read"
+                            else "初始可写连接",
                             "suffix": "原有密钥",
                             "enabled": row["enabled"] if row else 1,
                             "created": None,
@@ -695,7 +781,9 @@ class AuthStore:
             user = self.identity(user["id"])
             self.company(user["username"], company)
             if (
-                db.execute("SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1", (user["id"],)).fetchone()[0]
+                db.execute(
+                    "SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1", (user["id"],)
+                ).fetchone()[0]
                 >= 20
             ):
                 raise ValueError("每个账号最多保留 20 个启用的访问密钥")
@@ -737,9 +825,14 @@ class AuthStore:
             else:
                 user = self.identity(user["id"])
                 key = db.execute(
-                    "SELECT k.user_id,u.* FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.id=?", (key_id,)
+                    "SELECT k.user_id,u.* FROM api_keys k JOIN users u ON u.id=k.user_id WHERE k.id=?",
+                    (key_id,),
                 ).fetchone()
-                if not key or user["role"] == "admin" or not self.manages(user, key, allow_self=True):
+                if (
+                    not key
+                    or user["role"] == "admin"
+                    or not self.manages(user, key, allow_self=True)
+                ):
                     raise ValueError("密钥不存在或无权操作")
                 db.execute("UPDATE api_keys SET enabled=0 WHERE id=?", (key_id,))
         self.audit(user["username"], "key_revoked", True)
@@ -764,7 +857,10 @@ class AuthStore:
             if not target or not self.manages(actor, target):
                 raise ValueError("账号不存在、无权删除或不能删除当前账号")
             self.protect_last(db, target)
-            db.execute("UPDATE users SET enabled=0,deleted=?,password=? WHERE id=?", (time.time(), DUMMY_HASH, user_id))
+            db.execute(
+                "UPDATE users SET enabled=0,deleted=?,password=? WHERE id=?",
+                (time.time(), DUMMY_HASH, user_id),
+            )
             db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             db.execute("UPDATE api_keys SET enabled=0 WHERE user_id=?", (user_id,))
         self.audit(actor["username"], "user_deleted", True)
@@ -820,7 +916,11 @@ class AuthStore:
             target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
             if not target:
                 raise ValueError("账号不存在")
-            if target["deleted"] is not None or target["role"] == "admin" or target["identity_version"] != 1:
+            if (
+                target["deleted"] is not None
+                or target["role"] == "admin"
+                or target["identity_version"] != 1
+            ):
                 raise ValueError("账号类型不可直接转换，请使用独立账号")
             if role != target["role"]:
                 self.protect_last(db, target)
@@ -857,7 +957,9 @@ class AuthStore:
                         search_matches,
                     ),
                 )
-                db.execute("DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 5000)")
+                db.execute(
+                    "DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 5000)"
+                )
         except sqlite3.Error:
             pass
 
@@ -866,7 +968,9 @@ class AuthStore:
             return [
                 dict(r)
                 for r in db.execute(
-                    "SELECT * FROM events " + ("WHERE actor=? " if username else "") + "ORDER BY id DESC LIMIT ?",
+                    "SELECT * FROM events "
+                    + ("WHERE actor=? " if username else "")
+                    + "ORDER BY id DESC LIMIT ?",
                     (username, min(limit, 100)) if username else (min(limit, 100),),
                 )
             ]
@@ -900,7 +1004,12 @@ class AuthStore:
                 (actor, company),
             ).fetchall()
         return [
-            {"at": r["at"], "arguments": json.loads(r["arguments"]), "result": json.loads(r["result"])} for r in rows
+            {
+                "at": r["at"],
+                "arguments": json.loads(r["arguments"]),
+                "result": json.loads(r["result"]),
+            }
+            for r in rows
         ]
 
     def statistics(self, username=None):

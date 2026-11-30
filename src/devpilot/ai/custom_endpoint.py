@@ -7,7 +7,12 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 def normalize_base(value):
-    if not isinstance(value, str) or not value or len(value) > 256 or any(ord(c) < 33 or ord(c) > 126 for c in value):
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > 256
+        or any(ord(c) < 33 or ord(c) > 126 for c in value)
+    ):
         raise ValueError("请输入有效的 HTTPS API 地址")
     try:
         parsed = urlsplit(value)
@@ -18,8 +23,7 @@ def normalize_base(value):
             or parsed.password is not None
             or parsed.query
             or parsed.fragment
-            or parsed.port is not None
-            and not 1 <= parsed.port <= 65535
+            or (parsed.port is not None and not 1 <= parsed.port <= 65535)
             or not re.fullmatch(r"/[A-Za-z0-9._~/-]*|", parsed.path)
             or any(part in (".", "..") for part in parsed.path.split("/"))
         ):
@@ -52,6 +56,8 @@ def pinned_endpoint(base, suffix):
         ip = sorted(ips, key=lambda x: (x.version, str(x)))[0]
     except (socket.gaierror, ValueError):
         raise ValueError("API 地址无法解析到公网，请检查域名") from None
-    authority = ("[" + str(ip) + "]" if ip.version == 6 else str(ip)) + ((":" + str(port)) if port != 443 else "")
+    authority = ("[" + str(ip) + "]" if ip.version == 6 else str(ip)) + (
+        (":" + str(port)) if port != 443 else ""
+    )
     host_header = host + ((":" + str(port)) if port != 443 else "")
     return urlunsplit(("https", authority, parsed.path + "/" + suffix, "", "")), host_header, host

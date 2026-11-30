@@ -44,7 +44,12 @@ def hook_response(client, event, payload, state):
         state[key] = True
         if client == "cursor":
             return {"additional_context": SEARCH_REMINDER}
-        return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": SEARCH_REMINDER}}
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": SEARCH_REMINDER,
+            }
+        }
     if event != "stop" or payload.get("stop_hook_active") or payload.get("loop_count", 0) > 0:
         return {}
     text = payload.get("last_assistant_message") or ""
@@ -85,7 +90,9 @@ def hook(args):
     except (OSError, ValueError):
         state = {}
     result = hook_response(args.client, args.event, payload, state)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=folder, delete=False
+    ) as stream:
         json.dump(state, stream)
         temporary = stream.name
     os.replace(temporary, state_file)
@@ -131,7 +138,8 @@ def install_hooks(home, helper, backup):
             previous[:] = [
                 item
                 for item in previous
-                if "devpilot-client.py" not in json.dumps(item) or " hook --client " + client not in json.dumps(item)
+                if "devpilot-client.py" not in json.dumps(item)
+                or " hook --client " + client not in json.dumps(item)
             ]
             previous.append(entry)
         write(target, json.dumps(data, ensure_ascii=False, indent=2), backup)
@@ -142,7 +150,13 @@ class Transaction:
         self.files = {}
         self.old_environment = {
             name: user_env(name)
-            for name in ["knowledgePath", "DEVPILOT_CLIENT", "WEN_KB_CLIENT", "DEVPILOT_MCP_AUTH", "WEN_KB_MCP_AUTH"]
+            for name in [
+                "knowledgePath",
+                "DEVPILOT_CLIENT",
+                "WEN_KB_CLIENT",
+                "DEVPILOT_MCP_AUTH",
+                "WEN_KB_MCP_AUTH",
+            ]
         }
 
     def watch(self, path):
@@ -166,7 +180,9 @@ class Transaction:
             import winreg
 
             try:
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
+                with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE
+                ) as k:
                     for name, value in self.old_environment.items():
                         if value:
                             winreg.SetValueEx(k, name, 0, winreg.REG_SZ, value)
@@ -241,16 +257,23 @@ def home_dir():
 
 def opener():
     return urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
     )
 
 
 def profile(company=None):
     script = Path(__file__).resolve()
     adjacent = script.with_name("client.json")
-    path = adjacent if script.name == "devpilot-client.py" and adjacent.is_file() else home_dir() / "client.json"
+    path = (
+        adjacent
+        if script.name == "devpilot-client.py" and adjacent.is_file()
+        else home_dir() / "client.json"
+    )
     if not path.is_file():
-        raise ValueError("找不到client.json；请检查已登记的DEVPILOT_CLIENT及其同目录配置，不要全局覆盖APPDATA")
+        raise ValueError(
+            "找不到client.json；请检查已登记的DEVPILOT_CLIENT及其同目录配置，不要全局覆盖APPDATA"
+        )
     data = json.loads(path.read_text(encoding="utf-8"))
     if "profiles" in data:
         chosen = company or user_env("knowledgePath")
@@ -280,16 +303,28 @@ def owned_legacy_entry(entry, endpoint, company, env_name):
     if not isinstance(entry, dict):
         return False
     urls = {endpoint, ORIGIN + "/mcp"} if company == "acme-travel" else {endpoint}
-    headers = entry.get("env_http_headers", {}) if isinstance(entry.get("env_http_headers", {}), dict) else {}
-    authorization = headers.get("Authorization") or entry.get("headers", {}).get("Authorization", "")
+    headers = (
+        entry.get("env_http_headers", {})
+        if isinstance(entry.get("env_http_headers", {}), dict)
+        else {}
+    )
+    authorization = headers.get("Authorization") or entry.get("headers", {}).get(
+        "Authorization", ""
+    )
     authorization = authorization.replace("${env:", "").replace("}", "")
-    return entry.get("url", "").split("?")[0] in urls and authorization in {env_name, legacy_env_name(env_name), ""}
+    return entry.get("url", "").split("?")[0] in urls and authorization in {
+        env_name,
+        legacy_env_name(env_name),
+        "",
+    }
 
 
 def key_auth(value=None):
     auth = value if value is not None else user_env_migrated("DEVPILOT_MCP_AUTH")
     if not isinstance(auth, str) or not re.fullmatch(r"Bearer kbm_[A-Za-z0-9_-]{43}", auth):
-        raise ValueError("需要账号绑定的 MCP Key；请运行 install 或 credential 在本地隐藏输入，旧 Basic 密码连接已停用")
+        raise ValueError(
+            "需要账号绑定的 MCP Key；请运行 install 或 credential 在本地隐藏输入，旧 Basic 密码连接已停用"
+        )
     return auth
 
 
@@ -318,14 +353,18 @@ def save_key(auth, company):
     if os.name == "nt":
         import winreg
 
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as key:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE
+        ) as key:
             winreg.SetValueEx(key, credential_env(company), 0, winreg.REG_SZ, auth)
             try:
                 winreg.DeleteValue(key, legacy_credential_env(company))
             except FileNotFoundError:
                 pass
     else:
-        raise ValueError("此安装器仅负责 Windows 用户级凭据；其他系统请在本机安全设置 DEVPILOT_MCP_AUTH")
+        raise ValueError(
+            "此安装器仅负责 Windows 用户级凭据；其他系统请在本机安全设置 DEVPILOT_MCP_AUTH"
+        )
 
 
 def managed(previous, rules, replace_legacy=False):
@@ -337,10 +376,19 @@ def managed(previous, rules, replace_legacy=False):
     ):
         raise ValueError("规则标记异常，停止以保留原文")
     if BEGIN in previous:
-        return re.sub(re.escape(BEGIN) + r".*?" + re.escape(END), lambda _: block, previous, flags=re.S)
+        return re.sub(
+            re.escape(BEGIN) + r".*?" + re.escape(END), lambda _: block, previous, flags=re.S
+        )
     if LEGACY_BEGIN in previous:
-        return re.sub(re.escape(LEGACY_BEGIN) + r".*?" + re.escape(LEGACY_END), lambda _: block, previous, flags=re.S)
-    if replace_legacy and previous.startswith(("# 项目开发与本地知识库规则", "# 项目开发与 Obsidian 知识沉淀规则")):
+        return re.sub(
+            re.escape(LEGACY_BEGIN) + r".*?" + re.escape(LEGACY_END),
+            lambda _: block,
+            previous,
+            flags=re.S,
+        )
+    if replace_legacy and previous.startswith(
+        ("# 项目开发与本地知识库规则", "# 项目开发与 Obsidian 知识沉淀规则")
+    ):
         return block + "\n"
     if any(s in previous for s in ["knowledge_base_path:", "默认少写", "每次修改前必须执行"]):
         raise ValueError("发现旧知识库规则。核对备份后使用 --replace-legacy；不会自动删除其他规范")
@@ -389,7 +437,10 @@ def _configure(args, data):
     folder.mkdir(parents=True, exist_ok=True)
     # Use the physical MSIX location when Windows exposes APPDATA as an alias.
     if os.name == "nt":
-        cache = Path.home() / "AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/DevPilot"
+        cache = (
+            Path.home()
+            / "AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/DevPilot"
+        )
         if cache.is_dir() and os.path.samefile(folder, cache):
             folder = cache
     backup = folder / "backups" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -404,14 +455,18 @@ def _configure(args, data):
     existing_profile = folder / "client.json"
     legacy_profile = legacy_default_home_dir() / "client.json"
     profile_source = existing_profile if existing_profile.exists() else legacy_profile
-    previous = json.loads(profile_source.read_text(encoding="utf-8")) if profile_source.exists() else {}
+    previous = (
+        json.loads(profile_source.read_text(encoding="utf-8")) if profile_source.exists() else {}
+    )
     profiles = previous.get("profiles", {})
     if previous.get("knowledge_path"):
         profiles[previous["knowledge_path"]] = previous
     import tomllib
 
     codex_config = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "config.toml"
-    configured = tomllib.loads(codex_config.read_text(encoding="utf-8-sig")) if codex_config.exists() else {}
+    configured = (
+        tomllib.loads(codex_config.read_text(encoding="utf-8-sig")) if codex_config.exists() else {}
+    )
     same = [
         name
         for name, entry in configured.get("mcp_servers", {}).items()
@@ -421,7 +476,9 @@ def _configure(args, data):
     service = profiles.get(args.company, {}).get("service_name") or (
         same[0]
         if len(same) == 1 and same[0].startswith("devpilot_")
-        else ("devpilot_kb" if args.company == "acme-travel" else "devpilot_kb_" + data["company_id"])
+        else (
+            "devpilot_kb" if args.company == "acme-travel" else "devpilot_kb_" + data["company_id"]
+        )
     )
     if isinstance(service, str) and re.fullmatch(r"wen_kb(?:_[a-f0-9]{16})?", service):
         service = "devpilot_" + service[len("wen_") :]
@@ -429,7 +486,9 @@ def _configure(args, data):
         raise ValueError("无效 MCP 连接名称")
     data["service_name"] = service
     profiles[args.company] = data
-    write(existing_profile, json.dumps({"profiles": profiles}, ensure_ascii=False, indent=2), backup)
+    write(
+        existing_profile, json.dumps({"profiles": profiles}, ensure_ascii=False, indent=2), backup
+    )
     endpoint = data["mcp_url"]
     if endpoint != ORIGIN + "/mcp/" + hashlib.sha256(args.company.encode()).hexdigest()[:16]:
         raise ValueError("公司 MCP 地址不匹配")
@@ -480,7 +539,9 @@ def _configure(args, data):
             raise ValueError("无法安全迁移原 MCP 配置，请人工核对")
     legacy_service = legacy_service_name(service)
     legacy_entry = parsed.get("mcp_servers", {}).get(legacy_service)
-    if legacy_entry is not None and owned_legacy_entry(legacy_entry, endpoint, args.company, env_name):
+    if legacy_entry is not None and owned_legacy_entry(
+        legacy_entry, endpoint, args.company, env_name
+    ):
         pattern = r"(?ms)^\[mcp_servers\." + re.escape(legacy_service) + r"\]\s*\n.*?(?=^\[|\Z)"
         migrated = re.sub(pattern, "", old)
         if tomllib.loads(migrated).get("mcp_servers", {}).get(service, {}).get("url") == endpoint:
@@ -491,7 +552,10 @@ def _configure(args, data):
     prior = settings.setdefault("mcpServers", {}).get(service)
     if prior and prior.get("url") not in {endpoint, ORIGIN + "/mcp"}:
         raise ValueError("已有不同的 Cursor MCP 配置，未覆盖")
-    settings["mcpServers"][service] = {"url": endpoint, "headers": {"Authorization": "${env:" + env_name + "}"}}
+    settings["mcpServers"][service] = {
+        "url": endpoint,
+        "headers": {"Authorization": "${env:" + env_name + "}"},
+    }
     legacy_prior = settings["mcpServers"].get(legacy_service)
     if owned_legacy_entry(legacy_prior, endpoint, args.company, env_name):
         settings["mcpServers"].pop(legacy_service, None)
@@ -533,20 +597,29 @@ def _configure(args, data):
                 if (
                     BEGIN in prior
                     or LEGACY_BEGIN in prior
-                    or any(s in prior for s in ["knowledge_base_path:", "默认少写", "本地知识库规则"])
+                    or any(
+                        s in prior for s in ["knowledge_base_path:", "默认少写", "本地知识库规则"]
+                    )
                 ):
-                    write(project_rules, managed(prior, data["workflow"], args.replace_legacy), backup)
+                    write(
+                        project_rules, managed(prior, data["workflow"], args.replace_legacy), backup
+                    )
     executable = shutil.which("devin")
     if executable:
         # Use the official CLI to select its real user configuration path.
         for p in [devin / "mcp_config.json", home / ".config/devin/mcp_config.json"]:
             TRANSACTION.watch(p)
             if p.exists():
-                shutil.copy2(p, backup / ("devin-" + hashlib.sha256(str(p).encode()).hexdigest()[:8] + ".json"))
+                shutil.copy2(
+                    p,
+                    backup / ("devin-" + hashlib.sha256(str(p).encode()).hexdigest()[:8] + ".json"),
+                )
         probe = subprocess.run([executable, "mcp", "get", service], capture_output=True)
         if probe.returncode == 0:
             existing = probe.stdout.decode("utf-8", errors="replace")
-            if ORIGIN + "/mcp" not in existing and not ("devpilot-client.py" in existing and "bridge" in existing):
+            if ORIGIN + "/mcp" not in existing and not (
+                "devpilot-client.py" in existing and "bridge" in existing
+            ):
                 raise ValueError("已有不同的Devin devpilot_kb配置，未覆盖；请核对后调整")
         # An inherited Cursor HTTP definition is not a verified Devin credential transport.
         if (
@@ -605,7 +678,9 @@ def _configure(args, data):
 
 
 def repo_root(value):
-    result = subprocess.run(["git", "-C", str(value), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", "-C", str(value), "rev-parse", "--show-toplevel"], capture_output=True, text=True
+    )
     if result.returncode:
         raise ValueError("当前目录不是有效Git代码仓库，不能猜测项目")
     return Path(result.stdout.strip())
@@ -636,7 +711,9 @@ def context(args):
     root = repo_root(args.repo or Path.cwd())
     mapping = {k.casefold(): v for k, v in scope["projects"].items()}
     origin = subprocess.run(
-        ["git", "-C", str(root), "remote", "get-url", "--all", "origin"], capture_output=True, text=True
+        ["git", "-C", str(root), "remote", "get-url", "--all", "origin"],
+        capture_output=True,
+        text=True,
     )
     origins = (
         list(dict.fromkeys(line.strip() for line in origin.stdout.splitlines() if line.strip()))
@@ -675,7 +752,11 @@ def context(args):
                 "method": "tools/call",
                 "params": {
                     "name": "kb_resolve_project",
-                    "arguments": {"knowledge_path": company, "remote": remote, "directory": root.name},
+                    "arguments": {
+                        "knowledge_path": company,
+                        "remote": remote,
+                        "directory": root.name,
+                    },
                 },
             },
             company,
@@ -684,7 +765,9 @@ def context(args):
             raise ValueError("项目定位失败，请检查服务和 Git 地址；不能猜测项目")
         result = resolved["result"]
         parsed = result.get("structuredContent") or json.loads(result["content"][0]["text"])
-        project = parsed.get("project") if parsed.get("status") in ("matched", "matched_legacy") else None
+        project = (
+            parsed.get("project") if parsed.get("status") in ("matched", "matched_legacy") else None
+        )
     if not project:
         raise ValueError("项目未登记，请询问管理员核对当前公司的项目映射")
     return {
@@ -741,14 +824,18 @@ def bridge(company=None):
     def forward(message):
         try:
             headers = {
-                "Authorization": key_auth(user_env_migrated(data.get("credential_env", credential_env(chosen)))),
+                "Authorization": key_auth(
+                    user_env_migrated(data.get("credential_env", credential_env(chosen)))
+                ),
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream",
                 "MCP-Protocol-Version": "2025-11-25",
             }
             if session[0]:
                 headers["MCP-Session-Id"] = session[0]
-            request = urllib.request.Request(endpoint, data=json.dumps(message).encode(), headers=headers)
+            request = urllib.request.Request(
+                endpoint, data=json.dumps(message).encode(), headers=headers
+            )
             with opener().open(request, timeout=300) as response:
                 if message.get("method") == "initialize":
                     session[0] = response.headers.get("Mcp-Session-Id")
@@ -797,7 +884,11 @@ def bridge(company=None):
                 continue
             if not isinstance(message, dict):
                 continue
-            if message.get("method") == "initialize" or "method" not in message or "id" not in message:
+            if (
+                message.get("method") == "initialize"
+                or "method" not in message
+                or "id" not in message
+            ):
                 forward(message)
             else:
                 workers.submit(forward, message)
@@ -824,7 +915,9 @@ def skills_request(path, company=None, limit=32 * 1024 * 1024):
                 raise ValueError("技能响应超过大小限制")
             return raw
     except urllib.error.HTTPError as exc:
-        raise ValueError("技能读取失败（HTTP " + str(exc.code) + "），请检查公司授权、版本及本地凭据") from None
+        raise ValueError(
+            "技能读取失败（HTTP " + str(exc.code) + "），请检查公司授权、版本及本地凭据"
+        ) from None
 
 
 def skills(args):
@@ -838,7 +931,9 @@ def skills(args):
         parsed = urllib.parse.urlsplit(args.url)
         if parsed.scheme + "://" + parsed.netloc != ORIGIN or parsed.query or parsed.fragment:
             raise ValueError("技能地址必须来自当前平台且不含查询参数或凭据")
-        match = re.fullmatch(r"/client/skills/([a-f0-9]{32})/versions/([1-9][0-9]*)/manifest", parsed.path)
+        match = re.fullmatch(
+            r"/client/skills/([a-f0-9]{32})/versions/([1-9][0-9]*)/manifest", parsed.path
+        )
         if not match:
             raise ValueError("请使用技能详情页复制的版本 manifest 地址")
         ident, version = match.groups()
@@ -859,7 +954,9 @@ def skills(args):
         file = next((f for f in manifest["files"] if f["path"] == args.path), None)
         if file is None:
             raise ValueError("包内文件不存在")
-        raw = skills_request(base + "/files/" + urllib.parse.quote(args.path, safe="/"), args.company)
+        raw = skills_request(
+            base + "/files/" + urllib.parse.quote(args.path, safe="/"), args.company
+        )
         if hashlib.sha256(raw).hexdigest() != file["sha256"]:
             raise ValueError("文件哈希不一致，停止读取")
         try:
@@ -900,7 +997,11 @@ def skills(args):
         stream.write(raw)
     sys.stdout.write(
         json.dumps(
-            {"downloaded": str(target), "git_commit": manifest["git_commit"], "version": manifest["version"]},
+            {
+                "downloaded": str(target),
+                "git_commit": manifest["git_commit"],
+                "version": manifest["version"],
+            },
             ensure_ascii=False,
         )
         + "\n"
@@ -913,7 +1014,8 @@ def main():
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=["install", "credential", "select", "context", "check", "bridge", "skills", "hook"]
+        "action",
+        choices=["install", "credential", "select", "context", "check", "bridge", "skills", "hook"],
     )
     parser.add_argument("--company", default="")
     parser.add_argument("--repo")
@@ -921,7 +1023,9 @@ def main():
     parser.add_argument("--catalog")
     parser.add_argument("--client", choices=["codex", "claude", "codebuddy", "cursor"])
     parser.add_argument("--event", choices=["start", "prompt", "stop"])
-    parser.add_argument("skill_action", nargs="?", choices=["list", "read", "download"], default="list")
+    parser.add_argument(
+        "skill_action", nargs="?", choices=["list", "read", "download"], default="list"
+    )
     parser.add_argument("--id")
     parser.add_argument("--version", type=int)
     parser.add_argument("--path")
@@ -979,11 +1083,14 @@ def main():
     result = context(args)
     if args.action == "check":
         data = fetch_catalog(
-            result["knowledge_path"], key_auth(user_env_migrated(credential_env(result["knowledge_path"])))
+            result["knowledge_path"],
+            key_auth(user_env_migrated(credential_env(result["knowledge_path"]))),
         )
         if data["version"] != result["rule_version"]:
             raise ValueError("规则版本已更新，请重新install")
-        listed = relay({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, result["knowledge_path"])
+        listed = relay(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, result["knowledge_path"]
+        )
         if set(t["name"] for t in listed["result"]["tools"]) != set(data["tools"]):
             raise ValueError("工具清单与平台版本不一致")
         for p in [
@@ -1006,7 +1113,9 @@ if __name__ == "__main__":
             (
                 str(error)
                 if isinstance(error, ValueError)
-                else "接入检查失败：" + type(error).__name__ + "。不要分享凭据，请查看平台排障说明。"
+                else "接入检查失败："
+                + type(error).__name__
+                + "。不要分享凭据，请查看平台排障说明。"
             )
             + "\n"
         )

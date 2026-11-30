@@ -157,7 +157,13 @@ python devpilot-client.py skills download --url "版本 manifest 地址" --outpu
             "existing_notes": "Read sha256, preview with expected_sha256, then kb_propose_update; administrators publish via review_url.",
         },
         "workflow": workflow,
-        "rules": {"codex": workflow, "devin": workflow, "cursor": workflow, "codebuddy": workflow, "claude": workflow},
+        "rules": {
+            "codex": workflow,
+            "devin": workflow,
+            "cursor": workflow,
+            "codebuddy": workflow,
+            "claude": workflow,
+        },
         "sources": {
             "codex": "https://developers.openai.com/codex/guides/agents-md/",
             "devin": "https://docs.devin.ai/cli/extensibility/rules",

@@ -11,7 +11,11 @@ def test_company_membership_is_the_only_knowledge_grant(tmp_path):
     store.configure_company("company_admin", "第二公司", {"project": "project"})
 
     member_id = store.create_user(
-        "company_member", "Synthetic-member-password-2026", "viewer", "第二公司", store.identity(admin_id)
+        "company_member",
+        "Synthetic-member-password-2026",
+        "viewer",
+        "第二公司",
+        store.identity(admin_id),
     )
     member = store.identity(member_id)
     with pytest.raises(ValueError, match="无权访问"):
@@ -26,7 +30,9 @@ def test_company_membership_is_the_only_knowledge_grant(tmp_path):
 
     with store.db() as db:
         db.execute("UPDATE api_keys SET role='read' WHERE id=?", (key["id"],))
-        db.execute("INSERT INTO project_access VALUES('company_member','第二公司','project','read')")
+        db.execute(
+            "INSERT INTO project_access VALUES('company_member','第二公司','project','read')"
+        )
     assert store.bearer(key["token"])["role"] == "write"
     (tmp_path / "第二公司").mkdir()
     tenants = Tenants(store, tmp_path / "notes", tmp_path / "inbox", tmp_path / "state")
@@ -36,7 +42,10 @@ def test_company_membership_is_the_only_knowledge_grant(tmp_path):
     assert kb.visible("项目/project/项目说明.md")
     assert not kb.visible("项目/unknown/项目说明.md")
     assert not kb.visible("未登记文档.md")
-    assert tenants.authorize_write("company_member", "第二公司", "项目/project/故障案例/case.md") == "第二公司"
+    assert (
+        tenants.authorize_write("company_member", "第二公司", "项目/project/故障案例/case.md")
+        == "第二公司"
+    )
     with pytest.raises(ValueError, match="已登记项目"):
         tenants.authorize_write("company_member", "第二公司", "项目/unknown/故障案例/case.md")
     assert store.access_scope("company_member", "第二公司")["unrestricted"]

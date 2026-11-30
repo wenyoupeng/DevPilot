@@ -34,7 +34,9 @@ async def account_api(web, request, user, action, body, post):
             )
             if not checked:
                 return JSONResponse({"error": "当前密码不正确"}, 403)
-            await run_in_threadpool(store.change_password, user["id"], body.get("current"), body.get("password"))
+            await run_in_threadpool(
+                store.change_password, user["id"], body.get("current"), body.get("password")
+            )
         return JSONResponse({"ok": True, "reauthenticate": True})
     if action.startswith("users"):
         if not manager:
@@ -42,11 +44,17 @@ async def account_api(web, request, user, action, body, post):
         if action == "users" and not post:
             users = store.users()
             if user["role"] == "owner":
-                users = [u for u in users if u["company"] == user["company"] and u["identity_version"] == 1]
+                users = [
+                    u
+                    for u in users
+                    if u["company"] == user["company"] and u["identity_version"] == 1
+                ]
             return JSONResponse(
                 {
                     "users": users,
-                    "companies": store.companies() if user["role"] == "admin" else store.companies(user["username"]),
+                    "companies": store.companies()
+                    if user["role"] == "admin"
+                    else store.companies(user["username"]),
                 }
             )
         if action == "users" and post:
@@ -81,7 +89,9 @@ async def account_api(web, request, user, action, body, post):
             if web.password_slots.locked():
                 return JSONResponse({"error": "请稍后再试"}, 429)
             async with web.password_slots:
-                await run_in_threadpool(store.reset_password, user, body.get("id"), body.get("password"))
+                await run_in_threadpool(
+                    store.reset_password, user, body.get("id"), body.get("password")
+                )
             return JSONResponse({"ok": True})
         return JSONResponse({"error": "账号接口不存在"}, 404)
     if user["role"] != "admin":
@@ -140,7 +150,11 @@ async def account_api(web, request, user, action, body, post):
                     ref,
                     company,
                     "请用中文一两句话回答以下测试消息：\n" + message.strip(),
-                    {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]},
+                    {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                        "required": ["answer"],
+                    },
                 )
                 store.audit(user["username"], "ai_chat_test_submitted", True)
                 result = {"ref": ref, "status": "queued"}
@@ -150,9 +164,15 @@ async def account_api(web, request, user, action, body, post):
             from devpilot.ai.connection_test import check
 
             result = await run_in_threadpool(check, web.jobs(), company, body)
-            if body.get("provider") == "magpie" and body.get("operation") == "models" and result.get("ok"):
+            if (
+                body.get("provider") == "magpie"
+                and body.get("operation") == "models"
+                and result.get("ok")
+            ):
                 web.jobs().save_models(
-                    "magpie", {"models": result["models"], "error": None, "source": "admin_refresh"}, company
+                    "magpie",
+                    {"models": result["models"], "error": None, "source": "admin_refresh"},
+                    company,
                 )
         return JSONResponse(result)
     if action in ADMIN_COMPANY_ACTIONS:

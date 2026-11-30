@@ -19,7 +19,11 @@ class SkillTraffic:
         return getattr(self.wrapped, name)
 
     def __setattr__(self, name, value):
-        if name not in ("wrapped", "slot", "companies") and "wrapped" in self.__dict__ and hasattr(self.wrapped, name):
+        if (
+            name not in ("wrapped", "slot", "companies")
+            and "wrapped" in self.__dict__
+            and hasattr(self.wrapped, name)
+        ):
             setattr(self.wrapped, name, value)
         else:
             object.__setattr__(self, name, value)
@@ -35,25 +39,34 @@ class SkillTraffic:
             if request.headers.get("host") != urlsplit(self.wrapped.origin).netloc:
                 return await JSONResponse({"error": "Invalid host"}, 421)(scope, receive, send)
             if scope["path"].startswith("/api/admin/"):
-                if scope["method"] == "POST" and request.headers.get("origin") != self.wrapped.origin:
+                if (
+                    scope["method"] == "POST"
+                    and request.headers.get("origin") != self.wrapped.origin
+                ):
                     return await JSONResponse({"error": "来源验证失败"}, 403)(scope, receive, send)
-                session = await run_in_threadpool(self.wrapped.store.session, request.cookies.get(self.wrapped.cookie))
+                session = await run_in_threadpool(
+                    self.wrapped.store.session, request.cookies.get(self.wrapped.cookie)
+                )
                 if not session:
                     return await JSONResponse({"error": "请先登录"}, 401)(scope, receive, send)
                 if session["role"] == "admin":
-                    return await JSONResponse({"error": "平台管理员不能访问公司业务"}, 403)(scope, receive, send)
+                    return await JSONResponse({"error": "平台管理员不能访问公司业务"}, 403)(
+                        scope, receive, send
+                    )
                 if scope["method"] == "POST" and not hmac.compare_digest(
                     request.headers.get("x-csrf-token", ""), session["csrf"]
                 ):
                     return await JSONResponse({"error": "会话验证失败"}, 403)(scope, receive, send)
                 actor = session["username"]
-                company = unquote(request.headers.get("x-knowledge-path", "")) or request.query_params.get(
-                    "knowledge_path", ""
-                )
+                company = unquote(
+                    request.headers.get("x-knowledge-path", "")
+                ) or request.query_params.get("knowledge_path", "")
                 if not company:
                     choices = self.wrapped.store.companies(actor)
                     if len(choices) != 1:
-                        return await JSONResponse({"error": "请明确选择公司"}, 400)(scope, receive, send)
+                        return await JSONResponse({"error": "请明确选择公司"}, 400)(
+                            scope, receive, send
+                        )
                     company = choices[0]["name"]
             else:
                 authorization = request.headers.get("authorization", "")
@@ -90,9 +103,9 @@ class SkillTraffic:
                 await asyncio.wait_for(self.slot.acquire(), timeout=2)
                 held_global = True
             except TimeoutError:
-                return await JSONResponse({"error": "技能文件正在处理，请稍后重试"}, 429, headers={"Retry-After": "2"})(
-                    scope, receive, send
-                )
+                return await JSONResponse(
+                    {"error": "技能文件正在处理，请稍后重试"}, 429, headers={"Retry-After": "2"}
+                )(scope, receive, send)
             try:
                 async with asyncio.timeout(60):
                     await self.wrapped(scope, receive, observed)
