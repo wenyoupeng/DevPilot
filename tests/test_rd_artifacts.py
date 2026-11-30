@@ -4,24 +4,23 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
 import sqlite3
 import time
+from pathlib import Path
 
 import pytest
 
-from wen_ai_workspace.rd import RdStore
-from wen_ai_workspace.rd.artifacts import (
+from devpilot.rd import RdStore
+from devpilot.rd.artifacts import (
     ArtifactConflict,
     ArtifactForbidden,
     ArtifactIntegrityError,
     ArtifactPathError,
     ArtifactStore,
 )
-from wen_ai_workspace.rd.storage import NODE_NAMES
+from devpilot.rd.storage import NODE_NAMES
 
-
-COMPANY = "个人项目"
+COMPANY = "personal"
 PROJECT = "demo"
 EMPLOYEE = "employee-demo"
 
@@ -84,7 +83,9 @@ def _finish_success(store: RdStore, task_id: str) -> dict:
 
 def _raw_artifact_path(artifacts: ArtifactStore, store: RdStore, task_id: str, artifact_id: str) -> Path:
     with sqlite3.connect(store.path) as db:
-        path = db.execute("SELECT path FROM rd_artifacts WHERE id=? AND task_id=?", (artifact_id, task_id)).fetchone()[0]
+        path = db.execute("SELECT path FROM rd_artifacts WHERE id=? AND task_id=?", (artifact_id, task_id)).fetchone()[
+            0
+        ]
     return artifacts.root / Path(path)
 
 
@@ -120,7 +121,9 @@ def test_publish_checksum_metadata_and_scoped_public_open(tmp_path):
     assert artifacts.metadata(COMPANY, task["id"], record["id"])["ref_count"] == 0
 
     with pytest.raises(ArtifactForbidden):
-        artifacts.open(COMPANY, task["id"], artifacts.publish_bytes(COMPANY, task["id"], "session", b"secret")["id"], public=True)
+        artifacts.open(
+            COMPANY, task["id"], artifacts.publish_bytes(COMPANY, task["id"], "session", b"secret")["id"], public=True
+        )
     with artifacts.open(COMPANY, task["id"], record["id"], public=False) as stream:
         assert stream.read() == data
 
@@ -304,7 +307,19 @@ def test_reconcile_does_not_remove_a_recent_publishing_part(tmp_path):
     with sqlite3.connect(store.path) as db:
         db.execute(
             "INSERT INTO rd_artifacts(id,task_id,kind,path,sha256,size,status,ref_count,expires_at,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            ("a" * 32, task["id"], "report", f"{scope}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.blob", "", 0, "publishing", 0, None, now, now),
+            (
+                "a" * 32,
+                task["id"],
+                "report",
+                f"{scope}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.blob",
+                "",
+                0,
+                "publishing",
+                0,
+                None,
+                now,
+                now,
+            ),
         )
     assert artifacts.reconcile(now=now, orphan_age=300)["orphans"] == 0
     assert part.exists()
@@ -315,7 +330,7 @@ def test_reconcile_does_not_remove_a_recent_publishing_part(tmp_path):
 
 def test_company_scoped_reconcile_does_not_touch_other_company_files(tmp_path):
     store = _store(tmp_path)
-    task = _task(store)
+    _task(store)
     artifacts = ArtifactStore(store)
     other_scope = artifacts.root / "other-company-scope"
     other_scope.mkdir()
@@ -349,7 +364,9 @@ def test_corrupt_index_path_cannot_alias_another_artifact(tmp_path):
     second = artifacts.publish_bytes(COMPANY, task["id"], "report", b"same-size")
     second_path = _raw_artifact_path(artifacts, store, task["id"], second["id"])
     with sqlite3.connect(store.path) as db:
-        db.execute("UPDATE rd_artifacts SET path=? WHERE id=?", (str(second_path.relative_to(artifacts.root)), first["id"]))
+        db.execute(
+            "UPDATE rd_artifacts SET path=? WHERE id=?", (str(second_path.relative_to(artifacts.root)), first["id"])
+        )
     with pytest.raises(ArtifactPathError):
         artifacts.acquire_download(COMPANY, task["id"], first["id"])
 

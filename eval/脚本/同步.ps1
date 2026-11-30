@@ -1,4 +1,4 @@
-﻿# 评测结果同步：默认上传脱敏结构化结果（manifest.json+summary.md+cases.json+payload_sha256.json），
+# 评测结果同步：默认上传脱敏结构化结果（manifest.json+summary.md+cases.json+payload_sha256.json），
 # 经 SFTP 到服务器 inbox，再由服务器端 eval_archive.py 校验后归档 runs/<runId>（拒绝覆盖/重复导入）。
 # 用法：
 #   powershell -File 脚本/同步.ps1 -RunId 20261022-104229-99dc94   # 同步指定运行
@@ -21,7 +21,7 @@ $conf = Get-Content -LiteralPath $confPath -Raw -Encoding UTF8 | ConvertFrom-Jso
 $sshTarget = $conf.ssh_target
 if ($sshTarget -notmatch '^[A-Za-z0-9][A-Za-z0-9@._-]*$') { throw 'SSH目标别名无效' }
 $remoteBase = $conf.remote_base
-if ($remoteBase -ne '/var/lib/kb-eval') { throw '当前平台仅支持 /var/lib/kb-eval，用户目录回退不再支持' }
+if ($remoteBase -notin @('/var/lib/devpilot/eval', '/var/lib/kb-eval')) { throw '当前平台仅支持受控评测归档目录，用户目录回退不再支持' }
 $archiveScript = Join-Path $evalRoot '脚本/lib/eval_archive.py'
 
 function Test-Ssh {
@@ -50,6 +50,13 @@ function Invoke-Sftp {
     return $code
 }
 
+$serviceUser = $env:DEVPILOT_SERVICE_USER
+if ([string]::IsNullOrWhiteSpace($serviceUser)) {
+    $probe = Invoke-Ssh 'if getent passwd kb-mcp >/dev/null && ! getent passwd devpilot >/dev/null; then echo kb-mcp; else echo devpilot; fi'
+    $serviceUser = $probe.out.Trim()
+}
+if ($serviceUser -notmatch '^(devpilot|kb-mcp)$') { throw '无法识别服务器知识服务账号' }
+
 function Set-Status($dir, $status, $remote, $err) {
     $state = [ordered]@{ run_id = (Split-Path -Leaf $dir); status = $status; updated = (Get-Date).ToString('o'); remote = $remote; error = $err }
     $state | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir '同步状态.json') -Encoding UTF8
@@ -65,9 +72,9 @@ if ($InitServer) {
     Write-Host "初始化服务器目录 $remoteBase …"
     & ssh -o BatchMode=yes $sshTarget "sudo -n install -d -m 750 -o agentops -g agentops '$remoteBase' '$remoteBase/inbox' '$remoteBase/runs' '$remoteBase/bin' '$remoteBase/details' '$remoteBase/details-inbox'"
     if ($LASTEXITCODE -ne 0) { throw '初始化失败：需要管理员创建受控目录，不回退到后台无法读取的用户目录' }
-    & ssh -o BatchMode=yes $sshTarget "sudo -n setfacl -m u:kb-mcp:rx -m d:u:kb-mcp:rx '$remoteBase' '$remoteBase/inbox' '$remoteBase/runs' '$remoteBase/details' '$remoteBase/details-inbox'"
+    & ssh -o BatchMode=yes $sshTarget "sudo -n setfacl -m u:${serviceUser}:rx -m d:u:${serviceUser}:rx '$remoteBase' '$remoteBase/inbox' '$remoteBase/runs' '$remoteBase/details' '$remoteBase/details-inbox'"
     if ($LASTEXITCODE -ne 0) { throw '后台读取权限配置失败' }
-    & ssh -o BatchMode=yes $sshTarget "sudo -n find -P '$remoteBase' -type d -exec setfacl -m u:kb-mcp:rx -m d:u:kb-mcp:rx {} + && sudo -n find -P '$remoteBase' -type f -exec setfacl -m u:kb-mcp:r {} +"
+    & ssh -o BatchMode=yes $sshTarget "sudo -n find -P '$remoteBase' -type d -exec setfacl -m u:${serviceUser}:rx -m d:u:${serviceUser}:rx {} + && sudo -n find -P '$remoteBase' -type f -exec setfacl -m u:${serviceUser}:r {} +"
     if ($LASTEXITCODE -ne 0) { throw '历史归档读取权限配置失败' }
     & scp -o BatchMode=yes "$archiveScript" "${sshTarget}:$remoteBase/bin/eval_archive.py"
     if ($LASTEXITCODE -ne 0) { Write-Error '校验脚本上传失败'; exit 2 }
@@ -89,8 +96,9 @@ for manifest in root.glob('*/manifest.json'):
     break
 print('ARCHIVE_READ_OK')
 '@
+    $verify = $verify.Replace('/var/lib/kb-eval/runs', $remoteBase + '/runs')
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($verify))
-    & ssh -o BatchMode=yes $sshTarget "printf %s '$encoded' | base64 -d | sudo -n runuser -u kb-mcp -- python3 -"
+    & ssh -o BatchMode=yes $sshTarget "printf %s '$encoded' | base64 -d | sudo -n runuser -u $serviceUser -- python3 -"
     if ($LASTEXITCODE -ne 0) { throw '后台实际读取历史归档失败' }
     Write-Host "服务器就绪：$sshTarget : $remoteBase"
     exit 0

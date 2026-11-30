@@ -3,7 +3,7 @@
 ## 统一读取入口生产发布（2026-11-12）
 
 - 应用提交 `e5a293a996cfd30920923e88261e329cf0dbed46` 已推送 `origin/main`，服务器源码通过 `git pull --ff-only` 同步。发布包由该提交的 `git archive` 构建，本地未暂存的检索调参改动没有进入提交或发布。
-- 使用107文件白名单发布包和独立 SHA256 校验启动器，启动器指纹 `1dd744bae2e21d3378bc528c02f4899fa2ffce79bc5af07338d608fffa19524f`。安装器成功，备份 `/var/backups/wen-ai-workspace-20261112-184649`；98个已安装源码、包装入口和服务配置文件哈希与发布包一致。
+- 使用107文件白名单发布包和独立 SHA256 校验启动器，启动器指纹 `1dd744bae2e21d3378bc528c02f4899fa2ffce79bc5af07338d608fffa19524f`。安装器成功，备份 `/var/backups/devpilot-20261112-184649`；98个已安装源码、包装入口和服务配置文件哈希与发布包一致。
 - 生产 venv 补齐 `pymilvus==2.6.18`、`milvus-lite==3.2.2`、`jieba==0.42.1`，传递依赖采用此前隔离向量环境的已测试版本约束，`pip check` 通过。安装前 venv 完整备份及依赖清单位于 `/var/backups/wen-vectors-20261112-unified`。
 - 在 MCP/worker 停止的维护窗口内提升经过授权过滤的公司索引，再以 kb-mcp 身份对当前原文进行增量核对：56篇文档、526块，56篇SHA均未变化，未纳入收件箱、审核记录或未登记项目。索引及SQLite状态另有备份；没有两个进程同时打开生产 Milvus 目录。
 - 公网可信 HTTPS 健康接口正常；未认证 MCP 返回401；认证的 `currencyapi` 检索返回 `retrieval_mode=hybrid` 并命中正确项目说明。内部 socket ACL 为所有者读写、`user:agentops:rw-`、`other:---`；worker 生效的 `InaccessiblePaths` 包含知识镜像和MCP状态目录。
@@ -25,7 +25,7 @@
 
 ## 公共 Prompt 分类上线验证（2026-11-11）
 
-- 应用提交：`53230a12a7073489fbf73d1b671f20cad8cfe5fc`；使用现有 SHA256 校验及自动回滚安装器发布。备份：`/var/backups/wen-ai-workspace-20261111-175508`。
+- 应用提交：`53230a12a7073489fbf73d1b671f20cad8cfe5fc`；使用现有 SHA256 校验及自动回滚安装器发布。备份：`/var/backups/devpilot-20261111-175508`。
 - 发布前后比较确认，仅 4 个应用文件变化。线上 85 个包文件与发布清单 SHA256 一致；数据库完整性检查通过，原有 Prompt 和全部待办与升级备份一致。
 - 线上新增 34 条公共 Prompt，共 35 条；八类数量为：需求 3、规划 4、写代码 5、调试 3、Review 6、重构 3、写测试 4、AGENTS.md 规则 7。全部新增正文及用途说明与导入内容逐条匹配。
 - 公网可信 TLS、健康接口、未登录 401、页面脚本和样式哈希通过；临时管理员和普通成员均通过公共列表、分类与关键词组合筛选、权限标记验收。真实 Chrome 验证登录、八类筛选、正文复制及桌面 1440px / 手机 390px 布局，无页面脚本错误。验收账号已删除，会话剩余 0。
@@ -73,7 +73,7 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 - 问答、日报、周报输入切换和新会话初始位置检查通过。浏览器没有警告或脚本错误。
 - Markdown通过文本节点渲染，原始HTML作为文字显示，不执行事件；不依赖第三方CDN。
 - 独立审查后的修正包括：原始标题无静默截短、拒绝Unicode隐藏控制字符、重命名后恢复新按钮焦点、重连成功清零失败计数；浏览器复验通过。
-- 新版已通过带SHA256校验的发布入口安装，备份为 `/var/backups/wen-ai-workspace-20261021-112932`。公网账号登录、私有会话、模型配置及5个前端文件与源码逐一校验通过；三个系统服务在线，10个MCP工具与知识读取正常。
+- 新版已通过带SHA256校验的发布入口安装，备份为 `/var/backups/devpilot-20261021-112932`。公网账号登录、私有会话、模型配置及5个前端文件与源码逐一校验通过；三个系统服务在线，10个MCP工具与知识读取正常。
 
 ## 会话删除验收
 
@@ -96,7 +96,7 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 
 ### 正式部署与客户端复验
 
-- 2026-10-21发布完成；备份 `/var/backups/wen-ai-workspace-20261021-173859`。公网可信TLS、401拒绝未认证访问、恰好7工具、六个前端文件SHA256与平台版本通过验证。
+- 2026-10-21发布完成；备份 `/var/backups/devpilot-20261021-173859`。公网可信TLS、401拒绝未认证访问、恰好7工具、六个前端文件SHA256与平台版本通过验证。
 - 本地、服务器Git源码、检索镜像各50篇Markdown逐文件SHA256一致；旧镜像目录残留0，镜像完整扫描、导入0、拒绝0、读取错误0。Windows实际计划任务17:37再次运行成功，LastTaskResult=0。
 - 生产两轮持续问答收到733个真实正文增量，来源与置信度存在，重复请求复用原任务，未保存知识，提供方Codex / gpt-6-luna。
 - 本机默认旧Codex CLI 0.154.0对当前模型返回unsupported；官方0.163.0隔离复测成功：规则版本、公司、finance项目和kb_search/kb_read均出现。已安装官方用户级0.163.0并保留原程序，用户重启终端后生效。
@@ -111,9 +111,9 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 
 ## Codex MSIX与跨终端路径兼容（2026-10-22）
 
-用户只读验收通过，但发现Git Bash进程APPDATA与Codex打包环境不同，旧helper无法找到client.json。普通Roaming和Codex LocalCache在当前环境经samefile验证映射为同一文件。已将规则升级至2026.10.22.1，Windows用户级WEN_KB_CLIENT登记实际helper路径；安装器备份更新已有管理规则块，helper优先读取自身目录的client.json。实际故意传入错误APPDATA后，tmc33仍识别为中国旅游集团/TMC3.0，无需全局覆盖APPDATA。客户端认证信息不输出、不写入源码。
+用户只读验收通过，但发现Git Bash进程APPDATA与Codex打包环境不同，旧helper无法找到client.json。普通Roaming和Codex LocalCache在当前环境经samefile验证映射为同一文件。已将规则升级至2026.10.22.1，Windows用户级WEN_KB_CLIENT登记实际helper路径；安装器备份更新已有管理规则块，helper优先读取自身目录的client.json。实际故意传入错误APPDATA后，order-core仍识别为acme-travel/order-core，无需全局覆盖APPDATA。客户端认证信息不输出、不写入源码。
 
-最终完整测试131项通过，另4个同步凭据子测试通过；实际Git Bash中清空knowledgePath进程变量并调用PowerShell读取HKCU后，context退出码0，返回中国旅游集团/TMC3.0及2026.10.22.1。独立限定代码复审未发现发布阻断问题。
+最终完整测试131项通过，另4个同步凭据子测试通过；实际Git Bash中清空knowledgePath进程变量并调用PowerShell读取HKCU后，context退出码0，返回acme-travel/order-core及2026.10.22.1。独立限定代码复审未发现发布阻断问题。
 
 
 ## 检索升级第3阶段 spike 验证（2026-11-10）
@@ -145,7 +145,7 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 
 ## 混合检索生产链路端到端验证（2026-11-11，隔离 KB_STATE）
 
-- 环境：`/var/lib/kb-eval/verify`（源码 git archive 同步）、`/tmp/kb-vec` 隔离状态、`/var/lib/kb-eval/verify/venv`（pymilvus 2.6.18 / milvus-lite 3.2.2 / jieba 0.42.1）；`/opt/kb-mcp/venv` 已装同版本 vectors 依赖。
+- 环境：`/var/lib/kb-eval/verify`（源码 git archive 同步）、`/tmp/kb-vec` 隔离状态、`/var/lib/kb-eval/verify/venv`（pymilvus 2.6.18 / milvus-lite 3.2.2 / jieba 0.42.1）；`/opt/devpilot/venv` 已装同版本 vectors 依赖。
 - Linux 全量测试：**405 项通过**（含 10 项 chunking 新增），`KB_STATE=/tmp` pytest 3m23s。
 - 索引构建：75 篇 → 802 块，104 秒，0 篇零块（`高危名单排查` 经短文档兜底入索引）。
 - 修复的端到端缺陷：milvus-lite `search_leg` 未回填 `chunk_id` 导致 RRF 塌缩为单块（R@1 假低 0.471）——`output_fields` 显式请求后修复；embedding 加单批重试；后处理加分按 `1/(rrf_k+1)` 排名单位归一（原为词法尺度，压塌融合排序）。
@@ -165,9 +165,9 @@ Devin在生产worker相同的关键systemd隔离配置（NoNewPrivileges、Prote
 
 ## 发布记录（2026-11-11）
 
-- 推送 9 个提交至 `origin/main`（6dbef5d..4f12059），服务器源码 `/opt/agent-kb/wen-ai-workspace` 已 `git pull --ff-only` 同步。
+- 推送 9 个提交至 `origin/main`（6dbef5d..4f12059），服务器源码 `/opt/devpilot/devpilot` 已 `git pull --ff-only` 同步。
 - 两次升级失败均由环境状态触发自动回滚，非代码缺陷：
-  1. `/var/lib/kb-eval` 存在 5 个符号链接（spike venv 内 `bin/python*`、`lib64` 及 `src->/opt/kb-mcp`），命中 `upgrade-workspace.sh` 第 230 行防链接逃逸检查——已将 `/var/lib/kb-eval/milvus-spike` 移至 `/opt/agent-kb/milvus-spike`（venv 经 `venv/bin/python` 直调仍可用），删除 `src` 链接。
+  1. `/var/lib/kb-eval` 存在 5 个符号链接（spike venv 内 `bin/python*`、`lib64` 及 `src->/opt/devpilot`），命中 `upgrade-workspace.sh` 第 230 行防链接逃逸检查——已将 `/var/lib/kb-eval/milvus-spike` 移至 `/opt/devpilot/milvus-spike`（venv 经 `venv/bin/python` 直调仍可用），删除 `src` 链接。
   2. `skills` Outbox pinned 模式要求 `/var/lib/kb-skills-outbox/outbox.sqlite3-journal` 存在且 root:kb-skills 660——服务干净关闭时 SQLite 删除了该文件。按 `install-skills.sh` 语义补建空占位文件后 pinned 校验通过。
-- 第三次发布成功：`Wen AI Workspace ready`，备份 `/var/backups/wen-ai-workspace-20261111-101536`；kb-mcp/kb-ai/kb-https 均 active，`/healthz` 正常，`glossary.js` 与新检索模块已部署（静态路由返回 421 系 localhost Host 头校验，属预期）。
-- **注意**：发布包 `.release/` 内容需平铺到 `/opt/agent-kb/workspace-release/` 根下（root-command.txt 直接引用 `upgrade-verified.py`），scp 时传目录内容而非目录本身。
+- 第三次发布成功：`Wen AI Workspace ready`，备份 `/var/backups/devpilot-20261111-101536`；kb-mcp/kb-ai/kb-https 均 active，`/healthz` 正常，`glossary.js` 与新检索模块已部署（静态路由返回 421 系 localhost Host 头校验，属预期）。
+- **注意**：发布包 `.release/` 内容需平铺到 `/opt/devpilot/workspace-release/` 根下（root-command.txt 直接引用 `upgrade-verified.py`），scp 时传目录内容而非目录本身。

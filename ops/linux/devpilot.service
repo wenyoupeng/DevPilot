@@ -1,0 +1,35 @@
+[Unit]
+Description=Private knowledge MCP backend
+After=network.target
+
+[Service]
+User=devpilot
+Group=devpilot
+WorkingDirectory=/opt/devpilot
+Environment=DEVPILOT_ROOT=/var/lib/devpilot/library/acme-travel
+Environment=DEVPILOT_INBOX=/var/lib/devpilot/inbox
+Environment=DEVPILOT_STATE=/var/lib/devpilot
+Environment=DEVPILOT_AUTH_FILE=/etc/devpilot/auth.json
+Environment=DEVPILOT_STATUS_FILE=/var/lib/devpilot-status/sync.json
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/devpilot/venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 18765 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log --limit-concurrency 24 --timeout-keep-alive 10
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/devpilot /var/lib/devpilot/inbox
+InaccessiblePaths=/opt/devpilot /var/lib/devpilot/export /var/lib/kb-https /etc/kb-https
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

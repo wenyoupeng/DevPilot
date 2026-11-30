@@ -4,12 +4,12 @@
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $(id -u) == 0 ]] || { echo 'Run via sudo from your administrator console.' >&2; exit 1; }
-src=/opt/agent-kb/mcp-server
-dest=/opt/kb-mcp
-repo=/opt/agent-kb/wen-knowledge-base
-notes="$repo/中国旅游集团"
+src=/opt/devpilot/mcp-server
+dest=/opt/devpilot
+repo=/opt/devpilot/knowledge-base
+notes="$repo/acme-travel"
 [[ -d "$notes" && ! -L "$notes" && ! -L "$src" ]] || { echo 'Unexpected deployment paths'; exit 1; }
-for folder in /opt/agent-kb "$repo"; do
+for folder in /opt/devpilot "$repo"; do
     [[ -d "$folder" && ! -L "$folder" ]] || { echo 'Unexpected knowledge ancestor'; exit 1; }
 done
 [[ -d "$src/venv" && ! -L "$src/venv" ]] || { echo 'Virtualenv root must be a real directory'; exit 1; }
@@ -39,7 +39,7 @@ for p in root.rglob('*'):
         if not internal and resolved != base_python:
             raise SystemExit('Unexpected virtualenv symlink; review before privileged deployment')
 PY
-if [[ -f /etc/kb-mcp/auth.json ]] && ! cmp -s "$src/auth.json" /etc/kb-mcp/auth.json; then
+if [[ -f /etc/devpilot/auth.json ]] && ! cmp -s "$src/auth.json" /etc/devpilot/auth.json; then
     echo 'Existing credentials differ; refusing automatic rotation.' >&2; exit 1
 fi
 if ! command -v setfacl >/dev/null; then
@@ -88,21 +88,21 @@ find -P "$dest" -type d -exec chmod 755 {} +
 find -P "$dest" -type f -exec chmod u=rwX,go=rX {} +
 chmod 755 "$dest/caddy"
 if find -P "$dest" -type f -perm /022 | grep -q .; then echo 'Writable deployed artifact detected'; exit 1; fi
-install -d -m 700 -o kb-mcp -g kb-mcp /var/lib/kb-mcp
+install -d -m 700 -o kb-mcp -g kb-mcp /var/lib/devpilot
 install -d -m 700 -o kb-https -g kb-https /var/lib/kb-https
-install -d -m 750 -o root -g kb-mcp /etc/kb-mcp
+install -d -m 750 -o root -g kb-mcp /etc/devpilot
 install -d -m 750 -o root -g kb-https /etc/kb-https
-install -m 640 -o root -g kb-mcp "$src/auth.json" /etc/kb-mcp/auth.json
+install -m 640 -o root -g kb-mcp "$src/auth.json" /etc/devpilot/auth.json
 install -m 640 -o root -g kb-https "$src/Caddyfile" /etc/kb-https/Caddyfile
-install -d -m 2750 -o agentops -g kb-mcp /var/lib/kb-mcp-status /var/lib/kb-mcp-library
-install -d -m 2770 -o agentops -g kb-mcp /var/lib/kb-mcp-status/indexing
+install -d -m 2750 -o agentops -g kb-mcp /var/lib/devpilot-status /var/lib/devpilot/library
+install -d -m 2770 -o agentops -g kb-mcp /var/lib/devpilot-status/indexing
 # agentops(UMask=0027) 与 kb-mcp(UMask=0077) 共享写任务库与 -wal/-shm，需默认 ACL 兜底。
-setfacl -m u:agentops:rwX,u:kb-mcp:rwX -m d:u:agentops:rwX -m d:u:kb-mcp:rwX /var/lib/kb-mcp-status/indexing
-install -d -m 2750 -o agentops -g kb-mcp /var/lib/kb-mcp-library/中国旅游集团
-install -d -m 700 -o agentops -g agentops /var/lib/kb-mcp-export
-install -d -m 2700 -o kb-mcp -g kb-mcp /var/lib/kb-mcp-inbox
+setfacl -m u:agentops:rwX,u:kb-mcp:rwX -m d:u:agentops:rwX -m d:u:kb-mcp:rwX /var/lib/devpilot-status/indexing
+install -d -m 2750 -o agentops -g kb-mcp /var/lib/devpilot/library/acme-travel
+install -d -m 700 -o agentops -g agentops /var/lib/devpilot/export
+install -d -m 2700 -o kb-mcp -g kb-mcp /var/lib/devpilot/inbox
 # ACL is confined to an empty, dedicated queue. NO access to the original repository is granted.
-setfacl -m u:agentops:rwx,d:u:agentops:rwx /var/lib/kb-mcp-inbox
+setfacl -m u:agentops:rwx,d:u:agentops:rwx /var/lib/devpilot/inbox
 install -m 644 "$src/kb-mcp.service" "$src/kb-https.service" /etc/systemd/system/
 install -d -m 700 -o agentops -g agentops /home/agentops/.config/systemd/user
 cat > /home/agentops/.config/systemd/user/kb-status-snapshot.service <<'UNIT'
@@ -110,11 +110,11 @@ cat > /home/agentops/.config/systemd/user/kb-status-snapshot.service <<'UNIT'
 Description=Local Git status snapshot for private MCP
 [Service]
 Type=oneshot
-Environment=KB_STATUS_FILE=/var/lib/kb-mcp-status/sync.json
-Environment=KB_INDEX_TASK_DB=/var/lib/kb-mcp-status/indexing/index-tasks.sqlite3
+Environment=KB_STATUS_FILE=/var/lib/devpilot-status/sync.json
+Environment=KB_INDEX_TASK_DB=/var/lib/devpilot-status/indexing/index-tasks.sqlite3
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /opt/kb-mcp/status_snapshot.py
-ExecStart=/usr/bin/python3 /opt/kb-mcp/export_library.py
+ExecStart=/usr/bin/python3 /opt/devpilot/status_snapshot.py
+ExecStart=/usr/bin/python3 /opt/devpilot/export_library.py
 UMask=0027
 UNIT
 cat > /home/agentops/.config/systemd/user/kb-status-snapshot.timer <<'UNIT'
@@ -146,4 +146,4 @@ systemctl restart kb-https.service
 echo
 echo 'Backend and HTTPS services started. Certificate issuance still needs public TCP 443 reachability.'
 echo 'No firewall, SSH, sudo or password settings were changed.'
-echo 'Endpoint to verify: https://39.105.127.172/mcp'
+echo 'Endpoint to verify: https://demo.example.com/mcp'

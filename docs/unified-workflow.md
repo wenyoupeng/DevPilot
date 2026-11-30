@@ -1,12 +1,12 @@
 # 统一知识库工作流与客户端接入
 
-规则版本以 `src/wen_ai_workspace/clients/catalog.py` 为准，平台“客户端接入”页面按当前账号/公司生成说明、规则下载和项目映射，不含真实凭据。
+规则版本以 `src/devpilot/clients/catalog.py` 为准，平台“客户端接入”页面按当前账号/公司生成说明、规则下载和项目映射，不含真实凭据。
 
 ## 使用流程
 
 接入工具通过公司 Key 和项目别名识别当前项目 → 每次任务最多一次轻量检索（limit 不超过 3，必要时读取一篇相关原文）→ 未命中或服务失败时继续执行 → 排查和现场核实 → 阶段结束后识别有价值的排查事实 → 查重 → 展示完整预览 → 用户明确同意后提交收件箱 → 公司负责人审核后发布。未完成排查允许作为 investigation 提交，须区分事实、疑似和未知；解决方案及验证结果可由用户之后自愿补充。拒绝、取消、沉默或不明确均不提交；相同根因提出修改建议，不覆盖原文。
 
-公司是命名空间，不是本地路径或授权。现有账号首次迁移至中国旅游集团，以后成员关系由管理台设置；不存在或未授权公司不回退。项目映射由管理台维护，未知项目询问一次，不猜测。本平台工程暂不登记。
+公司是命名空间，不是本地路径或授权。现有账号首次迁移至acme-travel，以后成员关系由管理台设置；不存在或未授权公司不回退。项目映射由管理台维护，未知项目询问一次，不猜测。本平台工程暂不登记。
 
 ## 目录和格式
 
@@ -16,13 +16,14 @@
 
 在平台“客户端接入”下载接入工具，设置本机用户凭据环境变量后运行页面展示的安装命令。凭据只保留在本机用户环境，不复制到项目或说明。安装器备份现有文件，只替换标记规则块；发现冲突会拒绝并恢复，旧纯知识规则需显式迁移选项。切换公司重新安装，重启客户端以加载新环境。
 
-Windows用户级 `WEN_KB_CLIENT` 记录helper实际绝对路径；安装器识别Codex MSIX对APPDATA的目录重定向。helper优先读取自身同目录的client.json，不依赖启动终端的APPDATA。Git Bash中变量为空时，应查询HKCU用户级变量；不要把CMD的%APPDATA%当作Bash语法，也不要通过全局覆盖APPDATA来修复本工具。
+Windows用户级 `DEVPILOT_CLIENT`（旧装回退读取 `WEN_KB_CLIENT`）记录helper实际绝对路径；安装器识别Codex MSIX对APPDATA的目录重定向。helper优先读取自身同目录的client.json，不依赖启动终端的APPDATA。Git Bash中变量为空时，应查询HKCU用户级变量；不要把CMD的%APPDATA%当作Bash语法，也不要通过全局覆盖APPDATA来修复本工具。
 
 PowerShell检查入口：
 
 ```powershell
-$helper = [Environment]::GetEnvironmentVariable("WEN_KB_CLIENT", "User")
-python $helper check --repo "D:/Work/Project/tmc33"
+$helper = [Environment]::GetEnvironmentVariable("DEVPILOT_CLIENT", "User")
+if (-not $helper) { $helper = [Environment]::GetEnvironmentVariable("WEN_KB_CLIENT", "User") }
+python $helper check --repo "D:/Work/Project/order-core"
 ```
 
 Codex使用用户级AGENTS.md；Devin使用APPDATA下devin/AGENTS.md和官方用户级MCP配置；Cursor使用全局mcp.json及项目alwaysApply规则。Cursor全局User Rules需在官方设置中粘贴接入工具生成的规则，安装器不会修改私有数据库。规则不是服务端强制控制；每次新会话按指南验证实际加载、工具连通与项目识别。

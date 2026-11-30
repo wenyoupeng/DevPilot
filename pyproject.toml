@@ -3,7 +3,7 @@ requires = ["setuptools>=75"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wen-ai-workspace"
+name = "devpilot"
 version = "0.2.0"
 description = "Private knowledge MCP, evidence-based AI chat and reports"
 requires-python = ">=3.12"
@@ -18,7 +18,7 @@ dev = ["ruff>=0.17,<1", "mypy>=2.4,<3", "pre-commit>=4,<5", "ast-grep-cli>=0.51,
 where = ["src"]
 
 [tool.setuptools.package-data]
-wen_ai_workspace = ["web/*"]
+devpilot = ["web/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]
@@ -33,6 +33,17 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
 ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"eval/脚本/lib/eval_archive.py" = ["E402"]
+"eval/脚本/lib/运行清单.py" = ["E402"]
+"eval/脚本/问答端到端评测.py" = ["E402"]
+"src/devpilot/api/server.py" = ["E402"]
+"src/devpilot/employees/browser.py" = ["E402"]
+"src/devpilot/knowledge/status.py" = ["E402"]
+"tests/test_employees.py" = ["E402"]
+"tests/test_index_milvus_live.py" = ["E402"]
+"tests/test_sync_integration.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.12"

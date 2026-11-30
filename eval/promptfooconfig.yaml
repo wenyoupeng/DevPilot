@@ -1,4 +1,4 @@
-# Wen 知识库 MCP 检索能力评测（A类）
+# DevPilot 知识库 MCP 检索能力评测（A类）
 # 运行入口：powershell -File 脚本/测评.ps1（自动注入本机凭据与隔离数据目录）
 description: 'Wen知识库 MCP检索评测'
 prompts:

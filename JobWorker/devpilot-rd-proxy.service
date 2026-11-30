@@ -1,0 +1,16 @@
+[Unit]
+Description=Socat forwarder exposing the host model proxy to the rd-egress internal network
+After=docker.service
+Wants=docker.service
+
+[Service]
+ExecStart=/usr/bin/socat TCP4-LISTEN:17891,bind=192.0.2.1,fork,reuseaddr TCP4:127.0.0.1:17890
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,13 +1,14 @@
 """Offline integration tests against disposable local Git repositories."""
-import importlib.util
-from pathlib import Path
+
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
-_FIXTURES = tempfile.TemporaryDirectory(prefix='wen-sync-tests-')
+_FIXTURES = tempfile.TemporaryDirectory(prefix="devpilot-sync-tests-")
 ROOT = Path(_FIXTURES.name)
-from wen_ai_workspace.sync import engine as sync
+from devpilot.sync import engine as sync
+
 REAL_GIT = sync.git
 
 
@@ -33,15 +34,15 @@ class Integration(unittest.TestCase):
         command(self.repo, "remote", "add", "origin", str(self.remote))
         (self.repo / ".gitignore").write_text("账号管理/\n.obsidian/\nTemp/\n*.tmp\n", encoding="utf-8")
         (self.repo / "note.txt").write_text("base\n", encoding="utf-8")
-        (self.repo / '中国旅游集团').mkdir()
-        (self.repo / '中国旅游集团' / '.keep').write_text('', encoding='utf-8')
+        (self.repo / "acme-travel").mkdir()
+        (self.repo / "acme-travel" / ".keep").write_text("", encoding="utf-8")
         self.mutate_during_merge = False
 
         def fixture_git(repo, *args, **kwargs):
             # Only the allowlisted-origin check is adapted. All Git I/O,
             # commits, fetches, merges and pushes use real local repositories.
             if args[:2] == ("remote", "get-url"):
-                return subprocess.CompletedProcess([], 0, b"https://gitee.com/wen155/wen-knowledge-base.git\n", b"")
+                return subprocess.CompletedProcess([], 0, b"https://example.com/acme/knowledge-base.git\n", b"")
             result = REAL_GIT(repo, *args, **kwargs)
             if self.mutate_during_merge and Path(repo) != self.repo and args and args[0] == "merge":
                 (self.repo / "note.txt").write_text("editor change during merge\n", encoding="utf-8")
@@ -72,11 +73,22 @@ class Integration(unittest.TestCase):
         command(peer, "push", "origin", "main")
 
     def test_common_credentials_never_reach_remote(self):
-        for value in ['Authorization: Bearer abcdefghijklmnop', 'api_token: abcdefghijklmnop', 'ASIAABCDEFGHIJKLMNOP', 'AWS_SECRET_ACCESS_KEY=abcdefghijklmnopqrstuvwxyz1234567890']:
-            with self.subTest(kind=value.split(':')[0].split('=')[0]):
-                (self.repo/'note.txt').write_text(value,encoding='utf-8')
-                with self.assertRaises(sync.SyncError):self.run_sync()
-                self.assertNotEqual(subprocess.run(['git','-C',str(self.remote),'rev-parse','--verify','main'],capture_output=True).returncode,0)
+        for value in [
+            "Authorization: Bearer abcdefghijklmnop",
+            "api_token: abcdefghijklmnop",
+            "ASIAABCDEFGHIJKLMNOP",
+            "AWS_SECRET_ACCESS_KEY=abcdefghijklmnopqrstuvwxyz1234567890",
+        ]:
+            with self.subTest(kind=value.split(":")[0].split("=")[0]):
+                (self.repo / "note.txt").write_text(value, encoding="utf-8")
+                with self.assertRaises(sync.SyncError):
+                    self.run_sync()
+                self.assertNotEqual(
+                    subprocess.run(
+                        ["git", "-C", str(self.remote), "rev-parse", "--verify", "main"], capture_output=True
+                    ).returncode,
+                    0,
+                )
 
     def test_empty_remote_bootstrap_and_unchanged_repeat(self):
         first = self.run_sync()
@@ -164,54 +176,76 @@ class Integration(unittest.TestCase):
 
     def test_navigation_preserves_custom_notes(self):
         self.run_sync()
-        nav = self.repo / '中国旅游集团' / '知识导航.md'
-        nav.write_text(nav.read_text(encoding='utf-8') + '\nMy custom navigation note.\n', encoding='utf-8')
-        (self.repo / '中国旅游集团' / 'new.md').write_text('# New note\n', encoding='utf-8')
+        nav = self.repo / "acme-travel" / "知识导航.md"
+        nav.write_text(nav.read_text(encoding="utf-8") + "\nMy custom navigation note.\n", encoding="utf-8")
+        (self.repo / "acme-travel" / "new.md").write_text("# New note\n", encoding="utf-8")
         self.run_sync()
-        self.assertIn('My custom navigation note.', nav.read_text(encoding='utf-8'))
-        self.assertIn('new.md', nav.read_text(encoding='utf-8'))
+        self.assertIn("My custom navigation note.", nav.read_text(encoding="utf-8"))
+        self.assertIn("new.md", nav.read_text(encoding="utf-8"))
+
+    def test_legacy_navigation_block_is_replaced_in_place(self):
+        self.run_sync()
+        nav = self.repo / "acme-travel" / "知识导航.md"
+        legacy = (
+            nav.read_text(encoding="utf-8")
+            .replace("DEVPILOT_NAV_BEGIN", "WEN_KB_NAV_BEGIN")
+            .replace("DEVPILOT_NAV_END", "WEN_KB_NAV_END")
+        )
+        nav.write_text("custom before\n" + legacy + "custom after\n", encoding="utf-8")
+        self.run_sync()
+        text = nav.read_text(encoding="utf-8")
+        assert text.count("DEVPILOT_NAV_BEGIN") == 1 and "WEN_KB_NAV" not in text
+        assert text.startswith("custom before\n") and text.endswith("custom after\n")
 
     def test_organization_namespace_navigation(self):
         self.run_sync()
-        company = self.repo / '中国旅游集团'
-        (company / '模板').mkdir(parents=True)
-        (company / '模板' / '经验模板.md').write_text('# Template\n', encoding='utf-8')
-        (company / '开发规范').mkdir()
-        (company / '开发规范' / 'AI规范.md').write_text('# AI rules\n', encoding='utf-8')
+        company = self.repo / "acme-travel"
+        (company / "模板").mkdir(parents=True)
+        (company / "模板" / "经验模板.md").write_text("# Template\n", encoding="utf-8")
+        (company / "开发规范").mkdir()
+        (company / "开发规范" / "AI规范.md").write_text("# AI rules\n", encoding="utf-8")
         self.run_sync()
-        text = (company / '知识导航.md').read_text(encoding='utf-8')
-        self.assertIn('开发与 AI 规范（1）', text)
-        self.assertIn('工作模板（1）', text)
-        self.assertIn('](%E6%A8%A1%E6%9D%BF/', text)
-        self.assertNotIn('note.txt', text)
+        text = (company / "知识导航.md").read_text(encoding="utf-8")
+        self.assertIn("开发与 AI 规范（1）", text)
+        self.assertIn("工作模板（1）", text)
+        self.assertIn("](%E6%A8%A1%E6%9D%BF/", text)
+        self.assertNotIn("note.txt", text)
 
     def test_managed_navigation_edit_stops_without_overwrite(self):
         self.run_sync()
-        nav = self.repo / '中国旅游集团' / '知识导航.md'
-        text = nav.read_text(encoding='utf-8').replace('# Wen知识库', '# User-modified Wen知识库')
-        nav.write_text(text, encoding='utf-8')
-        with self.assertRaisesRegex(sync.SyncError, 'manually edited'):
+        nav = self.repo / "acme-travel" / "知识导航.md"
+        text = nav.read_text(encoding="utf-8").replace("# DevPilot知识库", "# User-modified DevPilot知识库")
+        nav.write_text(text, encoding="utf-8")
+        with self.assertRaisesRegex(sync.SyncError, "manually edited"):
             self.run_sync()
-        self.assertEqual(nav.read_text(encoding='utf-8'), text)
+        self.assertEqual(nav.read_text(encoding="utf-8"), text)
 
     def test_windows_reserved_name_blocked(self):
         self.run_sync()
-        oid = command(self.repo, 'hash-object', '-w', '--stdin', data=b'fixture')
-        command(self.repo, '-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', '100644,' + oid + ',CON.md')
-        with self.assertRaisesRegex(sync.SyncError, 'not safe for Windows'):
+        oid = command(self.repo, "hash-object", "-w", "--stdin", data=b"fixture")
+        command(
+            self.repo,
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "100644," + oid + ",CON.md",
+        )
+        with self.assertRaisesRegex(sync.SyncError, "not safe for Windows"):
             sync.check_secrets(self.repo)
 
     def test_missing_organization_stops_before_committing_deletions(self):
         self.run_sync()
-        before = command(self.repo, 'rev-parse', 'HEAD')
-        source = self.repo / '中国旅游集团'
-        destination = self.repo / 'company-withheld'
+        before = command(self.repo, "rev-parse", "HEAD")
+        source = self.repo / "acme-travel"
+        destination = self.repo / "company-withheld"
         self.assertEqual(source.resolve().parent, self.repo.resolve())
         self.assertEqual(destination.resolve().parent, self.repo.resolve())
-        command(self.repo, 'mv', '中国旅游集团', 'company-withheld')
-        with self.assertRaisesRegex(sync.SyncError, 'real directory'):
+        command(self.repo, "mv", "acme-travel", "company-withheld")
+        with self.assertRaisesRegex(sync.SyncError, "real directory"):
             self.run_sync()
-        self.assertEqual(command(self.repo, 'rev-parse', 'HEAD'), before)
+        self.assertEqual(command(self.repo, "rev-parse", "HEAD"), before)
 
     def test_concurrent_editor_changes_retained(self):
         self.run_sync()

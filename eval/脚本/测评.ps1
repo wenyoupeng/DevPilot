@@ -1,4 +1,4 @@
-﻿# 一键评测：环境检查 → promptfoo eval（默认 --no-cache 真实调用）→ 中文摘要+清单 → 可选自动同步
+# 一键评测：环境检查 → promptfoo eval（默认 --no-cache 真实调用）→ 中文摘要+清单 → 可选自动同步
 # 用法：
 #   powershell -File 脚本/测评.ps1                  # A类检索评测（基准集.yaml）
 #   powershell -File 脚本/测评.ps1 -Agent           # B类端到端问答（真实 ai/jobs 接口，评测账号已豁免配额）
@@ -29,13 +29,15 @@ $kbPath = [Environment]::GetEnvironmentVariable('knowledgePath', 'User')
 $companyHasher = [Security.Cryptography.SHA256]::Create()
 $companyId = ([BitConverter]::ToString($companyHasher.ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$kbPath)))).Replace('-', '').ToLowerInvariant().Substring(0,16)
 $companyHasher.Dispose()
-$credentialName = if ($kbPath -eq '中国旅游集团') { 'WEN_KB_MCP_AUTH' } else { 'WEN_KB_MCP_AUTH_' + $companyId.ToUpperInvariant() }
+$credentialName = if ($kbPath -eq 'acme-travel') { 'DEVPILOT_MCP_AUTH' } else { 'DEVPILOT_MCP_AUTH_' + $companyId.ToUpperInvariant() }
+$legacyCredentialName = if ($kbPath -eq 'acme-travel') { 'WEN_KB_MCP_AUTH' } else { 'WEN_KB_MCP_AUTH_' + $companyId.ToUpperInvariant() }
 $auth = [Environment]::GetEnvironmentVariable($credentialName, 'User')
-$env:MCP_URL = 'https://39.105.127.172/mcp/' + $companyId
-if (-not $auth -or $auth -cnotmatch '^Bearer kbm_[A-Za-z0-9_-]{43}$') { Write-Error '缺少有效的用户环境变量 WEN_KB_MCP_AUTH（账号绑定的 Bearer Key）。请先在平台接入页重新安装 Key 客户端。'; exit 1 }
+if (-not $auth) { $auth = [Environment]::GetEnvironmentVariable($legacyCredentialName, 'User') }
+$env:MCP_URL = 'https://demo.example.com/mcp/' + $companyId
+if (-not $auth -or $auth -cnotmatch '^Bearer kbm_[A-Za-z0-9_-]{43}$') { Write-Error '缺少有效的用户环境变量 DEVPILOT_MCP_AUTH（账号绑定的 Bearer Key）。请先在平台接入页重新安装 Key 客户端。'; exit 1 }
 if (-not $kbPath) { Write-Error '缺少用户环境变量 knowledgePath（公司命名空间）。'; exit 1 }
-$env:WEN_KB_MCP_AUTH = $auth
-$env:WEN_KB_PATH = $kbPath
+$env:DEVPILOT_MCP_AUTH = $auth
+$env:DEVPILOT_KB_PATH = $kbPath
 $env:PROMPTFOO_CONFIG_DIR = Join-Path $evalRoot '.promptfoo'
 $env:PROMPTFOO_CACHE_PATH = Join-Path $evalRoot '.promptfoo/cache'
 $env:PROMPTFOO_DISABLE_TELEMETRY = '1'

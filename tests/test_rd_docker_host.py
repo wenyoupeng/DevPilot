@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from wen_ai_workspace.rd.docker_host import DockerHost, DockerHostError, DockerPolicy
-from wen_ai_workspace.rd.images import ImageCatalog, ImageInputs
-from wen_ai_workspace.rd.storage import RdStore
+from devpilot.rd.docker_host import DockerHost, DockerHostError, DockerPolicy
+from devpilot.rd.images import ImageCatalog, ImageInputs
+from devpilot.rd.storage import RdStore
 
 DIGEST = "sha256:" + "a" * 64
 
@@ -50,7 +50,7 @@ def test_build_uses_explicit_context_hash_and_actual_image_id(tmp_path):
     store = RdStore(tmp_path / "rd")
     host = DockerHost(("docker", "--context", "uat-fixture"), runner=runner, catalog=ImageCatalog(store))
     inputs = ImageInputs(project, "Dockerfile", ("requirements.txt",))
-    built = host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+    built = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
     assert built.digest == DIGEST and not built.reused
     build = next(argv for argv, _ in calls if "build" in argv)
     assert "--network" in build and build[build.index("--network") + 1] == "none"
@@ -58,13 +58,13 @@ def test_build_uses_explicit_context_hash_and_actual_image_id(tmp_path):
     assert all(kwargs["shell"] is False for _, kwargs in calls)
 
     calls.clear()
-    cached = host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+    cached = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
     assert cached.reused and len(calls) == 1
     assert calls[0][0][3:5] == ["image", "inspect"]
     assert calls[0][0][-1] == DIGEST
 
     (project / "requirements.txt").write_text("two", encoding="utf-8")
-    changed = host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+    changed = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
     assert not changed.reused
     assert sum("build" in argv for argv, _ in calls) == 1
 
@@ -87,7 +87,7 @@ def test_build_accepts_directory_dependency_and_rejects_missing(tmp_path):
 
     host = DockerHost(("docker",), runner=runner, catalog=ImageCatalog(RdStore(tmp_path / "rd")))
     inputs = ImageInputs(project, "Dockerfile", ("runtime-root",))
-    built = host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+    built = host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
     assert built.digest == DIGEST and not built.reused
     assert any("build" in argv for argv in calls)
 
@@ -157,7 +157,7 @@ def test_invalid_actual_image_id_is_not_accepted(tmp_path):
     host = DockerHost(("docker",), runner=runner, catalog=ImageCatalog(RdStore(tmp_path / "rd")))
     inputs = ImageInputs(project, "Dockerfile", ())
     with pytest.raises(DockerHostError, match="digest"):
-        host.ensure_image("个人项目", "fixture", inputs, policy=policy(tmp_path), context=project)
+        host.ensure_image("personal", "fixture", inputs, policy=policy(tmp_path), context=project)
 
 
 def test_fingerprint_covers_directory_contents(tmp_path):

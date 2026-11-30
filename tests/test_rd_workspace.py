@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from wen_ai_workspace.rd.workspace import (
+from devpilot.rd.workspace import (
     WorkspaceConflict,
     WorkspaceManager,
     WorkspaceSecurityError,
@@ -85,7 +85,11 @@ def test_prepare_rejects_unsafe_refs_origins_and_duplicate_task(origin: Path, ma
         with pytest.raises(WorkspaceSecurityError):
             manager.prepare("bad-branch", origin, bad_branch)
 
-    for bad_origin in ("https://example.invalid/repo.git", "ssh://example.invalid/repo.git", "git://example.invalid/repo.git"):
+    for bad_origin in (
+        "https://example.invalid/repo.git",
+        "ssh://example.invalid/repo.git",
+        "git://example.invalid/repo.git",
+    ):
         with pytest.raises(WorkspaceSecurityError):
             manager.prepare("bad-origin", bad_origin, "main")
 
@@ -98,7 +102,9 @@ def test_prepare_rejects_unsafe_refs_origins_and_duplicate_task(origin: Path, ma
         manager.prepare("../escape", origin, "main")
 
 
-def test_git_environment_does_not_inherit_secret_or_global_config(origin: Path, manager: WorkspaceManager, monkeypatch: pytest.MonkeyPatch):
+def test_git_environment_does_not_inherit_secret_or_global_config(
+    origin: Path, manager: WorkspaceManager, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "C:/secret/global.gitconfig")
     monkeypatch.setenv("GIT_TOKEN", "do-not-copy")
     isolated = WorkspaceManager(manager.root / "isolated")
@@ -172,7 +178,9 @@ def test_restore_is_verified_staged_publication_and_removes_extra_files(origin: 
     assert (workspace / "tracked.txt").read_text(encoding="utf-8") == "saved change\n"
 
 
-def test_restore_failure_leaves_original_clone_and_cleans_staging(origin: Path, manager: WorkspaceManager, monkeypatch: pytest.MonkeyPatch):
+def test_restore_failure_leaves_original_clone_and_cleans_staging(
+    origin: Path, manager: WorkspaceManager, monkeypatch: pytest.MonkeyPatch
+):
     record = manager.prepare("restore-failure", origin, "main")
     workspace = Path(record["workspace"])
     (workspace / "tracked.txt").write_text("original\n", encoding="utf-8")

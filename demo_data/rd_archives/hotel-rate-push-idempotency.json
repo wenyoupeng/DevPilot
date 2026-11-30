@@ -1,0 +1,333 @@
+{
+ "demo_archive": true,
+ "id": "hotel-rate-push-idempotency",
+ "title": "渠道房价推送增加幂等键检查",
+ "summary": "重复推送按 idempotency_key 去重并返回首次结果，避免渠道侧重复房价版本。",
+ "company": "acme-hotel",
+ "project": "channel-hub",
+ "employee_name": "后端研发·小研",
+ "executor": "devin",
+ "requirements": "渠道反馈房价推送在超时重试后产生重复版本。要求推送接口支持幂等键，重复请求返回首次结果，不生成新记录。",
+ "acceptance": "1) 相同幂等键重复推送只产生一条记录；2) 返回结果与首次一致；3) 测试通过。",
+ "status": "succeeded",
+ "current_node": "cleanup",
+ "terminal_status": "succeeded",
+ "delivery_status": "delivered",
+ "knowledge_status": "queued",
+ "created": 1739100000.0,
+ "updated": 1739101890.0,
+ "nodes": [
+  {
+   "node": "validate",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-validate-1",
+   "entered": 1739100000.0,
+   "updated": 1739100006.0,
+   "duration_seconds": 6.0
+  },
+  {
+   "node": "repository",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-repository-1",
+   "entered": 1739100008.0,
+   "updated": 1739100046.0,
+   "duration_seconds": 38.0
+  },
+  {
+   "node": "environment",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-environment-1",
+   "entered": 1739100048.0,
+   "updated": 1739100107.0,
+   "duration_seconds": 59.0
+  },
+  {
+   "node": "execute",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-execute-1",
+   "entered": 1739100109.0,
+   "updated": 1739101089.0,
+   "duration_seconds": 980.0
+  },
+  {
+   "node": "checks",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-checks-1",
+   "entered": 1739101091.0,
+   "updated": 1739101331.0,
+   "duration_seconds": 240.0
+  },
+  {
+   "node": "human",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-human-1",
+   "entered": 1739101333.0,
+   "updated": 1739101723.0,
+   "duration_seconds": 390.0
+  },
+  {
+   "node": "delivery",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-delivery-1",
+   "entered": 1739101725.0,
+   "updated": 1739101845.0,
+   "duration_seconds": 120.0
+  },
+  {
+   "node": "knowledge",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-knowledge-1",
+   "entered": 1739101847.0,
+   "updated": 1739101877.0,
+   "duration_seconds": 30.0
+  },
+  {
+   "node": "cleanup",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-cleanup-1",
+   "entered": 1739101879.0,
+   "updated": 1739101888.0,
+   "duration_seconds": 9.0
+  }
+ ],
+ "events": [
+  {
+   "seq": 1,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "validate",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "summary": "需求明确"
+    }
+   },
+   "lease_token": null,
+   "at": 1739100006.0
+  },
+  {
+   "seq": 2,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "repository",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "baseline_sha": "1c4e5a7b9d2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"
+    }
+   },
+   "lease_token": null,
+   "at": 1739100044.0
+  },
+  {
+   "seq": 3,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "cli_prompt",
+   "payload": {
+    "prompt": "为渠道房价推送增加幂等键检查"
+   },
+   "lease_token": null,
+   "at": 1739100105.0
+  },
+  {
+   "seq": 4,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "checkpoint",
+   "payload": {
+    "message": "执行中定期保存现场",
+    "checkpointed": true
+   },
+   "lease_token": null,
+   "at": 1739100500.0
+  },
+  {
+   "seq": 5,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "stop_and_confirm",
+   "payload": {
+    "message": "执行窗口结束，确认 CLI 已退出",
+    "stopped": true
+   },
+   "lease_token": null,
+   "at": 1739101084.0
+  },
+  {
+   "seq": 6,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "summary": "推送接口按 idempotency_key 去重，重复推送返回首次结果"
+    }
+   },
+   "lease_token": null,
+   "at": 1739101086.0
+  },
+  {
+   "seq": 7,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "checks",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "tests": "11 passed",
+     "lint": "clean"
+    }
+   },
+   "lease_token": null,
+   "at": 1739101326.0
+  },
+  {
+   "seq": 8,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "human",
+   "attempt_id": null,
+   "kind": "execution_review",
+   "payload": {
+    "message": "人工确认幂等键存储与清理策略",
+    "decision": "approved"
+   },
+   "lease_token": null,
+   "at": 1739101330.0
+  },
+  {
+   "seq": 9,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "delivery",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "branch": "rd/hotel-rate-push-idempotency"
+    }
+   },
+   "lease_token": null,
+   "at": 1739101720.0
+  },
+  {
+   "seq": 10,
+   "task_id": "demo-hotel-rate-push-idempotency",
+   "node": "cleanup",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true
+    }
+   },
+   "lease_token": null,
+   "at": 1739101780.0
+  }
+ ],
+ "wiretap": [
+  {
+   "dir": "meta",
+   "executor": "devin-cli",
+   "image": "rd-executor:2026.01",
+   "network": "none"
+  },
+  {
+   "t": 1739100105.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"为渠道房价推送增加幂等键检查\"}}"
+  },
+  {
+   "t": 1739100205.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"阅读 src/channel/rate_push.py，确认重复推送的现状。\"}]}}"
+  },
+  {
+   "t": 1739100305.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"src/channel/rate_push.py\"}}]}}"
+  },
+  {
+   "t": 1739100405.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"def push_rate(plan_id, rate):\n    ...\"}]}}"
+  },
+  {
+   "t": 1739100505.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"设计：请求携带 idempotency_key；服务端以唯一约束去重，命中重复时返回首次持久化结果。\"}]}}"
+  },
+  {
+   "t": 1739100605.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":\"src/channel/rate_push.py\"}}]}}"
+  },
+  {
+   "t": 1739100705.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"The file has been updated.\"}]}}"
+  },
+  {
+   "t": 1739100805.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"pytest tests/test_rate_push.py -q\"}}]}}"
+  },
+  {
+   "t": 1739100905.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"11 passed in 2.73s\"}]}}"
+  },
+  {
+   "t": 1739101005.0,
+   "dir": "ctrl",
+   "op": "close_input"
+  },
+  {
+   "t": 1739101006.5,
+   "dir": "ctrl",
+   "op": "stop_and_confirm"
+  },
+  {
+   "t": 1739101008.5,
+   "dir": "ctrl",
+   "op": "exit",
+   "code": 0
+  }
+ ],
+ "diff": "diff --git a/src/channel/rate_push.py b/src/channel/rate_push.py\nindex 91ac3e1..c04f8d2 100644\n--- a/src/channel/rate_push.py\n+++ b/src/channel/rate_push.py\n@@ -12,7 +12,12 @@\n-def push_rate(plan_id, rate):\n-    record = RatePush(plan_id=plan_id, rate=rate, pushed_at=now())\n-    record.save()\n-    return record.id\n+def push_rate(plan_id, rate, idempotency_key):\n+    existing = RatePush.find_by_idempotency_key(idempotency_key)\n+    if existing is not None:\n+        return existing.id\n+    try:\n+        record = RatePush(plan_id=plan_id, rate=rate, idempotency_key=idempotency_key, pushed_at=now())\n+        record.save()\n+    except DuplicateIdempotencyKey:\n+        return RatePush.find_by_idempotency_key(idempotency_key).id\n+    return record.id\n@@ -30,3 +35,7 @@\n+# idempotency_key 保留 7 天，超时清理；键由调用方按 渠道+日期+版本 生成。\n"
+}

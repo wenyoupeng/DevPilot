@@ -1,0 +1,407 @@
+{
+ "demo_archive": true,
+ "id": "order-core-credit-lock-retry",
+ "title": "修复 OrderCreditService 占扣额度超时重试",
+ "summary": "ERR_CREDIT_LOCK_TIMEOUT 不再直接失败：有界指数退避重试 + 抖动，补充上限与幂等验证。",
+ "company": "acme-travel",
+ "project": "order-core",
+ "employee_name": "后端研发·小研",
+ "executor": "devin",
+ "requirements": "OrderCreditService 在渠道高峰期频繁出现 ERR_CREDIT_LOCK_TIMEOUT，导致订单创建失败。要求占扣额度在锁超时场景自动重试，且不能因为重试产生重复扣减。",
+ "acceptance": "1) 偶发锁超时自动恢复；2) 持续超时在有界次数后失败并给出上下文；3) 重试过程不产生重复扣减；4) 全部测试通过。",
+ "status": "succeeded",
+ "current_node": "cleanup",
+ "terminal_status": "succeeded",
+ "delivery_status": "delivered",
+ "knowledge_status": "queued",
+ "created": 1739000000.0,
+ "updated": 1739002370.0,
+ "nodes": [
+  {
+   "node": "validate",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-validate-1",
+   "entered": 1739000000.0,
+   "updated": 1739000008.0,
+   "duration_seconds": 8.0
+  },
+  {
+   "node": "repository",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-repository-1",
+   "entered": 1739000010.0,
+   "updated": 1739000052.0,
+   "duration_seconds": 42.0
+  },
+  {
+   "node": "environment",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-environment-1",
+   "entered": 1739000054.0,
+   "updated": 1739000119.0,
+   "duration_seconds": 65.0
+  },
+  {
+   "node": "execute",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-execute-1",
+   "entered": 1739000121.0,
+   "updated": 1739001361.0,
+   "duration_seconds": 1240.0
+  },
+  {
+   "node": "checks",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-checks-1",
+   "entered": 1739001363.0,
+   "updated": 1739001675.0,
+   "duration_seconds": 312.0
+  },
+  {
+   "node": "human",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-human-1",
+   "entered": 1739001677.0,
+   "updated": 1739002157.0,
+   "duration_seconds": 480.0
+  },
+  {
+   "node": "delivery",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-delivery-1",
+   "entered": 1739002159.0,
+   "updated": 1739002314.0,
+   "duration_seconds": 155.0
+  },
+  {
+   "node": "knowledge",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-knowledge-1",
+   "entered": 1739002316.0,
+   "updated": 1739002354.0,
+   "duration_seconds": 38.0
+  },
+  {
+   "node": "cleanup",
+   "status": "succeeded",
+   "retry_count": 0,
+   "rework_count": 0,
+   "latest_config_version": 1,
+   "latest_attempt_id": "att-cleanup-1",
+   "entered": 1739002356.0,
+   "updated": 1739002368.0,
+   "duration_seconds": 12.0
+  }
+ ],
+ "events": [
+  {
+   "seq": 1,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "validate",
+   "attempt_id": null,
+   "kind": "node_entered",
+   "payload": {
+    "message": "需求与验收口径校验通过"
+   },
+   "lease_token": null,
+   "at": 1739000001.0
+  },
+  {
+   "seq": 2,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "validate",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "summary": "需求明确，验收标准可核对"
+    }
+   },
+   "lease_token": null,
+   "at": 1739000008.0
+  },
+  {
+   "seq": 3,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "repository",
+   "attempt_id": null,
+   "kind": "node_entered",
+   "payload": {
+    "message": "按基线 main 克隆独立任务副本"
+   },
+   "lease_token": null,
+   "at": 1739000010.0
+  },
+  {
+   "seq": 4,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "repository",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "baseline_sha": "9f31c2d7a1b04d3e8f5a6c7d8e9f0a1b2c3d4e5f"
+    }
+   },
+   "lease_token": null,
+   "at": 1739000052.0
+  },
+  {
+   "seq": 5,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "environment",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "image_digest": "sha256:7b3f9c1d"
+    }
+   },
+   "lease_token": null,
+   "at": 1739000120.0
+  },
+  {
+   "seq": 6,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "cli_prompt",
+   "payload": {
+    "prompt": "修复 OrderCreditService 占扣额度超时后的重试行为"
+   },
+   "lease_token": null,
+   "at": 1739000122.0
+  },
+  {
+   "seq": 7,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "checkpoint",
+   "payload": {
+    "message": "执行中定期保存现场",
+    "checkpointed": true
+   },
+   "lease_token": null,
+   "at": 1739000700.0
+  },
+  {
+   "seq": 8,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "stop_and_confirm",
+   "payload": {
+    "message": "执行窗口结束，确认 CLI 已退出",
+    "stopped": true
+   },
+   "lease_token": null,
+   "at": 1739001360.0
+  },
+  {
+   "seq": 9,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "execute",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "summary": "引入带抖动的指数退避重试，占扣超时不再直接失败"
+    }
+   },
+   "lease_token": null,
+   "at": 1739001362.0
+  },
+  {
+   "seq": 10,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "checks",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "tests": "18 passed",
+     "lint": "clean"
+    }
+   },
+   "lease_token": null,
+   "at": 1739001676.0
+  },
+  {
+   "seq": 11,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "human",
+   "attempt_id": null,
+   "kind": "execution_review",
+   "payload": {
+    "message": "人工复核 diff 与重试上限，确认无幂等回归",
+    "decision": "approved"
+   },
+   "lease_token": null,
+   "at": 1739001680.0
+  },
+  {
+   "seq": 12,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "delivery",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "branch": "rd/order-core-credit-lock-retry"
+    }
+   },
+   "lease_token": null,
+   "at": 1739002158.0
+  },
+  {
+   "seq": 13,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "knowledge",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true,
+     "queued": "排查与修复要点已提交审核"
+    }
+   },
+   "lease_token": null,
+   "at": 1739002300.0
+  },
+  {
+   "seq": 14,
+   "task_id": "demo-order-core-credit-lock",
+   "node": "cleanup",
+   "attempt_id": null,
+   "kind": "attempt_finished",
+   "payload": {
+    "result": {
+     "ok": true
+    }
+   },
+   "lease_token": null,
+   "at": 1739002288.0
+  }
+ ],
+ "wiretap": [
+  {
+   "dir": "meta",
+   "executor": "devin-cli",
+   "image": "rd-executor:2026.01",
+   "network": "none"
+  },
+  {
+   "t": 1739000122.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"修复 OrderCreditService 占扣额度超时后的重试行为\"}}"
+  },
+  {
+   "t": 1739000222.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"先阅读 src/order/credit_service.py，定位占扣与释放路径。\"}]}}"
+  },
+  {
+   "t": 1739000322.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"src/order/credit_service.py\"}}]}}"
+  },
+  {
+   "t": 1739000422.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"class OrderCreditService:\n    def reserve(self, order_id, amount):\n        ...\"}]}}"
+  },
+  {
+   "t": 1739000522.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"现状：reserve 捕获 CREDIT_LOCK_TIMEOUT 后直接抛出，上游订单创建失败。需要在锁超时场景做有界重试。\"}]}}"
+  },
+  {
+   "t": 1739000622.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{\"file_path\":\"src/order/credit_service.py\"}}]}}"
+  },
+  {
+   "t": 1739000722.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"The file has been updated.\"}]}}"
+  },
+  {
+   "t": 1739000822.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"补充退避参数：上限 3 次，基数 200ms，加随机抖动，避免惊群。\"}]}}"
+  },
+  {
+   "t": 1739000922.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"pytest tests/test_credit_service.py -q\"}}]}}"
+  },
+  {
+   "t": 1739001022.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"18 passed in 4.21s\"}]}}"
+  },
+  {
+   "t": 1739001122.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"验证重试不超上限：注入持续超时，确认 3 次后抛出带上下文错误，且不重复扣减额度。\"}]}}"
+  },
+  {
+   "t": 1739001222.0,
+   "dir": "in",
+   "data": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"pytest tests/test_credit_retry.py -q\"}}]}}"
+  },
+  {
+   "t": 1739001322.0,
+   "dir": "out",
+   "data": "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"6 passed in 1.08s\"}]}}"
+  },
+  {
+   "t": 1739001422.0,
+   "dir": "ctrl",
+   "op": "close_input"
+  },
+  {
+   "t": 1739001423.5,
+   "dir": "ctrl",
+   "op": "stop_and_confirm"
+  },
+  {
+   "t": 1739001425.5,
+   "dir": "ctrl",
+   "op": "exit",
+   "code": 0
+  }
+ ],
+ "diff": "diff --git a/src/order/credit_service.py b/src/order/credit_service.py\nindex 4a21c9f..8b7d3e2 100644\n--- a/src/order/credit_service.py\n+++ b/src/order/credit_service.py\n@@ -41,7 +41,7 @@ class OrderCreditService:\n-    def reserve(self, order_id, amount):\n-        try:\n-            return self._ledger.lock(order_id, amount, ttl=self.lock_ttl)\n-        except CreditLockTimeout:\n-            raise\n+    def reserve(self, order_id, amount):\n+        for attempt in range(MAX_LOCK_RETRIES + 1):\n+            try:\n+                return self._ledger.lock(order_id, amount, ttl=self.lock_ttl)\n+            except CreditLockTimeout:\n+                if attempt == MAX_LOCK_RETRIES:\n+                    raise CreditReserveFailed(order_id, attempts=attempt + 1) from None\n+                sleep_with_jitter(BASE_BACKOFF_MS * (2 ** attempt))\n@@ -58,3 +58,7 @@ class OrderCreditService:\n+MAX_LOCK_RETRIES = 3\n+BASE_BACKOFF_MS = 200\n+\n+\n+def sleep_with_jitter(milliseconds):\n+    time.sleep((milliseconds + random.uniform(0, milliseconds / 2)) / 1000)\ndiff --git a/tests/test_credit_retry.py b/tests/test_credit_retry.py\nnew file mode 100644\nindex 0000000..5c1a9b3\n--- /dev/null\n+++ b/tests/test_credit_retry.py\n@@ -0,0 +1,32 @@\n+def test_lock_timeout_retries_then_succeeds():\n+    ledger = FlakyLedger(failures=2)\n+    service = OrderCreditService(ledger)\n+    assert service.reserve(\"order-1\", 100) is not None\n+    assert ledger.calls == 3\n+\n+\n+def test_lock_timeout_gives_up_after_cap():\n+    ledger = FlakyLedger(failures=99)\n+    service = OrderCreditService(ledger)\n+    with pytest.raises(CreditReserveFailed):\n+        service.reserve(\"order-1\", 100)\n+    assert ledger.calls == MAX_LOCK_RETRIES + 1\n"
+}

@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>知识审核 · DevPilot</title><link rel="stylesheet" href="/admin/reviews.css"></head>
+<body><header><a href="/admin/">DevPilot</a><span>知识审核</span><a href="/admin/">返回后台</a></header>
+<main><div class="toolbar"><h1>知识审核</h1><label>所属公司 <select id="company"><option value="">请选择公司</option></select></label><button id="refresh">刷新</button></div>
+<p>查看新知识或修改建议后通过或退回。通过后发布到知识库；修改保留原文版本，Git 推送按公司同步计划执行。</p>
+<p>日常修改请通过预览和本页审核；人工维护服务器源文件前须先取得仓库锁。</p>
+<p id="message" role="status"></p><div class="layout"><nav id="list" aria-label="知识候选列表"></nav><section id="detail"><p>选择一份知识候选查看内容。</p></section></div></main>
+<script type="module" src="/admin/reviews.js"></script></body></html>

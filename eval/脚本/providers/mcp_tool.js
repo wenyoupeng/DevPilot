@@ -1,11 +1,13 @@
-// Wen 知识库 MCP 只读工具 provider。
+// DevPilot 知识库 MCP 只读工具 provider。
 // 每题通过 vars 指定 tool/arguments，向服务器发起真实 JSON-RPC tools/call。
-// 凭据只取进程环境变量 WEN_KB_MCP_AUTH（由调用脚本从 HKCU 注入），不落盘、不打印。
+// 凭据只取进程环境变量 DEVPILOT_MCP_AUTH（兼容 WEN_KB_MCP_AUTH，由调用脚本从 HKCU 注入），不落盘、不打印。
+const MCP_AUTH = process.env.DEVPILOT_MCP_AUTH || process.env.WEN_KB_MCP_AUTH;
+const KB_PATH = process.env.DEVPILOT_KB_PATH || process.env.WEN_KB_PATH || '';
 const READ_ONLY = new Set(['kb_list', 'kb_search', 'kb_read', 'kb_sync_status']);
 
-module.exports = class WenMcpToolProvider {
+module.exports = class DevPilotMcpToolProvider {
   constructor(options) {
-    this.providerId = (options && options.id) || 'wen-mcp-tool';
+    this.providerId = (options && options.id) || 'devpilot-mcp-tool';
     this.config = (options && options.config) || {};
   }
 
@@ -17,7 +19,7 @@ module.exports = class WenMcpToolProvider {
     const vars = (context && context.vars) || {};
     const tool = vars.tool || 'kb_search';
     const args = Object.assign({}, vars.arguments || {});
-    const knowledgePath = process.env.WEN_KB_PATH || vars.knowledge_path || '';
+    const knowledgePath = KB_PATH || vars.knowledge_path || '';
     if (knowledgePath && !('knowledge_path' in args)) args.knowledge_path = knowledgePath;
     if (!READ_ONLY.has(tool)) {
       return {
@@ -25,14 +27,14 @@ module.exports = class WenMcpToolProvider {
         metadata: { tool, blocked: true },
       };
     }
-    const auth = process.env.WEN_KB_MCP_AUTH || '';
+    const auth = MCP_AUTH;
     if (!/^Bearer kbm_[A-Za-z0-9_-]{43}$/.test(auth)) {
       return {
-        output: { tool, arguments: args, isError: true, error: '缺少本机 WEN_KB_MCP_AUTH 环境变量，无法真实调用', source: 'missing_credential' },
+        output: { tool, arguments: args, isError: true, error: '缺少本机 DEVPILOT_MCP_AUTH 环境变量，无法真实调用', source: 'missing_credential' },
         metadata: { tool },
       };
     }
-    const url = process.env.MCP_URL || 'https://39.105.127.172/mcp';
+    const url = process.env.MCP_URL || 'https://demo.example.com/mcp';
     const started = Date.now();
     const maxRetries = Number(process.env.EVAL_BUSY_RETRIES || 5);
     // Key 按访问频率限流；busy/rate_limited 属瞬时状态，有限重试并如实记录次数。

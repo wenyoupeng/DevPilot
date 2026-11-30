@@ -44,3 +44,30 @@ boss-qr.png
 .playwright-mcp/
 .impeccable/
 boss-session.json
+
+# Local runtime state, scratch capture and generated indexes
+.mypy_cache/
+.ruff_cache/
+coverage.xml
+htmlcov/
+logs/
+run/
+var/
+vectors/
+vector-data/
+runtime-workspace/
+rd-workspaces/
+.tmp-*/
+doc_sheet_dump.tsv
+online_sheet_public_offline.png
+pos.jpg
+sheet.png
+
+# Local AI-tool copies; the shared skill lives in .agents/skills
+.claude/
+.devin/skills/
+.devin/config.local.json
+
+# Private working artifacts never intended for the public snapshot
+JobWorker/deploy-runtime-root.sh
+docs/研发组初版spec.md

@@ -1,7 +1,7 @@
 {
   "docker": "/usr/bin/docker",
   "socket": "/var/run/docker.sock",
-  "image_context": "/var/lib/kb-rd/image-context",
+  "image_context": "/var/lib/devpilot/rd-runtime/image-context",
   "dockerfile": "Dockerfile",
   "dependencies": ["bin/busybox", "etc/group", "etc/passwd", "usr/bin/devin",
                    "opt/codex/bin/codex", "opt/codex/bin/codex-code-mode-host",
@@ -10,10 +10,10 @@
   "policy": {"network": "rd-egress", "build_network": "none", "user": "1001:1001",
              "build_timeout_seconds": 300, "stop_timeout_seconds": 12,
              "memory_mb": 1024, "pids_limit": 256, "operation_timeout_seconds": 30},
-  "delivery_remote": {"url": "git@gitee.com:wen155/wen-ai-workspace.git",
-                      "ssh_key": "/var/lib/kb-rd/deploy-key/id_ed25519",
-                      "known_hosts": "/var/lib/kb-rd/deploy-key/known_hosts"},
-  "model_proxy": "http://10.213.0.1:17891",
+  "delivery_remote": {"url": "git@example.com:acme/devpilot.git",
+                      "ssh_key": "/var/lib/devpilot/rd-runtime/deploy-key/id_ed25519",
+                      "known_hosts": "/var/lib/devpilot/rd-runtime/deploy-key/known_hosts"},
+  "model_proxy": "http://192.0.2.1:17891",
   "offline_fixture": false,
   "execution_timeout_seconds": 1800
 }

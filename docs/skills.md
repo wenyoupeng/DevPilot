@@ -12,7 +12,7 @@
 
 ## Gitee
 
-全部公司统一使用私有 `https://gitee.com/wen155/wen-skills.git`，默认 `main` 分支。目录为 `companies/<稳定公司ID>/skills/<slug>/` 或 `workflows/<slug>/`；各公司维护自己的 `catalog.json`，每次发布另有不可变 `releases/<发布编号>.json`，用于推送回执丢失后的幂等恢复。
+全部公司统一使用私有 `https://example.com/acme/devpilot-skills.git`，默认 `main` 分支。目录为 `companies/<稳定公司ID>/skills/<slug>/` 或 `workflows/<slug>/`；各公司维护自己的 `catalog.json`，每次发布另有不可变 `releases/<发布编号>.json`，用于推送回执丢失后的幂等恢复。
 
 同步服务使用独立裸仓库和 Git 对象/index 操作，不签出内容，不执行 hooks 或技能脚本。Git 提交使用中文；只做 fast-forward 推送，远端目标内容变化时停止并保留双方数据。直接在 Gitee 改文件不会自动成为平台新版本。
 
@@ -33,10 +33,10 @@
 更新「客户端接入」中的 helper，一次配置公司 Key 后使用：
 
 ```sh
-python wen-kb-client.py skills list --company "个人项目"
-python wen-kb-client.py skills read --url "技能详情复制的manifest地址" --company "个人项目"
-python wen-kb-client.py skills read --id "技能ID" --version 1 --path SKILL.md --company "个人项目"
-python wen-kb-client.py skills download --url "manifest地址" --output skill.zip --company "个人项目"
+python devpilot-client.py skills list --company "personal"
+python devpilot-client.py skills read --url "技能详情复制的manifest地址" --company "personal"
+python devpilot-client.py skills read --id "技能ID" --version 1 --path SKILL.md --company "personal"
+python devpilot-client.py skills download --url "manifest地址" --output skill.zip --company "personal"
 ```
 
 helper 禁止带凭据跨站重定向，下载核对清单、大小、文件类型和 SHA256，不覆盖已有文件、不自动安装或执行。网页链接、原文和 ZIP 都固定到同一发布版本。机器接口为只读 `/client/skills` 和 `/client/skills/<id>/versions/<version>/{manifest,download,files/<path>}`。
@@ -48,7 +48,7 @@ helper 禁止带凭据跨站重定向，下载核对清单、大小、文件类�
 管理员可先预览旧退回/失效审核正文的归档范围：
 
 ```sh
-python -m wen_ai_workspace.skills.maintenance --database /var/lib/kb-mcp/skills.sqlite3 --days 90
+python -m devpilot.skills.maintenance --database /var/lib/devpilot/skills.sqlite3 --days 90
 ```
 
 添加 `--backup /var/backups/skills-before-archive-日期.sqlite3` 才执行；先生成私有完整备份，再移除过期审核正文，保留审核决定、作者、备注和哈希。不会删除发布版本、待审核正文或 Git 历史。发布历史达到容量上限或每技能200版本时，需管理员先备份并规划扩容/迁移；首版不自动清理已发布历史。

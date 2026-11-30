@@ -9,7 +9,7 @@ script=$(readlink -f -- "${BASH_SOURCE[0]}")
 [[ $(id -u agentops) != 0 ]] || exit 1
 directory=/etc/sudoers.d
 target=$directory/90-agentops-workspace-admin
-marker='# Managed by wen-ai-workspace: owner-authorized full administrator access.'
+marker='# Managed by devpilot: owner-authorized full administrator access.'
 [[ -d "$directory" && ! -L "$directory" && $(stat -c %u "$directory") == 0 ]] || exit 1
 directory_mode=$(stat -c %a "$directory")
 (( (8#$directory_mode & 022) == 0 )) || exit 1
@@ -20,7 +20,7 @@ if [[ -e "$target" ]]; then
     [[ $(head -n 1 "$target") == "$marker" ]] || { echo 'Existing unmanaged sudo policy; refusing replacement.' >&2; exit 1; }
 fi
 /usr/sbin/visudo -c
-work=$(mktemp -d /var/tmp/wen-sudo-policy.XXXXXX)
+work=$(mktemp -d /var/tmp/devpilot-sudo-policy.XXXXXX)
 chmod 700 "$work"
 had_policy=0
 if [[ -f "$target" ]]; then cp -a "$target" "$work/previous"; had_policy=1; fi

@@ -12,7 +12,7 @@ $base = $conf.remote_base
 if ($base -ne '/var/lib/kb-eval') { throw '当前平台仅支持受控目录 /var/lib/kb-eval' }
 $run = Join-Path $root "报告/runs/$RunId"
 if (-not (Test-Path -LiteralPath (Join-Path $run 'result.json'))) { throw '本机缺少此运行的原始 result.json，不能补充' }
-$temp = Join-Path $env:TEMP ('wen-eval-details-' + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ('devpilot-eval-details-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 function Native-Ssh([string]$Command) {
     $previous = $ErrorActionPreference
@@ -41,7 +41,7 @@ try {
 } finally {
     $resolved = [IO.Path]::GetFullPath($temp)
     $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\'
-    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $resolved).StartsWith('wen-eval-details-')) {
+    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $resolved).StartsWith('devpilot-eval-details-')) {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

@@ -36,7 +36,7 @@
   metadata:
     checkpoints: [成功, 单号]
     expected_sources:
-    - 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    - 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
   assert:
   - type: javascript
     metric: answer_done
@@ -108,7 +108,7 @@
   metadata:
     checkpoints: [ViewStart, Layout]
     expected_sources:
-    - 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    - 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
   assert:
   - type: javascript
     metric: answer_done
@@ -150,13 +150,13 @@
     metric: missing_steps
     value: const o=typeof output==='string'?JSON.parse(output):output;const mi=o.missing_information||[];({pass:true,score:mi.length===0?1:0,reason:'missing_information='+JSON.stringify(mi)})
 - id: A-007
-  description: 问答：中行对账明细PII字段不回显根因
+  description: 问答：示例银行对账明细PII字段不回显根因
   vars:
-    question: 中行对账明细页 PII 字段不回显的根因是什么？如何修复？
+    question: 示例银行对账明细页 PII 字段不回显的根因是什么？如何修复？
   metadata:
     checkpoints: [PII, PiiReadGate]
     expected_sources:
-    - 项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md
+    - 项目/finance/故障案例/BUG-20261013-002-示例银行对账明细PII字段不回显.md
   assert:
   - type: javascript
     metric: answer_done
@@ -180,8 +180,8 @@
   metadata:
     checkpoints: [服务费, 账单]
     expected_sources:
-    - 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
-    - 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    - 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    - 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: answer_done
@@ -205,7 +205,7 @@
   metadata:
     checkpoints: [No fonts, 字体]
     expected_sources:
-    - 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+    - 项目/order-core/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
   assert:
   - type: javascript
     metric: answer_done
@@ -229,7 +229,7 @@
   metadata:
     checkpoints: [GetMemberLevels, DengBao]
     expected_sources:
-    - 项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md
+    - 项目/order-core/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md
   assert:
   - type: javascript
     metric: answer_done

@@ -12,7 +12,7 @@ web
 
 ## Product Purpose
 
-「文序」是私有知识库工作台：为每家公司提供隔离的知识空间，支持 MCP 接入（Bearer Key）、网页账号登录、知识问答与日报周报、知识文档浏览、Prompt 广场、Skills/Skill Factory、数字员工、评测结果、模型与代理配置、客户端接入说明。成功意味着员工能快速找到并复用公司积累的经验，管理者能审核与维护知识资产。
+「DevPilot」是私有知识库工作台：为每家公司提供隔离的知识空间，支持 MCP 接入（Bearer Key）、网页账号登录、知识问答与日报周报、知识文档浏览、Prompt 广场、Skills/Skill Factory、数字员工、评测结果、模型与代理配置、客户端接入说明。成功意味着员工能快速找到并复用公司积累的经验，管理者能审核与维护知识资产。
 
 ## Positioning
 
@@ -32,13 +32,13 @@ web
 
 ## Brand Commitments
 
-- 产品名「文序 · 知识工作台」，品牌符号为「文」字标。
+- 产品名「DevPilot · 知识工作台」，品牌符号为「文」字标。
 - 语气：克制、专业、面向企业知识工作；不做营销化宣传。
 
 ## Evidence on Hand
 
 - 现有设计文档：`docs/frontend-design.md`（旧视觉体系与自检记录，仅作反参考与功能清单来源）。
-- 现有实现：`src/wen_ai_workspace/web/`（index.html、reviews.html 及各视图 JS/CSS）。
+- 现有实现：`src/devpilot/web/`（index.html、reviews.html 及各视图 JS/CSS）。
 - 无真实用户数据、无第三方品牌资产。
 
 ## Product Principles

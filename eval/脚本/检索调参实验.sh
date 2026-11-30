@@ -4,12 +4,12 @@
 # 用法（服务器）：bash 检索调参实验.sh
 set -euo pipefail
 EXP=/tmp/rrf-exp
-PY=/opt/agent-kb/eval-verify/venv/bin/python
+PY=/opt/devpilot/eval-verify/venv/bin/python
 SET=/var/lib/kb-eval/work/sets/检索基准-v3-dev.json
 
 mkdir -p "$EXP/kb" "$EXP/state" "$EXP/queue" "$EXP/results"
-rm -rf "$EXP/kb/中国旅游集团"
-cp -r /var/lib/kb-mcp-library/中国旅游集团 "$EXP/kb/"
+rm -rf "$EXP/kb/acme-travel"
+cp -r /var/lib/devpilot/library/acme-travel "$EXP/kb/"
 
 export KB_STATE="$EXP/state" KB_AI_QUEUE="$EXP/queue"
 export KB_EVAL_BAILIAN_KEY="$(grep '^DASHSCOPE_API_KEY=' /var/lib/kb-eval/work/.env | cut -d= -f2-)"
@@ -17,7 +17,7 @@ export KB_EVAL_BAILIAN_KEY="$(grep '^DASHSCOPE_API_KEY=' /var/lib/kb-eval/work/.
 run() {  # $1=k  其余参数原样传给评测脚本
   local k=$1; shift
   echo "========== rrf_k=$k =========="
-  "$PY" "$EXP/lib/检索离线评测.py" --src "$EXP/src" --kb "$EXP/kb/中国旅游集团" \
+  "$PY" "$EXP/lib/检索离线评测.py" --src "$EXP/src" --kb "$EXP/kb/acme-travel" \
     --state "$EXP/state/kb" --set "$SET" --config "$EXP/配置/hybrid-rrf-k$k.json" \
     --out "$EXP/results/k$k.json" "$@" | tee "$EXP/results/k$k.txt"
 }

@@ -18,8 +18,8 @@
 
 证据：
 
-- [vectors.py:1](../src/wen_ai_workspace/knowledge/vectors.py:1)：单进程约束说明。
-- [vectors.py:202](../src/wen_ai_workspace/knowledge/vectors.py:202)：实际打开方式。
+- [vectors.py:1](../src/devpilot/knowledge/vectors.py:1)：单进程约束说明。
+- [vectors.py:202](../src/devpilot/knowledge/vectors.py:202)：实际打开方式。
 - [verification.md:127](verification.md:127)：第二进程打开失败的历史记录；下一行说明 Milvus Lite 3.x 的数据库本身为目录。
 - [spike_milvus_features.py:250](../eval/脚本/lib/spike_milvus_features.py:250)：第二进程文件锁验证脚本。
 
@@ -33,7 +33,7 @@
 - 管理端增量构建、重建、删除和 `reconcile()` 同样要服从唯一执行器或同一写入锁；仅移除 `maybe_reindex()` 不足以串行化所有写入口。
 - 重建入口应在本次低内存方案中明确限制；不能由任务失败自动触发全量重建。
 
-相关入口：[retrieval.py:174](../src/wen_ai_workspace/knowledge/retrieval.py:174)、[admin.py:210](../src/wen_ai_workspace/api/admin.py:210)、[vectors.py:373](../src/wen_ai_workspace/knowledge/vectors.py:373)、[vectors.py:430](../src/wen_ai_workspace/knowledge/vectors.py:430)。已有 lifespan 包装见 [bridge.py:129](../src/wen_ai_workspace/knowledge/bridge.py:129)，注册点见 [server.py:348](../src/wen_ai_workspace/api/server.py:348)。
+相关入口：[retrieval.py:174](../src/devpilot/knowledge/retrieval.py:174)、[admin.py:210](../src/devpilot/api/admin.py:210)、[vectors.py:373](../src/devpilot/knowledge/vectors.py:373)、[vectors.py:430](../src/devpilot/knowledge/vectors.py:430)。已有 lifespan 包装见 [bridge.py:129](../src/devpilot/knowledge/bridge.py:129)，注册点见 [server.py:348](../src/devpilot/api/server.py:348)。
 
 ### 2. 永久的内容 SHA 唯一约束会漏掉合法的再次更新
 
@@ -64,13 +64,13 @@
 
 ### 4. 现有 index_document 不能直接满足安全替换
 
-[index_document():472](../src/wen_ai_workspace/knowledge/vectors.py:472) 当前在第 487 行先 `delete_path()`，第 499 行才调用 embedding。如果模型超时，旧切片已经被删除；多批插入中途失败也会留下不完整的新版本。
+[index_document():472](../src/devpilot/knowledge/vectors.py:472) 当前在第 487 行先 `delete_path()`，第 499 行才调用 embedding。如果模型超时，旧切片已经被删除；多批插入中途失败也会留下不完整的新版本。
 
 仅改成“先插入、再删除”仍不充分：
 
 - 不能在插入后调用当前按路径删除的 `delete_path()`，否则新旧都会被删。
 - Milvus 与 SQLite 账本之间没有一个共同的 ACID 事务。
-- [retrieval.py:187](../src/wen_ai_workspace/knowledge/retrieval.py:187) 的过滤表达式对账本不存在的路径使用命中自身的 SHA 作为默认值，因而会放行首次建库时尚未发布的部分切片。
+- [retrieval.py:187](../src/devpilot/knowledge/retrieval.py:187) 的过滤表达式对账本不存在的路径使用命中自身的 SHA 作为默认值，因而会放行首次建库时尚未发布的部分切片。
 - `fresh_doc_shas()` 读取账本失败返回空字典，也会触发相同的放行行为。
 - 三路检索分开调用，索引切换可能发生在两路之间；不能只给 writer 加锁，而不定义读侧版本快照。
 
@@ -84,17 +84,17 @@
 
 读侧必须严格要求账本存在且 SHA 匹配；账本读取失败走明确降级。读侧对三路召回与 active 清单读取采用一致的锁/快照边界，写侧的插入、激活与清理不能穿插其中。embedding 网络调用不占用发布锁。若单文档写入锁太长，应先限制单文档块数，再讨论更复杂的版本发布机制。
 
-还要核对原文版本：[retrieval.py:254](../src/wen_ai_workspace/knowledge/retrieval.py:254) 当前按旧向量的行号读取当前镜像，并在第 264 行重新读取文件计算 SHA。更新等待期间可能出现“旧切片排序、新正文引用”。应复用一次 raw 读取，比较 `sha256(raw) == hit.doc_sha` 后再生成摘要和行号；不匹配时丢弃并按已定义策略降级，不能把新原文 SHA 贴给旧命中。
+还要核对原文版本：[retrieval.py:254](../src/devpilot/knowledge/retrieval.py:254) 当前按旧向量的行号读取当前镜像，并在第 264 行重新读取文件计算 SHA。更新等待期间可能出现“旧切片排序、新正文引用”。应复用一次 raw 读取，比较 `sha256(raw) == hit.doc_sha` 后再生成摘要和行号；不匹配时丢弃并按已定义策略降级，不能把新原文 SHA 贴给旧命中。
 
 上述协议提供可重试的应用层发布，不应在说明里宣称 SQLite 事务能原子覆盖 Milvus。故障注入测试必须覆盖写入前、部分写入、账本提交前后、清理前后和任务确认之前。
 
 ### 5. 队列可访问不代表向量账本也可访问
 
-账本当前固定在 `KB_STATE/vectors-meta.sqlite3`，不是 `KB_STATE/vectors/` 内，见 [vectors.py:39](../src/wen_ai_workspace/knowledge/vectors.py:39)。原权限问题并不会因为只新增共享任务库就自动解决。`_meta_db()` 还是会建表的可写连接，不能作为 exporter 的只读比较接口。
+账本当前固定在 `KB_STATE/vectors-meta.sqlite3`，不是 `KB_STATE/vectors/` 内，见 [vectors.py:39](../src/devpilot/knowledge/vectors.py:39)。原权限问题并不会因为只新增共享任务库就自动解决。`_meta_db()` 还是会建表的可写连接，不能作为 exporter 的只读比较接口。
 
 建议：
 
-- 队列使用独立配置 `KB_INDEX_TASK_DB`，例如 `/var/lib/kb-mcp-status/indexing/index-tasks.sqlite3`。
+- 队列使用独立配置 `KB_INDEX_TASK_DB`，例如 `/var/lib/devpilot-status/indexing/index-tasks.sqlite3`。
 - 为向量账本增加独立配置 `KB_VECTOR_META_DB`，或提供由唯一 writer 发布的只读摘要；不要通过移动整个 `KB_STATE` 或放开 vectors 目录解决权限。
 - 如直接共享账本，exporter 必须用真正的只读连接；账本不存在、首次初始化、损坏、无权限应分别处理。只有确认未初始化时才能按空账本处理；未知错误必须失败。
 - 明确初始化与旧账本迁移步骤，不在普通只读 status 命令中创建数据库或运行 schema 迁移。
@@ -126,13 +126,13 @@
 
 当前 embedding 虽然每批 10 条请求，但 `index_document()` 仍一次为整篇构建 rows 并收集全部向量，`VectorStore` 还缓存已打开的公司 client。服务器总内存 1.6G 不等于服务可用 1.6G：[kb-mcp.service:31](../ops/linux/kb-mcp.service:31) 的仓库配置为 MemoryMax=512M，实际运行配置本次未核查。
 
-应提供批大小、速率、最大文档/块数、重试等待、客户端/collection 驻留边界，并为在线查询保留资源。首次为个人项目建立 collection 可以逐文档 bootstrap；这与删除已有索引后全量重建不同。
+应提供批大小、速率、最大文档/块数、重试等待、客户端/collection 驻留边界，并为在线查询保留资源。首次为personal建立 collection 可以逐文档 bootstrap；这与删除已有索引后全量重建不同。
 
 ### 8. 空目录、空 collection、不可用状态必须分开
 
 `exists()` 只检查 index.db 路径存在；`available()` 只要 client 打开成功就返回 True，可能在没有 collection 时创建空库；`maybe_reindex()` 又用 exists 判断是否允许消费脏标记。
 
-证据：[vectors.py:190](../src/wen_ai_workspace/knowledge/vectors.py:190)、[vectors.py:202](../src/wen_ai_workspace/knowledge/vectors.py:202)、[vectors.py:343](../src/wen_ai_workspace/knowledge/vectors.py:343)。
+证据：[vectors.py:190](../src/devpilot/knowledge/vectors.py:190)、[vectors.py:202](../src/devpilot/knowledge/vectors.py:202)、[vectors.py:343](../src/devpilot/knowledge/vectors.py:343)。
 
 Milvus Lite 3.x 的正常数据库就是目录，因此不能改成 `index.db.is_file()`。应由唯一 owner 查询别名/collection 是否存在、schema/维度是否兼容、是否已加载，再标识 ready、uninitialized、unavailable、needs_migration。
 
@@ -142,7 +142,7 @@ CLI 的入队与 status 不打开 Milvus，只读取共享状态。首次建库�
 
 当前 chunks 的主键只有 chunk_id，而 chunk_id 由 path、doc_sha 和起始行生成，没有 company。两家公司恰好同路径同内容会产生相同 ID，在共享 chunks 账本里冲突，虽然 Milvus collection 是分公司的。
 
-证据：[vectors.py:53](../src/wen_ai_workspace/knowledge/vectors.py:53)、[vectors.py:493](../src/wen_ai_workspace/knowledge/vectors.py:493)。建议账本采用 `(company, chunk_id)` 主键，并纳入迁移与测试。
+证据：[vectors.py:53](../src/devpilot/knowledge/vectors.py:53)、[vectors.py:493](../src/devpilot/knowledge/vectors.py:493)。建议账本采用 `(company, chunk_id)` 主键，并纳入迁移与测试。
 
 另外，`zero_chunks`、`sensitive_only` 目前存入 skipped 表，未保留源 SHA。按 docs 账本直接比较，它们会反复表现为“未索引”。需要保存已处理 SHA 和明确 outcome，避免每轮重新排队；从正常文档变成这些内容时，要撤回旧 active 版本并清理旧切片，不能继续显示旧知识。日志只记录安全原因码和数量。
 
@@ -150,10 +150,10 @@ CLI 的入队与 status 不打开 Milvus，只读取共享状态。首次建库�
 
 已经核对的当前行为：
 
-- [export.py:81](../src/wen_ai_workspace/knowledge/export.py:81) 有每公司 bridge.lock；[export.py:255](../src/wen_ai_workspace/knowledge/export.py:255) 在外层还持有同步器的仓库锁。应复用这些边界，而不是另造相互不协调的导出锁。
-- [export.py:164](../src/wen_ai_workspace/knowledge/export.py:164) 遍历并逐文件原子替换镜像，未先比较旧 SHA；每个成功复制的文档都会计入 copied。因此 copied 是成功导出数量，不是变更数量，也没有整个目录树的原子快照。
-- [export.py:188](../src/wen_ai_workspace/knowledge/export.py:188) 已经在扫描不完整或读取失败时禁止删除旧镜像；这项保护应保留并扩展到 delete 任务，不能在新差异比较中绕过。
-- [export.py:199](../src/wen_ai_workspace/knowledge/export.py:199) 将 complete 写入状态并返回；[export.py:258](../src/wen_ai_workspace/knowledge/export.py:258) 的 main 没有检查该返回值，还在 mark_dirty 外层直接 `except Exception: pass`。只修改 mark_dirty 的内部 warning 不够。
+- [export.py:81](../src/devpilot/knowledge/export.py:81) 有每公司 bridge.lock；[export.py:255](../src/devpilot/knowledge/export.py:255) 在外层还持有同步器的仓库锁。应复用这些边界，而不是另造相互不协调的导出锁。
+- [export.py:164](../src/devpilot/knowledge/export.py:164) 遍历并逐文件原子替换镜像，未先比较旧 SHA；每个成功复制的文档都会计入 copied。因此 copied 是成功导出数量，不是变更数量，也没有整个目录树的原子快照。
+- [export.py:188](../src/devpilot/knowledge/export.py:188) 已经在扫描不完整或读取失败时禁止删除旧镜像；这项保护应保留并扩展到 delete 任务，不能在新差异比较中绕过。
+- [export.py:199](../src/devpilot/knowledge/export.py:199) 将 complete 写入状态并返回；[export.py:258](../src/devpilot/knowledge/export.py:258) 的 main 没有检查该返回值，还在 mark_dirty 外层直接 `except Exception: pass`。只修改 mark_dirty 的内部 warning 不够。
 - [bootstrap-root.sh:105](../ops/linux/legacy/bootstrap-root.sh:105) 定义的是 agentops 的 systemd 用户级 oneshot 服务，两个 ExecStart 依次运行 status_snapshot 和 export_library。发布包装由 [build_release.py:18](../scripts/build_release.py:18) 生成，并使用 runpy 执行 export 模块，不吞掉模块异常。以上是仓库定义，未核查线上有效配置。
 
 入队错误返回非 0 是必要条件：应移除原调用点吞错，确保 CLI 异常/退出码传到该用户级 unit，并决定多公司中一家公司失败时是否继续处理其他公司、最终如何汇总非 0。库函数 run 是否保留 incomplete 报告返回值，与 CLI 如何将不完整状态映射成失败，需要分开定义；不能继续把不完整导出视为完整同步。
@@ -162,7 +162,7 @@ CLI 的入队与 status 不打开 Milvus，只读取共享状态。首次建库�
 
 导出、镜像文件树和 SQLite 任务库之间没有共同事务。应在完整导出后构建经过检索可见性筛选的清单，事务性写入本轮期望状态和任务；导出中断、读取失败、扫描截断不能解释成文档删除。已更新镜像但队列未提交时，下一轮必须自动补上。library 状态已经先写出的情况下，还必须明确记录入队失败，不能留下只有 exported 成功的整体健康信号。
 
-镜像导出当前使用未限制 allowed_projects 的 Knowledge，company_info 主要参与入库审核逻辑，并不等于输出的每篇 Markdown 都可检索。任务的可见集合应沿用登记公司/项目规则，排除待审资料、运行元数据和不应检索的目录；不要为了索引过滤而破坏审核系统仍需要的镜像内容。消费者使用公司完整登记范围，不继承触发某次检索的个人 scope。`Knowledge._notes()` 默认有 2000 个条目的预算，且通过 scan_state 标记 incomplete，见 [core.py:157](../src/wen_ai_workspace/knowledge/core.py:157)。不应在忽略 incomplete 的情况下执行“账本减去扫描集合”的删除对账。
+镜像导出当前使用未限制 allowed_projects 的 Knowledge，company_info 主要参与入库审核逻辑，并不等于输出的每篇 Markdown 都可检索。任务的可见集合应沿用登记公司/项目规则，排除待审资料、运行元数据和不应检索的目录；不要为了索引过滤而破坏审核系统仍需要的镜像内容。消费者使用公司完整登记范围，不继承触发某次检索的个人 scope。`Knowledge._notes()` 默认有 2000 个条目的预算，且通过 scan_state 标记 incomplete，见 [core.py:157](../src/devpilot/knowledge/core.py:157)。不应在忽略 incomplete 的情况下执行“账本减去扫描集合”的删除对账。
 
 现有 [test_export.py:51](../tests/test_export.py:51) 已覆盖读取错误时保留旧镜像，应继续通过；还需新增 CLI/子进程返回码测试，因为仅测试 run 抛错不能证明 systemd 入口最终得到非 0。
 
@@ -188,9 +188,9 @@ CLI 的入队与 status 不打开 Milvus，只读取共享状态。首次建库�
 
 本次用户提供的预期补数路径为：
 
-- `项目/TMC3.0/需求规格/Net8接口登录鉴权补齐-20261111.md`
-- `项目/TMC3.0/故障案例/tmcapi-net8-迁移prod行为差分修复.md`
-- `项目/TMC3.0/故障案例/INV-20261124-Net8-WebApi全量功能一致性差分.md`
+- `项目/order-core/需求规格/Net8接口登录鉴权补齐-20261111.md`
+- `项目/order-core/故障案例/orderapi-net8-迁移prod行为差分修复.md`
+- `项目/order-core/故障案例/INV-20261124-Net8-WebApi全量功能一致性差分.md`
 
 这三篇是此次期望补数集合，不应写成“线上一定只差 3 篇”的程序断言。本次未访问服务器运行环境，无法确认该集合是否仍是当前完整差异。正确验收应是 dry-run 清单与预期核对一致；出现额外差异时展示原因，而不是强行裁剪成三篇。
 
@@ -259,4 +259,4 @@ status 至少输出：
 
 本次仅新增 `docs/index-tasks-plan-review.md`，记录审核结论、代码证据、修订建议、测试矩阵与部署边界。业务代码、现有部署材料及工作区原有未跟踪文件均未修改；未提交、未推送、未部署。
 
-知识库定位已使用脱敏 origin；当前授权公司返回本仓库项目 unknown，未猜测为 TMC3.0，也未访问其他公司。共享知识原文 `共享知识/开发规范/数据库通用规范.md:33–36` 仅作为迁移、回滚与日志约束的参考；本方案的具体结论来自本地代码与上述实验。当前没有适用项目历史案例被核实；这不代表没有历史知识。遵守本次不修改服务器的要求，没有发起知识入库或保存。
+知识库定位已使用脱敏 origin；当前授权公司返回本仓库项目 unknown，未猜测为 order-core，也未访问其他公司。共享知识原文 `共享知识/开发规范/数据库通用规范.md:33–36` 仅作为迁移、回滚与日志约束的参考；本方案的具体结论来自本地代码与上述实验。当前没有适用项目历史案例被核实；这不代表没有历史知识。遵守本次不修改服务器的要求，没有发起知识入库或保存。

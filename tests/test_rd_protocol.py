@@ -7,10 +7,10 @@ import sqlite3
 
 import pytest
 
-from wen_ai_workspace.rd import ConflictError, RdStore
-from wen_ai_workspace.rd.storage import NODE_NAMES, SCHEMA_VERSION
+from devpilot.rd import ConflictError, RdStore
+from devpilot.rd.storage import NODE_NAMES, SCHEMA_VERSION
 
-COMPANY = "个人项目"
+COMPANY = "personal"
 PROJECT = "demo"
 EMPLOYEE = "employee-demo"
 
