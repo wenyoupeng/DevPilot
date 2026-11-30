@@ -1,8 +1,8 @@
 {
-  "name": "wen-kb-eval",
+  "name": "devpilot-eval",
   "version": "1.0.0",
   "private": true,
-  "description": "Wen 知识库 MCP 检索与 Agent 端到端本地评测（Promptfoo）",
+  "description": "DevPilot 知识库 MCP 检索与 Agent 端到端本地评测（Promptfoo）",
   "devDependencies": {
     "promptfoo": "0.124.1"
   }

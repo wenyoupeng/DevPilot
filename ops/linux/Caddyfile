@@ -2,13 +2,13 @@
     admin off
     auto_https disable_redirects
     skip_install_trust
-    default_sni 39.105.127.172
+    default_sni demo.example.com
     servers {
         protocols h1 h2
     }
 }
 
-https://39.105.127.172 {
+https://demo.example.com {
     tls {
         issuer acme {
             dir https://acme-v02.api.letsencrypt.org/directory

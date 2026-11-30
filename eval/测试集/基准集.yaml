@@ -164,7 +164,7 @@
     arguments:
       query: ZCTravelBudgetMod不存在单号假成功
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
     kind: hit
     source_candidate: C-0012
   assert:
@@ -190,7 +190,7 @@
     arguments:
       query: PickInfo非法JSON数组返回500
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
     kind: hit
     source_candidate: C-0014
   assert:
@@ -216,7 +216,7 @@
     arguments:
       query: PII加密配置层不生效排查
       limit: 10
-    expected_path: 项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md
+    expected_path: 项目/channel-integration/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md
     kind: hit
     source_candidate: C-0016
   assert:
@@ -235,14 +235,14 @@
     checkpoints:
     - PII加密配置层不生效排查
 - id: R-010
-  description: 检索命中：TMC订单推送商旅报单接口的改造 e+人需求
+  description: 检索命中：AcmeTravel订单推送商旅报单接口的改造 e+人需求
   vars:
-    query: TMC订单推送商旅报单接口的改造 e+人需求
+    query: AcmeTravel订单推送商旅报单接口的改造 e+人需求
     tool: kb_search
     arguments:
-      query: TMC订单推送商旅报单接口的改造 e+人需求
+      query: AcmeTravel订单推送商旅报单接口的改造 e+人需求
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     source_candidate: C-0021
   assert:
@@ -259,7 +259,7 @@
       实际:'+(m[0]&&m[0].path)})
   metadata:
     checkpoints:
-    - TMC订单推送商旅报单接口的改造
+    - AcmeTravel订单推送商旅报单接口的改造
     - e+人需求
 - id: R-011
   description: 检索命中：全产品线用车报表字段异常
@@ -401,7 +401,7 @@
     arguments:
       query: Net8旧视图缺ViewStart被Layout包装
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
     kind: hit
     source_candidate: C-0047
   assert:
@@ -427,7 +427,7 @@
     arguments:
       query: Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-002-Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-002-Net8坏Dao静默缓存与JavaScriptSerializer嵌套类型缺陷.md
     kind: hit
     source_candidate: C-0050
   assert:
@@ -453,7 +453,7 @@
     arguments:
       query: Net8配送订单status占位符未解析
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
     kind: hit
     source_candidate: C-0057
   assert:
@@ -479,7 +479,7 @@
     arguments:
       query: 服务费结转已入账未进账单
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     source_candidate: C-0066
   assert:
@@ -505,7 +505,7 @@
     arguments:
       query: 酒店属性黑白名单 需求规格说明
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     source_candidate: C-0075
   assert:
@@ -600,7 +600,7 @@
     arguments:
       query: 酒店黑白名单屏蔽
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md
     forbidden_path: 共享知识/PII加解密/PII加解密接入指南.md
     kind: guard
   assert:
@@ -795,7 +795,7 @@
     arguments:
       query: BUG-20261020-002
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
     kind: hit
     source_candidate: C-0015
   assert:
@@ -819,7 +819,7 @@
     arguments:
       query: TRB-20261020-001
       limit: 10
-    expected_path: 项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md
+    expected_path: 项目/channel-integration/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md
     kind: hit
     source_candidate: C-0017
   assert:
@@ -843,7 +843,7 @@
     arguments:
       query: PII DDL标注与生产实际不符
       limit: 10
-    expected_path: 项目/Docking/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md
+    expected_path: 项目/channel-integration/故障案例/TRB-20261020-002-PII-DDL标注与生产实际不符.md
     kind: hit
     source_candidate: C-0019
   assert:
@@ -860,14 +860,14 @@
     checkpoints:
     - PII DDL标注与生产实际不符
 - id: R-039
-  description: 检索命中：中行对账PII字段不回显
+  description: 检索命中：示例银行对账PII字段不回显
   vars:
-    query: 中行对账明细PII字段不回显
+    query: 示例银行对账明细PII字段不回显
     tool: kb_search
     arguments:
-      query: 中行对账明细PII字段不回显
+      query: 示例银行对账明细PII字段不回显
       limit: 10
-    expected_path: 项目/finance/故障案例/BUG-20261013-002-中行对账明细PII字段不回显.md
+    expected_path: 项目/finance/故障案例/BUG-20261013-002-示例银行对账明细PII字段不回显.md
     kind: hit
     source_candidate: C-0028
   assert:
@@ -882,7 +882,7 @@
     value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+' 实际:'+(m[0]&&m[0].path)})
   metadata:
     checkpoints:
-    - 中行对账明细PII字段不回显
+    - 示例银行对账明细PII字段不回显
 - id: R-040
   description: 检索命中：欠款报表客户单位下拉为空
   vars:
@@ -987,7 +987,7 @@
     arguments:
       query: Net8页面JSON请求体绑定缺失
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md
     kind: hit
     source_candidate: C-0052
   assert:
@@ -1011,7 +1011,7 @@
     arguments:
       query: Net8退票异常订单计数差3
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     source_candidate: C-0054
   assert:
@@ -1035,7 +1035,7 @@
     arguments:
       query: Net8任务中心执行失败NoFonts
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+    expected_path: 项目/order-core/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
     kind: hit
     source_candidate: C-0060
   assert:
@@ -1059,7 +1059,7 @@
     arguments:
       query: Net8缺DengBao GetMemberLevels接口
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md
+    expected_path: 项目/order-core/故障案例/BUG-20261021-003-Net8缺DengBao-GetMemberLevels接口.md
     kind: hit
     source_candidate: C-0063
   assert:
@@ -1083,7 +1083,7 @@
     arguments:
       query: TRB 生成账单超过30分钟排查手册
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     source_candidate: C-0068
   assert:
@@ -1107,7 +1107,7 @@
     arguments:
       query: REQ-20260722-001
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md
+    expected_path: 项目/order-core/需求规格/REQ-20260722-001-税率税额.md
     kind: hit
     source_candidate: C-0069
   assert:
@@ -1131,7 +1131,7 @@
     arguments:
       query: Net8菜单整链缺口补齐
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md
+    expected_path: 项目/order-core/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md
     kind: hit
     source_candidate: C-0071
   assert:
@@ -1155,7 +1155,7 @@
     arguments:
       query: 税率税额前端入口SQL整理
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额前端入口SQL整理.md
     kind: hit
     source_candidate: C-0073
   assert:
@@ -1179,7 +1179,7 @@
     arguments:
       query: 税率税额接口文档
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     source_candidate: C-0074
   assert:
@@ -1203,7 +1203,7 @@
     arguments:
       query: 黑白名单 机酒增加仅屏蔽、仅展示功能 测试用例
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/黑白名单（机酒增加仅屏蔽、仅展示功能）测试用例.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/黑白名单（机酒增加仅屏蔽、仅展示功能）测试用例.md
     kind: hit
     source_candidate: C-0077
   assert:
@@ -1308,7 +1308,7 @@
     query: 窗口读取NoFonts
     tool: kb_read
     arguments:
-      path: 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+      path: 项目/order-core/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
       start_line: 10
       line_count: 5
     kind: read
@@ -1322,7 +1322,7 @@
     query: 读取NoFonts案例
     tool: kb_read
     arguments:
-      path: 项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
+      path: 项目/order-core/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md
       start_line: 1
       line_count: 15
     expected_term: No fonts

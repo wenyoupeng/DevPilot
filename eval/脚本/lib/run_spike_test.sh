@@ -7,7 +7,7 @@ set -a
 . /var/lib/kb-eval/work/.env
 set +a
 exec venv/bin/python spike_milvus_lite.py \
-  --kb '/var/lib/kb-mcp-library/中国旅游集团' \
+  --kb '/var/lib/devpilot/library/acme-travel' \
   --set '/var/lib/kb-eval/work/sets/检索基准-v3-test.json' \
   --db '/var/lib/kb-eval/milvus-spike/spike-test.db' \
   "$@"

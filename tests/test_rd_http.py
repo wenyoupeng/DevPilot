@@ -7,14 +7,14 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from wen_ai_workspace.api.admin import AdminWeb
-from wen_ai_workspace.api.rd import authorize_rd_project
-from wen_ai_workspace.auth.store import AuthStore
-from wen_ai_workspace.rd import RdStore
-from wen_ai_workspace.rd.artifacts import ArtifactStore
+from devpilot.api.admin import AdminWeb
+from devpilot.api.rd import authorize_rd_project
+from devpilot.auth.store import AuthStore
+from devpilot.rd import RdStore
+from devpilot.rd.artifacts import ArtifactStore
 
 ORIGIN = "http://127.0.0.1"
-PERSONAL = "个人项目"
+PERSONAL = "personal"
 PASSWORD = "Synthetic-RD-Demo-Password-2026"
 RD = "/api/admin/rd/"
 
@@ -27,7 +27,7 @@ def rd_app(tmp_path, monkeypatch):
     monkeypatch.setenv("KB_RD_ROOT", str(tmp_path / "rd"))
     monkeypatch.setenv("KB_SKILLS_OUTBOX", str(tmp_path / "skills-outbox"))
     monkeypatch.delenv("KB_SKILLS_REQUIRE_PINNED", raising=False)
-    monkeypatch.setattr("wen_ai_workspace.rd.catalog._executor_options", lambda: [])
+    monkeypatch.setattr("devpilot.rd.catalog._executor_options", lambda: [])
     auth = AuthStore(tmp_path / "state", tmp_path / "unused.json")
     platform = auth.create_user("rd_platform", PASSWORD, "admin")
     actor = auth.identity(platform)
@@ -40,7 +40,7 @@ def rd_app(tmp_path, monkeypatch):
     auth.create_user("rd_owner", PASSWORD, "owner", PERSONAL, actor)
     auth.create_user("rd_backup_owner", PASSWORD, "owner", PERSONAL, actor)
     auth.create_user("rd_member", PASSWORD, "viewer", PERSONAL, actor)
-    auth.create_user("rd_other_owner", PASSWORD, "owner", "中国旅游集团", actor)
+    auth.create_user("rd_other_owner", PASSWORD, "owner", "acme-travel", actor)
     web = AdminWeb(
         None, auth, {}, contextvars.ContextVar("role"), ORIGIN, lambda: {}, None, contextvars.ContextVar("principal")
     )
@@ -68,7 +68,7 @@ async def test_rd_routes_require_personal_owner_and_csrf(rd_app):
         assert (await browser.get(RD + "options")).status_code == 401
         for username, company in [
             ("rd_member", PERSONAL),
-            ("rd_other_owner", "中国旅游集团"),
+            ("rd_other_owner", "acme-travel"),
             ("rd_platform", PERSONAL),
         ]:
             headers = await login(browser, username, company)
@@ -79,7 +79,7 @@ async def test_rd_routes_require_personal_owner_and_csrf(rd_app):
         response = await browser.get(RD + "employees")
         assert response.status_code == 200, response.text
         assert response.json() == {"employees": [], "projects": [{"id": project_id, "name": "演示项目"}]}
-        assert (await browser.get(RD + "employees", params={"knowledge_path": "中国旅游集团"})).status_code == 403
+        assert (await browser.get(RD + "employees", params={"knowledge_path": "acme-travel"})).status_code == 403
         assert (
             await browser.post(RD + "employees", headers={"Origin": ORIGIN}, json={"project_id": project_id})
         ).status_code == 403
@@ -104,7 +104,7 @@ async def test_detected_options_and_defaults_work_without_saving_platform_first(
             "projects": [{"id": project_id, "default_branch": "main", "checks": [{"commands": checks}]}],
         }
 
-    monkeypatch.setattr("wen_ai_workspace.api.rd.discover_catalog", catalog)
+    monkeypatch.setattr("devpilot.api.rd.discover_catalog", catalog)
     monkeypatch.setattr(web.skills, "listing", lambda *args, **kw: {"items": [{"slug": "review"}]})
     async with client(web) as browser:
         headers = await login(browser, "rd_owner")
@@ -297,7 +297,7 @@ async def test_account_git_project_rows_probe_and_pull_are_project_scoped(rd_app
 
         auth.configure_git_aliases("rd_owner", PERSONAL, {"演示项目": ["git@example.invalid:team/sample.git"]})
         monkeypatch.setattr(
-            "wen_ai_workspace.rd.sources.probe_remote",
+            "devpilot.rd.sources.probe_remote",
             lambda url, remote: {
                 "ok": True,
                 "empty": False,
@@ -318,7 +318,7 @@ async def test_account_git_project_rows_probe_and_pull_are_project_scoped(rd_app
         def failed_clone(root, project, url, remote):
             raise RuntimeError("SSH 认证失败")
 
-        monkeypatch.setattr("wen_ai_workspace.rd.sources.ensure_clone", failed_clone)
+        monkeypatch.setattr("devpilot.rd.sources.ensure_clone", failed_clone)
         response = await browser.post(
             "/api/admin/git-projects/pull", headers=headers, json={"name": PERSONAL, "project": "演示项目"}
         )

@@ -24,7 +24,7 @@
 2. 使用新代码离线输出清单，所有参数均指定真实运行目录：
 
    ```powershell
-   python -m wen_ai_workspace.auth.migrate --state STATE --jobs JOBS --employees EMPLOYEES --outbox OUTBOX --inbox INBOX
+   python -m devpilot.auth.migrate --state STATE --jobs JOBS --employees EMPLOYEES --outbox OUTBOX --inbox INBOX
    ```
 
 3. 准备并明确确认 JSON 映射。`inventory_sha256` 必须来自停止服务后的清单。列出全部旧账号及新账号；每家登记公司必须有启用负责人。旧管理员保留平台身份，每份私有数据的 `(owner, company)` 都必须列出目标。测试数据迁给单独停用的公司账号。

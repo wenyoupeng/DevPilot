@@ -1,0 +1,41 @@
+[Unit]
+Description=Reviewed skills publication to the dedicated private Gitee repository
+After=network-online.target devpilot.service
+Wants=network-online.target
+
+[Service]
+User=kb-skills-sync
+Group=kb-skills-sync
+SupplementaryGroups=kb-skills
+WorkingDirectory=/var/lib/devpilot/skills-sync
+Environment=HOME=/var/lib/devpilot/skills-sync
+Environment=GIT_CONFIG_GLOBAL=/etc/kb-skills-sync/gitconfig
+Environment=DEVPILOT_SKILLS_SYNC_ROOT=/var/lib/devpilot/skills-sync
+Environment=DEVPILOT_SKILLS_OUTBOX=/var/lib/devpilot/skills-outbox
+Environment=DEVPILOT_SKILLS_REQUIRE_PINNED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/devpilot
+ExecStart=/opt/devpilot/venv/bin/python -m devpilot.skills.sync
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/devpilot/skills-sync /var/lib/devpilot/skills-outbox
+InaccessiblePaths=/var/lib/devpilot /var/lib/kb-ai-secrets /var/lib/devpilot/ai-queue /var/lib/devpilot/ai-run /var/lib/devpilot/inbox /etc/devpilot /opt/devpilot
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=384M
+LimitFSIZE=1G
+TasksMax=32
+TimeoutStopSec=200
+
+[Install]
+WantedBy=multi-user.target

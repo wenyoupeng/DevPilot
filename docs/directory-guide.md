@@ -44,17 +44,17 @@
 | `ops/windows/` | 本机 SSH、CLI 登录与知识库计划任务工具。 |
 | `scripts/` | 开发、打包与验证入口。 |
 | `src/` | 应用源码。 |
-| `src/wen_ai_workspace/` | 可安装应用包。 |
-| `src/wen_ai_workspace/ai/` | HTTP 推理、重试、任务队列与证据校验。 |
-| `src/wen_ai_workspace/api/` | MCP、后台 HTTP 与登录验证的 SSE 接口。 |
-| `src/wen_ai_workspace/auth/` | SQLite 账号与授权。 |
-| `src/wen_ai_workspace/clients/` | 对应模块的实现与资源。 |
-| `src/wen_ai_workspace/employees/` | 对应模块的实现与资源。 |
-| `src/wen_ai_workspace/knowledge/` | 受限文档读写和镜像桥接。 |
-| `src/wen_ai_workspace/proxy/` | 对应模块的实现与资源。 |
-| `src/wen_ai_workspace/skills/` | 对应模块的实现与资源。 |
-| `src/wen_ai_workspace/sync/` | 独立 Git 知识库协作同步。 |
-| `src/wen_ai_workspace/web/` | 随包分发的静态前端。 |
+| `src/devpilot/` | 可安装应用包。 |
+| `src/devpilot/ai/` | HTTP 推理、重试、任务队列与证据校验。 |
+| `src/devpilot/api/` | MCP、后台 HTTP 与登录验证的 SSE 接口。 |
+| `src/devpilot/auth/` | SQLite 账号与授权。 |
+| `src/devpilot/clients/` | 对应模块的实现与资源。 |
+| `src/devpilot/employees/` | 对应模块的实现与资源。 |
+| `src/devpilot/knowledge/` | 受限文档读写和镜像桥接。 |
+| `src/devpilot/proxy/` | 对应模块的实现与资源。 |
+| `src/devpilot/skills/` | 对应模块的实现与资源。 |
+| `src/devpilot/sync/` | 独立 Git 知识库协作同步。 |
+| `src/devpilot/web/` | 随包分发的静态前端。 |
 | `tests/` | 隔离临时数据的自动化测试。 |
 | `tools/` | 对应模块的实现与资源。 |
 
@@ -254,7 +254,7 @@
 | [.gitattributes](../.gitattributes) | 统一文本换行和二进制属性。 |
 | [.gitignore](../.gitignore) | 排除秘密、运行状态和生成文件。 |
 | [AGENTS.md](../AGENTS.md) | 项目协作规范。 |
-| [DESIGN.md](../DESIGN.md) | 文序知识工作台 — 设计系统。 |
+| [DESIGN.md](../DESIGN.md) | DevPilot知识工作台 — 设计系统。 |
 | [PRODUCT.md](../PRODUCT.md) | Product。 |
 | [README.md](../README.md) | 项目入口、模块分工和开发方式。 |
 | [config/README.md](../config/README.md) | 配置示例。 |
@@ -329,20 +329,20 @@
 | [ops/linux/install-server-cron.py](../ops/linux/install-server-cron.py) | 只更新当前用户的知识库同步计划，保留其他定时任务。 |
 | [ops/linux/install-server.sh](../ops/linux/install-server.sh) | 安装独立知识库仓库并运行首次同步。 |
 | [ops/linux/install-skills.sh](../ops/linux/install-skills.sh) | 运维入口：install-skills。 |
-| [ops/linux/kb-ai.service](../ops/linux/kb-ai.service) | 隔离 AI worker；推理走同机 magpie 网关的回环 HTTP 接口。 |
-| [ops/linux/kb-employee.service](../ops/linux/kb-employee.service) | 运维入口：kb-employee。 |
-| [ops/linux/kb-https.service](../ops/linux/kb-https.service) | HTTPS 和证书续期服务模板。 |
-| [ops/linux/kb-mcp-ai.conf](../ops/linux/kb-mcp-ai.conf) | 让公共服务与worker使用同一受保护队列，并禁用旧Bearer。 |
-| [ops/linux/kb-mcp.service](../ops/linux/kb-mcp.service) | 隔离公共 MCP 后端的 systemd 模板。 |
-| [ops/linux/kb-skills-sync.service](../ops/linux/kb-skills-sync.service) | 运维入口：kb-skills-sync。 |
+| [ops/linux/devpilot-ai.service](../ops/linux/devpilot-ai.service) | 隔离 AI worker；推理走同机 magpie 网关的回环 HTTP 接口。 |
+| [ops/linux/devpilot-employee.service](../ops/linux/devpilot-employee.service) | 运维入口：devpilot-employee。 |
+| [ops/linux/devpilot-https.service](../ops/linux/devpilot-https.service) | HTTPS 和证书续期服务模板。 |
+| [ops/linux/devpilot-ai.conf](../ops/linux/devpilot-ai.conf) | 让公共服务与worker使用同一受保护队列，并禁用旧Bearer。 |
+| [ops/linux/devpilot.service](../ops/linux/devpilot.service) | 隔离公共 MCP 后端的 systemd 模板。 |
+| [ops/linux/devpilot-skills-sync.service](../ops/linux/devpilot-skills-sync.service) | 运维入口：devpilot-skills-sync。 |
 | [ops/linux/legacy/bootstrap-root.sh](../ops/linux/legacy/bootstrap-root.sh) | 历史HTTPS/MCP首次引导记录，依赖旧发布布局。 |
-| [ops/linux/legacy/group-organization.py](../ops/linux/legacy/group-organization.py) | 历史知识目录提升至中国旅游集团层级的迁移记录。 |
+| [ops/linux/legacy/group-organization.py](../ops/linux/legacy/group-organization.py) | 历史知识目录提升至acme-travel层级的迁移记录。 |
 | [ops/linux/legacy/upgrade-admin.sh](../ops/linux/legacy/upgrade-admin.sh) | 历史SQLite账号后台升级记录，不作为当前升级入口。 |
 | [ops/linux/legacy/upgrade-ai.sh](../ops/linux/legacy/upgrade-ai.sh) | 历史初版AI队列部署记录，不作为当前升级入口。 |
 | [ops/linux/server-bootstrap.sh](../ops/linux/server-bootstrap.sh) | 初始创建非root SSH账号、追加公钥和检查知识目录权限。 |
 | [ops/linux/upgrade-workspace.sh](../ops/linux/upgrade-workspace.sh) | 备份、迁移并升级现有服务；检查失败时恢复旧版本。 |
-| [ops/linux/wen-proxy-control.service](../ops/linux/wen-proxy-control.service) | 运维入口：wen-proxy-control。 |
-| [ops/linux/wen-proxy-control.socket](../ops/linux/wen-proxy-control.socket) | 运维入口：wen-proxy-control。 |
+| [ops/linux/devpilot-proxy-control.service](../ops/linux/devpilot-proxy-control.service) | 运维入口：devpilot-proxy-control。 |
+| [ops/linux/devpilot-proxy-control.socket](../ops/linux/devpilot-proxy-control.socket) | 运维入口：devpilot-proxy-control。 |
 | [ops/windows/configure-skills-gitee.py](../ops/windows/configure-skills-gitee.py) | Provision the existing local Git credential to the isolated skill sync account. |
 | [ops/windows/install-windows-task.ps1](../ops/windows/install-windows-task.ps1) | 显式指定知识库路径后安装同步计划任务。 |
 | [ops/windows/login-codex.ps1](../ops/windows/login-codex.ps1) | 维护 magpie 网关上游 Codex 账号的登录状态，worker 推理不再直接调用 CLI。 |
@@ -354,7 +354,7 @@
 | [pyproject.toml](../pyproject.toml) | Python 包、依赖版本与测试配置。 |
 | [scripts/build_release.py](../scripts/build_release.py) | 构建源码白名单发布包与带独立SHA256校验的管理员启动器。 |
 | [scripts/check_repository.py](../scripts/check_repository.py) | 扫描暂存区，阻止运行数据和常见凭据进入Git。 |
-| [scripts/configure_password_client.py](../scripts/configure_password_client.py) | 只更新本机wen_kb客户端配置，交互输入密码并保留其他MCP。 |
+| [scripts/configure_password_client.py](../scripts/configure_password_client.py) | 只更新本机devpilot_kb客户端配置，交互输入密码并保留其他MCP。 |
 | [scripts/document_tree.py](../scripts/document_tree.py) | 生成并检查本目录文件说明，防止新增文件遗漏文档。 |
 | [scripts/preview.py](../scripts/preview.py) | 启动仅环回可见的临时测试后台，使用虚构账号和回答。 |
 | [scripts/product_todo_titles.txt](../scripts/product_todo_titles.txt) | 运维入口：product_todo_titles。 |
@@ -366,98 +366,98 @@
 | [scripts/verify_public.py](../scripts/verify_public.py) | 验证公网TLS、MCP工具和认证，保持凭据不输出。 |
 | [scripts/verify_skills_live.py](../scripts/verify_skills_live.py) | Explicit live acceptance: one real model task and one labelled private Gitee release. |
 | [skills-lock.json](../skills-lock.json) | 运维入口：skills-lock。 |
-| [src/wen_ai_workspace/__init__.py](../src/wen_ai_workspace/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/ai/__init__.py](../src/wen_ai_workspace/ai/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/ai/catalog.py](../src/wen_ai_workspace/ai/catalog.py) | Read-only model discovery while the inference worker is idle; no prompt turns. |
-| [src/wen_ai_workspace/ai/chat_completions.py](../src/wen_ai_workspace/ai/chat_completions.py) | Official DeepSeek / Zhipu / custom / magpie Chat Completions, bounded SSE, no tool execution or redirects. |
-| [src/wen_ai_workspace/ai/connection_test.py](../src/wen_ai_workspace/ai/connection_test.py) | Bounded, non-persistent checks using the administrator's current inputs. |
-| [src/wen_ai_workspace/ai/credentials.py](../src/wen_ai_workspace/ai/credentials.py) | Encrypted API credentials. Master key stays outside SQLite and job snapshots. |
-| [src/wen_ai_workspace/ai/custom_endpoint.py](../src/wen_ai_workspace/ai/custom_endpoint.py) | HTTPS endpoints for administrator-configured OpenAI-compatible services. |
-| [src/wen_ai_workspace/ai/deepseek.py](../src/wen_ai_workspace/ai/deepseek.py) | Compatibility entry point for the bounded official DeepSeek transport. |
-| [src/wen_ai_workspace/ai/evidence.py](../src/wen_ai_workspace/ai/evidence.py) | 根据证据与缺失信息生成保守的置信度说明。 |
-| [src/wen_ai_workspace/ai/inbox.py](../src/wen_ai_workspace/ai/inbox.py) | 推理请求收件箱：员工（生产者）和 AI 服务（消费者）之间唯一共享的东西。 |
-| [src/wen_ai_workspace/ai/jobs.py](../src/wen_ai_workspace/ai/jobs.py) | 管理固定SQLite队列、私有会话、事件、配置和任务生命周期。 |
-| [src/wen_ai_workspace/ai/magpie.py](../src/wen_ai_workspace/ai/magpie.py) | Loopback-only endpoint for the co-located magpie inference gateway. |
-| [src/wen_ai_workspace/ai/providers.py](../src/wen_ai_workspace/ai/providers.py) | 校验各引擎配置与历史兼容，绑定凭据版本并控制同引擎重试。 |
-| [src/wen_ai_workspace/ai/worker.py](../src/wen_ai_workspace/ai/worker.py) | 通过统一检索获取章节证据、调用模型并验证原始行号引用。 |
-| [src/wen_ai_workspace/ai/zhipu.py](../src/wen_ai_workspace/ai/zhipu.py) | Official documented text model candidates; this is not an account entitlement list. |
-| [src/wen_ai_workspace/api/__init__.py](../src/wen_ai_workspace/api/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/api/accounts.py](../src/wen_ai_workspace/api/accounts.py) | Control-plane routes and company-scoped account administration. |
-| [src/wen_ai_workspace/api/admin.py](../src/wen_ai_workspace/api/admin.py) | 处理登录、账号管理、AI会话、模型设置和SSE鉴权。 |
-| [src/wen_ai_workspace/api/mcp_transport.py](../src/wen_ai_workspace/api/mcp_transport.py) | Authenticated interactive MCP sessions, alongside legacy stateless calls. |
-| [src/wen_ai_workspace/api/proxy.py](../src/wen_ai_workspace/api/proxy.py) | Admin-only, narrowly scoped access to the local proxy bridge. |
-| [src/wen_ai_workspace/api/reviews.py](../src/wen_ai_workspace/api/reviews.py) | Session-only administration for reviewing knowledge changes; Keys cannot approve. |
-| [src/wen_ai_workspace/api/server.py](../src/wen_ai_workspace/api/server.py) | 注册10个MCP工具、校验连接身份并装配后台服务。 |
-| [src/wen_ai_workspace/api/stream.py](../src/wen_ai_workspace/api/stream.py) | 发送可撤销、可恢复且仅本人可见的流式事件。 |
-| [src/wen_ai_workspace/auth/__init__.py](../src/wen_ai_workspace/auth/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/auth/migrate.py](../src/wen_ai_workspace/auth/migrate.py) | Offline, explicit single-company identity migration. Never run inside the web service. |
-| [src/wen_ai_workspace/auth/store.py](../src/wen_ai_workspace/auth/store.py) | 存储密码哈希、账号、会话及操作审计，立即执行停用和撤销。 |
-| [src/wen_ai_workspace/clients/__init__.py](../src/wen_ai_workspace/clients/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/clients/catalog.py](../src/wen_ai_workspace/clients/catalog.py) | 客户端接入页面、下载规则与版本的唯一内容来源。 |
-| [src/wen_ai_workspace/clients/install.py](../src/wen_ai_workspace/clients/install.py) | 独立本地安装器、公司项目检查与不落盘凭据的HTTPS桥接。 |
-| [src/wen_ai_workspace/employees/__init__.py](../src/wen_ai_workspace/employees/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/employees/boss.py](../src/wen_ai_workspace/employees/boss.py) | Read-only BOSS adapter. No credential replay, captcha solving or account actions. |
-| [src/wen_ai_workspace/employees/browser.py](../src/wen_ai_workspace/employees/browser.py) | Scoped login-page compatibility and a separate browser-side read-only boundary. |
-| [src/wen_ai_workspace/employees/judge.py](../src/wen_ai_workspace/employees/judge.py) | 阶段 1：用大模型给单条职位做判断（工作流，单次调用，不是 Agent）。 |
-| [src/wen_ai_workspace/employees/report.py](../src/wen_ai_workspace/employees/report.py) | Bounded, deterministic recruitment analysis; never invents job responsibilities. |
-| [src/wen_ai_workspace/employees/store.py](../src/wen_ai_workspace/employees/store.py) | A separate bounded queue; company and job ownership are checked on every web access. |
-| [src/wen_ai_workspace/employees/worker.py](../src/wen_ai_workspace/employees/worker.py) | Dedicated serial browser worker, entirely separate from AI conversation history. |
-| [src/wen_ai_workspace/evaluation.py](../src/wen_ai_workspace/evaluation.py) | Bounded, read-only evaluation archives and a shared export contract (stdlib only). |
-| [src/wen_ai_workspace/knowledge/__init__.py](../src/wen_ai_workspace/knowledge/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/knowledge/bridge.py](../src/wen_ai_workspace/knowledge/bridge.py) | 在MCP进程提供按任务租约授权的本机Unix socket检索入口。 |
-| [src/wen_ai_workspace/knowledge/chunking.py](../src/wen_ai_workspace/knowledge/chunking.py) | Markdown chunking strategies for the hybrid index (retrieval plan section 6). |
-| [src/wen_ai_workspace/knowledge/context.py](../src/wen_ai_workspace/knowledge/context.py) | 将统一检索命中扩展为有界原文章节，保留行号和版本。 |
-| [src/wen_ai_workspace/knowledge/core.py](../src/wen_ai_workspace/knowledge/core.py) | 限制知识库路径和读写范围，防止链接穿越和覆盖原文。 |
-| [src/wen_ai_workspace/knowledge/export.py](../src/wen_ai_workspace/knowledge/export.py) | 导入已确认收件箱并导出供公共服务读取的只读镜像。 |
-| [src/wen_ai_workspace/knowledge/git_identity.py](../src/wen_ai_workspace/knowledge/git_identity.py) | Conservative, offline normalization of Git remote identities. |
-| [src/wen_ai_workspace/knowledge/provision.py](../src/wen_ai_workspace/knowledge/provision.py) | Root-only, fixed personal-company provisioning. Repository is prepared separately. |
-| [src/wen_ai_workspace/knowledge/retrieval.py](../src/wen_ai_workspace/knowledge/retrieval.py) | Unified retrieval entry: one algorithm behind MCP, web and review search. |
-| [src/wen_ai_workspace/knowledge/reviews.py](../src/wen_ai_workspace/knowledge/reviews.py) | Version-bound review commands; source replacement runs only in the import bridge. |
-| [src/wen_ai_workspace/knowledge/search.py](../src/wen_ai_workspace/knowledge/search.py) | 按公司隔离的SQLite全文索引、中文切词与有来源的排序结果。 |
-| [src/wen_ai_workspace/knowledge/status.py](../src/wen_ai_workspace/knowledge/status.py) | 生成不联网拉取的Git状态快照。 |
-| [src/wen_ai_workspace/knowledge/storage.py](../src/wen_ai_workspace/knowledge/storage.py) | Root-managed company repository registry; never supplied by web clients. |
-| [src/wen_ai_workspace/knowledge/tenants.py](../src/wen_ai_workspace/knowledge/tenants.py) | 公司授权、固定写入结构、预览收据与幂等提交。 |
-| [src/wen_ai_workspace/knowledge/vectors.py](../src/wen_ai_workspace/knowledge/vectors.py) | Milvus Lite per-company hybrid index plus Bailian embed/rerank clients. |
-| [src/wen_ai_workspace/platform_content.py](../src/wen_ai_workspace/platform_content.py) | Shared prompt catalog and account-private platform administrator todos. |
-| [src/wen_ai_workspace/premium_prompts.py](../src/wen_ai_workspace/premium_prompts.py) | Curated public prompt content, imported as data rather than instructions. |
-| [src/wen_ai_workspace/prompts.py](../src/wen_ai_workspace/prompts.py) | Built-in, editable public prompts for the prompt square. |
-| [src/wen_ai_workspace/proxy/__init__.py](../src/wen_ai_workspace/proxy/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/proxy/control.py](../src/wen_ai_workspace/proxy/control.py) | Privileged-by-identity local Mihomo bridge; the web service never reads proxy credentials. |
-| [src/wen_ai_workspace/skills/__init__.py](../src/wen_ai_workspace/skills/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/skills/factory.py](../src/wen_ai_workspace/skills/factory.py) | Data-only AI authoring: proposed text changes, never execution or publication. |
-| [src/wen_ai_workspace/skills/http.py](../src/wen_ai_workspace/skills/http.py) | HTTP adapters; callers must establish a current password session or company Key. |
-| [src/wen_ai_workspace/skills/maintenance.py](../src/wen_ai_workspace/skills/maintenance.py) | Archive obsolete review bodies, retaining decisions and hashes. Dry-run by default. |
-| [src/wen_ai_workspace/skills/packages.py](../src/wen_ai_workspace/skills/packages.py) | Bounded data-only skill packages. Nothing in a package is executed. |
-| [src/wen_ai_workspace/skills/store.py](../src/wen_ai_workspace/skills/store.py) | Company-scoped drafts and immutable reviewed release snapshots. |
-| [src/wen_ai_workspace/skills/sync.py](../src/wen_ai_workspace/skills/sync.py) | Single-writer, fast-forward-only publication to a dedicated bare Git repository. |
-| [src/wen_ai_workspace/skills/traffic.py](../src/wen_ai_workspace/skills/traffic.py) | Bound peak package memory, including slow response transmission. |
-| [src/wen_ai_workspace/sync/__init__.py](../src/wen_ai_workspace/sync/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
-| [src/wen_ai_workspace/sync/engine.py](../src/wen_ai_workspace/sync/engine.py) | 检查敏感资料、处理Git同步和冲突，保留原始知识文档。 |
-| [src/wen_ai_workspace/sync/personal.py](../src/wen_ai_workspace/sync/personal.py) | Personal repository sync, serialized with its inbox importer and isolated from work. |
-| [src/wen_ai_workspace/web/accounts.js](../src/wen_ai_workspace/web/accounts.js) | 运维入口：accounts。 |
-| [src/wen_ai_workspace/web/ai.js](../src/wen_ai_workspace/web/ai.js) | 持续问答、真实 SSE、证据来源和模型设置界面。 |
-| [src/wen_ai_workspace/web/app.js](../src/wen_ai_workspace/web/app.js) | 管理台导航、账号、知识库与工具交互。 |
-| [src/wen_ai_workspace/web/connection.js](../src/wen_ai_workspace/web/connection.js) | 接入指南、版本规则下载及公司项目权限管理界面。 |
-| [src/wen_ai_workspace/web/content.css](../src/wen_ai_workspace/web/content.css) | 运维入口：content。 |
-| [src/wen_ai_workspace/web/content.js](../src/wen_ai_workspace/web/content.js) | 运维入口：content。 |
-| [src/wen_ai_workspace/web/employees.js](../src/wen_ai_workspace/web/employees.js) | 运维入口：employees。 |
-| [src/wen_ai_workspace/web/eval.js](../src/wen_ai_workspace/web/eval.js) | 运维入口：eval。 |
-| [src/wen_ai_workspace/web/glossary.js](../src/wen_ai_workspace/web/glossary.js) | 运维入口：glossary。 |
-| [src/wen_ai_workspace/web/index.html](../src/wen_ai_workspace/web/index.html) | 管理台登录和主页面结构。 |
-| [src/wen_ai_workspace/web/models.js](../src/wen_ai_workspace/web/models.js) | 运维入口：models。 |
-| [src/wen_ai_workspace/web/nav.js](../src/wen_ai_workspace/web/nav.js) | 双层分类导航、面板折叠、收藏与最近访问、Ctrl+K 全局功能搜索。 |
-| [src/wen_ai_workspace/web/proxy.js](../src/wen_ai_workspace/web/proxy.js) | 运维入口：proxy。 |
-| [src/wen_ai_workspace/web/rd.css](../src/wen_ai_workspace/web/rd.css) | 数字工作室办公室场景、抽屉与研发组表单样式。 |
-| [src/wen_ai_workspace/web/rd.js](../src/wen_ai_workspace/web/rd.js) | 研发组数据加载、抽屉编排与任务详情。 |
-| [src/wen_ai_workspace/web/retrieval.js](../src/wen_ai_workspace/web/retrieval.js) | 运维入口：retrieval。 |
-| [src/wen_ai_workspace/web/reviews.css](../src/wen_ai_workspace/web/reviews.css) | 运维入口：reviews。 |
-| [src/wen_ai_workspace/web/reviews.html](../src/wen_ai_workspace/web/reviews.html) | 运维入口：reviews。 |
-| [src/wen_ai_workspace/web/reviews.js](../src/wen_ai_workspace/web/reviews.js) | 运维入口：reviews。 |
-| [src/wen_ai_workspace/web/skills.css](../src/wen_ai_workspace/web/skills.css) | 运维入口：skills。 |
-| [src/wen_ai_workspace/web/skills.js](../src/wen_ai_workspace/web/skills.js) | 运维入口：skills。 |
-| [src/wen_ai_workspace/web/studio.js](../src/wen_ai_workspace/web/studio.js) | 数字工作室办公室场景、小人 SVG、抽屉外壳与选择式控件。 |
-| [src/wen_ai_workspace/web/style.css](../src/wen_ai_workspace/web/style.css) | 管理台与会话页面的响应式样式。 |
-| [src/wen_ai_workspace/web/ui.js](../src/wen_ai_workspace/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |
+| [src/devpilot/__init__.py](../src/devpilot/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/ai/__init__.py](../src/devpilot/ai/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/ai/catalog.py](../src/devpilot/ai/catalog.py) | Read-only model discovery while the inference worker is idle; no prompt turns. |
+| [src/devpilot/ai/chat_completions.py](../src/devpilot/ai/chat_completions.py) | Official DeepSeek / Zhipu / custom / magpie Chat Completions, bounded SSE, no tool execution or redirects. |
+| [src/devpilot/ai/connection_test.py](../src/devpilot/ai/connection_test.py) | Bounded, non-persistent checks using the administrator's current inputs. |
+| [src/devpilot/ai/credentials.py](../src/devpilot/ai/credentials.py) | Encrypted API credentials. Master key stays outside SQLite and job snapshots. |
+| [src/devpilot/ai/custom_endpoint.py](../src/devpilot/ai/custom_endpoint.py) | HTTPS endpoints for administrator-configured OpenAI-compatible services. |
+| [src/devpilot/ai/deepseek.py](../src/devpilot/ai/deepseek.py) | Compatibility entry point for the bounded official DeepSeek transport. |
+| [src/devpilot/ai/evidence.py](../src/devpilot/ai/evidence.py) | 根据证据与缺失信息生成保守的置信度说明。 |
+| [src/devpilot/ai/inbox.py](../src/devpilot/ai/inbox.py) | 推理请求收件箱：员工（生产者）和 AI 服务（消费者）之间唯一共享的东西。 |
+| [src/devpilot/ai/jobs.py](../src/devpilot/ai/jobs.py) | 管理固定SQLite队列、私有会话、事件、配置和任务生命周期。 |
+| [src/devpilot/ai/magpie.py](../src/devpilot/ai/magpie.py) | Loopback-only endpoint for the co-located magpie inference gateway. |
+| [src/devpilot/ai/providers.py](../src/devpilot/ai/providers.py) | 校验各引擎配置与历史兼容，绑定凭据版本并控制同引擎重试。 |
+| [src/devpilot/ai/worker.py](../src/devpilot/ai/worker.py) | 通过统一检索获取章节证据、调用模型并验证原始行号引用。 |
+| [src/devpilot/ai/zhipu.py](../src/devpilot/ai/zhipu.py) | Official documented text model candidates; this is not an account entitlement list. |
+| [src/devpilot/api/__init__.py](../src/devpilot/api/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/api/accounts.py](../src/devpilot/api/accounts.py) | Control-plane routes and company-scoped account administration. |
+| [src/devpilot/api/admin.py](../src/devpilot/api/admin.py) | 处理登录、账号管理、AI会话、模型设置和SSE鉴权。 |
+| [src/devpilot/api/mcp_transport.py](../src/devpilot/api/mcp_transport.py) | Authenticated interactive MCP sessions, alongside legacy stateless calls. |
+| [src/devpilot/api/proxy.py](../src/devpilot/api/proxy.py) | Admin-only, narrowly scoped access to the local proxy bridge. |
+| [src/devpilot/api/reviews.py](../src/devpilot/api/reviews.py) | Session-only administration for reviewing knowledge changes; Keys cannot approve. |
+| [src/devpilot/api/server.py](../src/devpilot/api/server.py) | 注册10个MCP工具、校验连接身份并装配后台服务。 |
+| [src/devpilot/api/stream.py](../src/devpilot/api/stream.py) | 发送可撤销、可恢复且仅本人可见的流式事件。 |
+| [src/devpilot/auth/__init__.py](../src/devpilot/auth/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/auth/migrate.py](../src/devpilot/auth/migrate.py) | Offline, explicit single-company identity migration. Never run inside the web service. |
+| [src/devpilot/auth/store.py](../src/devpilot/auth/store.py) | 存储密码哈希、账号、会话及操作审计，立即执行停用和撤销。 |
+| [src/devpilot/clients/__init__.py](../src/devpilot/clients/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/clients/catalog.py](../src/devpilot/clients/catalog.py) | 客户端接入页面、下载规则与版本的唯一内容来源。 |
+| [src/devpilot/clients/install.py](../src/devpilot/clients/install.py) | 独立本地安装器、公司项目检查与不落盘凭据的HTTPS桥接。 |
+| [src/devpilot/employees/__init__.py](../src/devpilot/employees/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/employees/boss.py](../src/devpilot/employees/boss.py) | Read-only BOSS adapter. No credential replay, captcha solving or account actions. |
+| [src/devpilot/employees/browser.py](../src/devpilot/employees/browser.py) | Scoped login-page compatibility and a separate browser-side read-only boundary. |
+| [src/devpilot/employees/judge.py](../src/devpilot/employees/judge.py) | 阶段 1：用大模型给单条职位做判断（工作流，单次调用，不是 Agent）。 |
+| [src/devpilot/employees/report.py](../src/devpilot/employees/report.py) | Bounded, deterministic recruitment analysis; never invents job responsibilities. |
+| [src/devpilot/employees/store.py](../src/devpilot/employees/store.py) | A separate bounded queue; company and job ownership are checked on every web access. |
+| [src/devpilot/employees/worker.py](../src/devpilot/employees/worker.py) | Dedicated serial browser worker, entirely separate from AI conversation history. |
+| [src/devpilot/evaluation.py](../src/devpilot/evaluation.py) | Bounded, read-only evaluation archives and a shared export contract (stdlib only). |
+| [src/devpilot/knowledge/__init__.py](../src/devpilot/knowledge/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/knowledge/bridge.py](../src/devpilot/knowledge/bridge.py) | 在MCP进程提供按任务租约授权的本机Unix socket检索入口。 |
+| [src/devpilot/knowledge/chunking.py](../src/devpilot/knowledge/chunking.py) | Markdown chunking strategies for the hybrid index (retrieval plan section 6). |
+| [src/devpilot/knowledge/context.py](../src/devpilot/knowledge/context.py) | 将统一检索命中扩展为有界原文章节，保留行号和版本。 |
+| [src/devpilot/knowledge/core.py](../src/devpilot/knowledge/core.py) | 限制知识库路径和读写范围，防止链接穿越和覆盖原文。 |
+| [src/devpilot/knowledge/export.py](../src/devpilot/knowledge/export.py) | 导入已确认收件箱并导出供公共服务读取的只读镜像。 |
+| [src/devpilot/knowledge/git_identity.py](../src/devpilot/knowledge/git_identity.py) | Conservative, offline normalization of Git remote identities. |
+| [src/devpilot/knowledge/provision.py](../src/devpilot/knowledge/provision.py) | Root-only, fixed personal-company provisioning. Repository is prepared separately. |
+| [src/devpilot/knowledge/retrieval.py](../src/devpilot/knowledge/retrieval.py) | Unified retrieval entry: one algorithm behind MCP, web and review search. |
+| [src/devpilot/knowledge/reviews.py](../src/devpilot/knowledge/reviews.py) | Version-bound review commands; source replacement runs only in the import bridge. |
+| [src/devpilot/knowledge/search.py](../src/devpilot/knowledge/search.py) | 按公司隔离的SQLite全文索引、中文切词与有来源的排序结果。 |
+| [src/devpilot/knowledge/status.py](../src/devpilot/knowledge/status.py) | 生成不联网拉取的Git状态快照。 |
+| [src/devpilot/knowledge/storage.py](../src/devpilot/knowledge/storage.py) | Root-managed company repository registry; never supplied by web clients. |
+| [src/devpilot/knowledge/tenants.py](../src/devpilot/knowledge/tenants.py) | 公司授权、固定写入结构、预览收据与幂等提交。 |
+| [src/devpilot/knowledge/vectors.py](../src/devpilot/knowledge/vectors.py) | Milvus Lite per-company hybrid index plus Bailian embed/rerank clients. |
+| [src/devpilot/platform_content.py](../src/devpilot/platform_content.py) | Shared prompt catalog and account-private platform administrator todos. |
+| [src/devpilot/premium_prompts.py](../src/devpilot/premium_prompts.py) | Curated public prompt content, imported as data rather than instructions. |
+| [src/devpilot/prompts.py](../src/devpilot/prompts.py) | Built-in, editable public prompts for the prompt square. |
+| [src/devpilot/proxy/__init__.py](../src/devpilot/proxy/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/proxy/control.py](../src/devpilot/proxy/control.py) | Privileged-by-identity local Mihomo bridge; the web service never reads proxy credentials. |
+| [src/devpilot/skills/__init__.py](../src/devpilot/skills/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/skills/factory.py](../src/devpilot/skills/factory.py) | Data-only AI authoring: proposed text changes, never execution or publication. |
+| [src/devpilot/skills/http.py](../src/devpilot/skills/http.py) | HTTP adapters; callers must establish a current password session or company Key. |
+| [src/devpilot/skills/maintenance.py](../src/devpilot/skills/maintenance.py) | Archive obsolete review bodies, retaining decisions and hashes. Dry-run by default. |
+| [src/devpilot/skills/packages.py](../src/devpilot/skills/packages.py) | Bounded data-only skill packages. Nothing in a package is executed. |
+| [src/devpilot/skills/store.py](../src/devpilot/skills/store.py) | Company-scoped drafts and immutable reviewed release snapshots. |
+| [src/devpilot/skills/sync.py](../src/devpilot/skills/sync.py) | Single-writer, fast-forward-only publication to a dedicated bare Git repository. |
+| [src/devpilot/skills/traffic.py](../src/devpilot/skills/traffic.py) | Bound peak package memory, including slow response transmission. |
+| [src/devpilot/sync/__init__.py](../src/devpilot/sync/__init__.py) | 声明对应 Python 包，保持包初始化无副作用。 |
+| [src/devpilot/sync/engine.py](../src/devpilot/sync/engine.py) | 检查敏感资料、处理Git同步和冲突，保留原始知识文档。 |
+| [src/devpilot/sync/personal.py](../src/devpilot/sync/personal.py) | Personal repository sync, serialized with its inbox importer and isolated from work. |
+| [src/devpilot/web/accounts.js](../src/devpilot/web/accounts.js) | 运维入口：accounts。 |
+| [src/devpilot/web/ai.js](../src/devpilot/web/ai.js) | 持续问答、真实 SSE、证据来源和模型设置界面。 |
+| [src/devpilot/web/app.js](../src/devpilot/web/app.js) | 管理台导航、账号、知识库与工具交互。 |
+| [src/devpilot/web/connection.js](../src/devpilot/web/connection.js) | 接入指南、版本规则下载及公司项目权限管理界面。 |
+| [src/devpilot/web/content.css](../src/devpilot/web/content.css) | 运维入口：content。 |
+| [src/devpilot/web/content.js](../src/devpilot/web/content.js) | 运维入口：content。 |
+| [src/devpilot/web/employees.js](../src/devpilot/web/employees.js) | 运维入口：employees。 |
+| [src/devpilot/web/eval.js](../src/devpilot/web/eval.js) | 运维入口：eval。 |
+| [src/devpilot/web/glossary.js](../src/devpilot/web/glossary.js) | 运维入口：glossary。 |
+| [src/devpilot/web/index.html](../src/devpilot/web/index.html) | 管理台登录和主页面结构。 |
+| [src/devpilot/web/models.js](../src/devpilot/web/models.js) | 运维入口：models。 |
+| [src/devpilot/web/nav.js](../src/devpilot/web/nav.js) | 双层分类导航、面板折叠、收藏与最近访问、Ctrl+K 全局功能搜索。 |
+| [src/devpilot/web/proxy.js](../src/devpilot/web/proxy.js) | 运维入口：proxy。 |
+| [src/devpilot/web/rd.css](../src/devpilot/web/rd.css) | 数字工作室办公室场景、抽屉与研发组表单样式。 |
+| [src/devpilot/web/rd.js](../src/devpilot/web/rd.js) | 研发组数据加载、抽屉编排与任务详情。 |
+| [src/devpilot/web/retrieval.js](../src/devpilot/web/retrieval.js) | 运维入口：retrieval。 |
+| [src/devpilot/web/reviews.css](../src/devpilot/web/reviews.css) | 运维入口：reviews。 |
+| [src/devpilot/web/reviews.html](../src/devpilot/web/reviews.html) | 运维入口：reviews。 |
+| [src/devpilot/web/reviews.js](../src/devpilot/web/reviews.js) | 运维入口：reviews。 |
+| [src/devpilot/web/skills.css](../src/devpilot/web/skills.css) | 运维入口：skills。 |
+| [src/devpilot/web/skills.js](../src/devpilot/web/skills.js) | 运维入口：skills。 |
+| [src/devpilot/web/studio.js](../src/devpilot/web/studio.js) | 数字工作室办公室场景、小人 SVG、抽屉外壳与选择式控件。 |
+| [src/devpilot/web/style.css](../src/devpilot/web/style.css) | 管理台与会话页面的响应式样式。 |
+| [src/devpilot/web/ui.js](../src/devpilot/web/ui.js) | 提供静态SVG图标和仅用安全DOM节点渲染的Markdown排版。 |
 | [tests/conftest.py](../tests/conftest.py) | 验证 conftest 的行为和异常边界。 |
 | [tests/test_account_identity.py](../tests/test_account_identity.py) | 验证 account / identity 的行为和异常边界。 |
 | [tests/test_admin.py](../tests/test_admin.py) | 验证 admin 的行为和异常边界。 |

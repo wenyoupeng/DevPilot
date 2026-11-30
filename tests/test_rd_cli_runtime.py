@@ -5,8 +5,8 @@ from collections import deque
 
 import pytest
 
-from wen_ai_workspace.rd.cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
-from wen_ai_workspace.rd.docker_worker import _WireTap
+from devpilot.rd.cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
+from devpilot.rd.docker_worker import _WireTap
 
 
 def encoded(value):

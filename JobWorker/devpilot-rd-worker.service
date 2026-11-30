@@ -1,0 +1,30 @@
+[Unit]
+Description=Resident R&D worker executing the registered project in isolated Docker containers
+After=docker.service
+Wants=docker.service
+
+[Service]
+User=devpilot
+Group=devpilot
+SupplementaryGroups=docker
+Environment=PYTHONPATH=/opt/devpilot
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/devpilot/venv/bin/python -m devpilot.rd.local_worker --auth-dir /var/lib/devpilot --rd-dir /var/lib/devpilot/rd --origin /var/lib/devpilot/rd/origin --project-id 53a221298f182dffae5b1e8ccea062bf --holder devpilot-rd-worker --lease-seconds 60 --grace-seconds 15 --heartbeat-seconds 5 --idle-wait 5 --runtime-config /var/lib/devpilot/rd-runtime/runtime-config.json
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/devpilot /var/lib/devpilot/rd-runtime
+InaccessiblePaths=/opt/devpilot /var/lib/devpilot/export /var/lib/kb-https /etc/kb-https
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

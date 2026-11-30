@@ -5,10 +5,10 @@
 ## 0. 执行者必读约束
 
 - 遵守仓库根目录 `AGENTS.md`：Git 提交标题与正文用中文；不重写已发布历史。
-- 遵守 `docs/operations.md` 的发布流程：`python scripts/build_release.py` → 上传 `.release` 到 `/opt/agent-kb/workspace-release/` → 执行 `.release/root-command.txt`；服务器源码仓库 `/opt/agent-kb/wen-ai-workspace` 先 `git pull --ff-only`。服务器连接 `ssh aliyun`。
+- 遵守 `docs/operations.md` 的发布流程：`python scripts/build_release.py` → 上传 `.release` 到 `/opt/devpilot/workspace-release/` → 执行 `.release/root-command.txt`；服务器源码仓库 `/opt/devpilot/devpilot` 先 `git pull --ff-only`。服务器连接 `ssh aliyun`。
 - 完整测试只能在 Linux 运行（依赖 `fcntl`）。本机是 Windows，没有 WSL；在服务器临时目录或 `scripts/preview.py` 环回预览中验证，**不得在生产数据或生产账号上做实验**。
 - 生产数据库只允许 `mode=ro` 只读查询；任何写生产数据前先用 SQLite backup API 备份到 `/var/backups/`。
-- 新增依赖：固定精确版本，选发布超过 7 天的版本；修改 `pyproject.toml` 并确认服务器 venv `/opt/kb-mcp/venv` 安装方式（发布包是源码白名单，依赖需单独安装，安装前征得所有者同意）。
+- 新增依赖：固定精确版本，选发布超过 7 天的版本；修改 `pyproject.toml` 并确认服务器 venv `/opt/devpilot/venv` 安装方式（发布包是源码白名单，依赖需单独安装，安装前征得所有者同意）。
 - 密钥（百炼 API Key）只通过平台网页录入，按公司 Fernet 加密存储，复用 DeepSeek/智谱的现有机制；不得出现在代码、日志、提交、聊天中。
 - 前端改动遵循 `DESIGN.md`、`PRODUCT.md`（原生 JS/CSS、无构建、中文、键盘可达、`prefers-reduced-motion`）。
 - 每个阶段结束：跑相关测试 → 离线评测出前后数字 → 提交 → 发布 → 在 `docs/verification.md` 追加真实验证记录（只写实测事实）。
@@ -18,7 +18,7 @@
 
 ### 1.1 当前检索实现
 
-`src/wen_ai_workspace/knowledge/search.py`：
+`src/devpilot/knowledge/search.py`：
 
 1. 每次查询时遍历全部 Markdown，按 SHA256 增量刷新每公司一个 SQLite（`KB_STATE/search-<hash>.sqlite3`）。
 2. `tokens()`：中文切成单字＋相邻二字词；英文整词小写＋驼峰拆分。
@@ -73,7 +73,7 @@ R@1 +0.012 约等于 160 题中多对 2 题，**在统计误差内**；方案 A 
 ## 3. 目标架构
 
 ```
-                 kb-mcp 进程（唯一持有 Milvus Lite 数据目录 /var/lib/kb-mcp/vectors/）
+                 kb-mcp 进程（唯一持有 Milvus Lite 数据目录 /var/lib/devpilot/vectors/）
 MCP kb_search ─▶┌──────────────────────────────────────────────────────────┐
 文档页搜索框 ──▶│ knowledge/retrieval.py: retrieve(company, query, cfg,      │
 审核相关知识 ──▶│                         project, doc_type, top_k)          │
@@ -97,7 +97,7 @@ kb-ai worker（知识问答）────────────┘ Unix socke
 > 改为独立表 `company_retrieval`；`retrieve()` 签名为 `retrieve(kb, query, limit, project, doc_type, config)`；
 > 结果诊断字段为 `retrieval`/`retrieval_mode`（随检索明细记录），未做独立 debug 面板。
 > 生产冒烟：`retrieval_mode=lexical`、标识符查询命中第一、无关查询返回 0 条、未登录访问配置接口返回 401。
-> 全量测试 392 项通过。备份：`/var/backups/wen-ai-workspace-20261110-124207`。
+> 全量测试 392 项通过。备份：`/var/backups/devpilot-20261110-124207`。
 
 **1.1 方案 A**（代码已在开发机工作区完成、未提交，差异见附录 A；如工作区不存在则按附录 A 重新实现）
 
@@ -106,7 +106,7 @@ kb-ai worker（知识问答）────────────┘ Unix socke
 - 分数 = `-bm25 + 5·标题命中 + 0.2·已解决 + 3·coverage + 2·min(标识符命中路径数,3)`；输出新增 `coverage`。
 - 单元测试（`tests/test_kb.py` 或新文件）：无关查询返回空；精确标识符排第一；单字查询仍可用；返回含 `coverage`。
 
-**1.2 统一检索模块** `src/wen_ai_workspace/knowledge/retrieval.py`
+**1.2 统一检索模块** `src/devpilot/knowledge/retrieval.py`
 
 - `retrieve(kb, query, config, project='', doc_type='', top_k=None)`：本阶段内部调用 FTS5＋方案 A，参数全部从 `config` 读取（不再硬编码 5/0.2/3/2/0.5/300 等）。
 - 返回块级结构：`path,start_line,end_line,excerpt,sha256,score,status,matched_terms,reason,verified,coverage`，以及 `retrieval_mode`、`config_revision`、各阶段明细 `debug`（仅调试面板请求时返回）。
@@ -316,7 +316,7 @@ kb-ai worker（知识问答）────────────┘ Unix socke
 ```sh
 # 服务器上（Linux）
 mkdir -p /tmp/kb-lab/data
-sudo -n cp -a /var/lib/kb-mcp-library/中国旅游集团/. /tmp/kb-lab/data/ && sudo -n chown -R "$USER" /tmp/kb-lab
+sudo -n cp -a /var/lib/devpilot/library/acme-travel/. /tmp/kb-lab/data/ && sudo -n chown -R "$USER" /tmp/kb-lab
 python3 eval/脚本/lib/检索离线评测.py --src src --kb /tmp/kb-lab/data --state /tmp/kb-lab/state \
   --set eval/测试集/检索基准-v2.json
 ```

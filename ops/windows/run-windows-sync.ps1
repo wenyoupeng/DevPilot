@@ -1,14 +1,14 @@
 param([Parameter(Mandatory = $true)][string]$PythonExecutable, [Parameter(Mandatory = $true)][string]$VaultPath)
 $ErrorActionPreference = 'Stop'
 $vaultPath = (Resolve-Path -LiteralPath $VaultPath).Path
-$stateDirectory = Join-Path $env:LOCALAPPDATA 'WenKnowledgeSync'
+$stateDirectory = Join-Path $env:LOCALAPPDATA 'DevPilotKnowledgeSync'
 $launcherRecord = Join-Path $stateDirectory 'windows-launcher-last-run.json'
 $record = [ordered]@{ started = [DateTimeOffset]::Now.ToString('o'); status = 'starting' }
 try {
     if (-not [IO.Path]::IsPathRooted($PythonExecutable) -or -not (Test-Path -LiteralPath $PythonExecutable -PathType Leaf)) { throw 'Configured Python executable is unavailable.' }
     $startInfo = [Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $PythonExecutable
-    $startInfo.Arguments = '-m wen_ai_workspace.sync.engine --repo "' + $vaultPath + '"'
+    $startInfo.Arguments = '-m devpilot.sync.engine --repo "' + $vaultPath + '"'
     $startInfo.WorkingDirectory = $vaultPath
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true

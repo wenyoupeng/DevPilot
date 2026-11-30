@@ -4,7 +4,7 @@ $vaultPath = (Resolve-Path -LiteralPath $VaultPath).Path
 $pythonExecutable = (Get-Command python.exe -ErrorAction Stop).Source
 $powershellExecutable = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $currentUser = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$stateDirectory = Join-Path $env:LOCALAPPDATA 'WenKnowledgeSync'
+$stateDirectory = Join-Path $env:LOCALAPPDATA 'DevPilotKnowledgeSync'
 [void][IO.Directory]::CreateDirectory($stateDirectory)
 $privateAcl = [Security.AccessControl.DirectorySecurity]::new()
 $privateAcl.SetAccessRuleProtection($true, $false)
@@ -18,14 +18,14 @@ $unexpectedRules = @($existingAcl.Access | Where-Object { $_.IdentityReference.T
 if (-not $existingAcl.AreAccessRulesProtected -or $unexpectedRules.Count -gt 0) {
     Set-Acl -LiteralPath $stateDirectory -AclObject $privateAcl
 }
-$taskName = 'WenKnowledgeSync'
+$taskName = 'DevPilotKnowledgeSync'
 $legacyArguments = '"' + (Join-Path $PSScriptRoot 'sync.py') + '" --repo "' + $vaultPath + '"'
 $legacyLauncherArguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'run-windows-sync.ps1') + '"'
 $arguments = $legacyLauncherArguments + ' -PythonExecutable "' + $pythonExecutable + '" -VaultPath "' + $vaultPath + '"'
 $existingTask = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if ($existingTask) {
     $existingArguments = @($existingTask.Actions | ForEach-Object Arguments)
-    if ($existingArguments -notcontains $arguments -and $existingArguments -notcontains $legacyArguments -and $existingArguments -notcontains $legacyLauncherArguments) { throw 'A different task already uses the WenKnowledgeSync name.' }
+    if ($existingArguments -notcontains $arguments -and $existingArguments -notcontains $legacyArguments -and $existingArguments -notcontains $legacyLauncherArguments) { throw 'A different task already uses the DevPilotKnowledgeSync name.' }
 }
 $action = New-ScheduledTaskAction -Execute $powershellExecutable -Argument $arguments -WorkingDirectory $vaultPath
 $daily = New-ScheduledTaskTrigger -Daily -At '02:40'

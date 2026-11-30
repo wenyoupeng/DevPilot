@@ -1,4 +1,4 @@
-# Wen 知识库检索基准 v3 评测（校准集 dev；test 集只用于终验，不参与调参）
+# DevPilot 知识库检索基准 v3 评测（校准集 dev；test 集只用于终验，不参与调参）
 # 运行入口：powershell -File 脚本/测评.ps1 -Config promptfooconfig.retrieval-v3.yaml
 description: 'Wen知识库检索评测 v3-dev'
 prompts:

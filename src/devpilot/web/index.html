@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#F5F2EA"><title>DevPilot · 知识工作台</title>
+ <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C2941'/%3E%3Ctext x='16' y='23' text-anchor='middle' fill='white' font-size='22'%3E%E6%96%87%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/admin/style.css"><link rel="stylesheet" href="/admin/skills.css"><link rel="stylesheet" href="/admin/rd.css">
+  <script src="/admin/ui.js" defer></script><script src="/admin/ai.js" defer></script><script src="/admin/connection.js" defer></script><script src="/admin/eval.js" defer></script><script src="/admin/models.js" defer></script><script src="/admin/retrieval.js" defer></script><script src="/admin/glossary.js" defer></script><script src="/admin/proxy.js" defer></script><script src="/admin/accounts.js" defer></script><script src="/admin/studio.js" defer></script><script src="/admin/rd.js" defer></script><script src="/admin/skills.js" defer></script><script src="/admin/content.js" defer></script><script src="/admin/app.js" defer></script><script src="/admin/nav.js" defer></script>
+ <link rel="stylesheet" href="/admin/content.css">
+</head>
+<body>
+<section id="login" class="login-layout" hidden>
+ <div class="login-story">
+  <a class="brand" href="/admin/" aria-label="DevPilot首页"><span class="brand-icon">D</span><span>DevPilot<small>知识工作台</small></span></a>
+  <div class="login-editorial"><span class="login-kicker">独立公司 · 私有知识空间</span><h1>把知识留住。<br>让工作有据。</h1><p>从一次排障到一套方法，<br>让每一份积累都有迹可循。</p>
+   <div class="knowledge-map" aria-hidden="true"><svg viewBox="0 0 440 210" fill="none"><path d="M24 170C100 170 68 45 164 45s56 125 154 125 70-90 106-90" stroke="currentColor" stroke-width="1.5"/><circle cx="24" cy="170" r="5"/><circle cx="164" cy="45" r="5"/><circle cx="318" cy="170" r="5"/><circle cx="424" cy="80" r="5"/></svg><span class="map-label map-a">经验</span><span class="map-label map-b">排障</span><span class="map-label map-c">记录</span><span class="map-label map-d">方法</span></div>
+  </div><footer>你的知识，始终由你掌握。</footer>
+ </div>
+ <div class="login-panel"><form id="login-form"><span class="login-kicker">欢迎回来</span><h2>登录知识工作台</h2><p class="muted">使用你的账号，继续上一次思考。</p>
+  <label>账号<input id="username" autocomplete="username" required placeholder="输入账号"></label>
+  <label>密码<input id="password" type="password" autocomplete="current-password" required placeholder="输入密码"></label>
+  <p id="login-error" class="error" role="alert"></p><button class="primary wide" type="submit">登录工作台</button>
+  <p class="login-hint">账号由管理员分配。<br>登录后生成账号专用 Key，用于连接 MCP。</p>
+ </form>
+ <div id="guest-entry" hidden>
+  <p class="login-hint">或先以访客身份体验只读演示。</p>
+  <div class="guest-entry-row"><select id="guest-company" aria-label="演示公司"><option value="acme-travel">acme-travel</option><option value="acme-hotel">acme-hotel</option></select><button id="guest-login" class="secondary wide" type="button">一键进入访客模式</button></div>
+  <p class="login-hint">访客模式为只读演示：提问次数有限，不能修改任何数据。</p>
+ </div></div>
+</section>
+<div id="dashboard" class="layout" hidden>
+ <button id="nav-backdrop" class="nav-backdrop" aria-label="关闭导航" type="button"></button>
+ <aside class="sidebar" aria-label="分类导航">
+  <a class="brand" href="/admin/" aria-label="DevPilot首页"><span class="brand-icon">D</span><span>DevPilot<small>知识工作台</small></span></a>
+  <nav class="rail" id="nav-rail" aria-label="功能分类"></nav>
+  <div class="rail-bottom" id="rail-bottom"></div>
+ </aside>
+ <aside class="nav-panel" id="nav-panel" aria-label="功能面板">
+  <div class="nav-panel-head"><h2 id="nav-panel-title">知识检索</h2><button id="nav-collapse" class="icon-button" aria-label="收起功能面板" title="收起功能面板" type="button"><span data-icon="left"></span></button></div>
+  <button class="nav-search" id="nav-search" type="button"><span data-icon="search"></span><span>搜索功能</span><kbd>Ctrl K</kbd></button>
+  <div class="nav-quick" id="nav-quick"></div>
+  <nav class="nav-list" id="nav-list" aria-label="功能列表"></nav>
+  <div class="workspace"><span class="workspace-icon" id="company-icon">文</span><div><span id="workspace-company">知识空间</span><small>私有知识空间</small></div></div>
+ </aside>
+ <div class="main-wrap">
+  <header class="topbar"><div class="topbar-path"><button id="mobile-nav" type="button" class="icon-button mobile-nav" aria-label="打开导航" aria-expanded="false"><span data-icon="menu"></span></button><span id="breadcrumb-cat">工作空间</span><span class="slash">/</span><strong id="breadcrumb">服务概览</strong></div><span class="board-clock" id="board-clock" aria-label="本站时间">--:--</span><div class="top-actions"><span class="avatar" aria-hidden="true">D</span><span id="identity"></span><button id="logout" class="icon-button" aria-label="退出登录" title="退出登录" type="button"><span data-icon="logout"></span></button></div></header>
+  <main><div class="page-heading"><div><h1 id="page-title">服务概览</h1><p id="page-description" class="muted">知识服务的运行状态。</p></div><button id="refresh" class="secondary" type="button"><span data-icon="refresh"></span>刷新</button></div><p id="global-error" class="error" role="alert"></p><div id="content"></div><footer class="main-footer"><span id="company-footer">DevPilot · 知识工作台</span><span id="updated"></span></footer></main>
+ </div>
+</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="nav-palette" class="nav-palette" aria-label="全局功能搜索"><div class="palette-box"><div class="palette-head"><span data-icon="search"></span><input id="palette-input" placeholder="搜索功能、别名或分类" aria-label="搜索功能" autocomplete="off" spellcheck="false"></div><div class="palette-list" id="palette-list" role="listbox"></div><div class="palette-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span></div></div></dialog>
+<dialog id="account-dialog" class="account-create-dialog"><form id="account-form"><div class="account-dialog-head"><div><h2>创建账号</h2><p class="account-dialog-intro">为团队成员设置登录信息和权限。</p></div><button type="button" id="close-dialog" class="account-dialog-close" aria-label="关闭">×</button></div><label>账号<input name="username" required minlength="3" maxlength="48" autocomplete="off" placeholder="字母、数字、下划线或短横线"></label><label>初始密码<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" placeholder="至少12个字符"></label><label>权限<select name="role"><option value="viewer">公司普通成员</option><option value="owner">公司负责人</option><option value="admin">平台管理员</option></select></label><label id="account-company-label">绑定公司<select name="company"></select></label><p id="account-error" class="error"></p><div class="account-dialog-footer"><button type="button" id="cancel-account" class="secondary">取消</button><button class="primary" type="submit">创建账号</button></div></form></dialog>
+</body></html>

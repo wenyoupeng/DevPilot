@@ -1,0 +1,39 @@
+[Unit]
+Description=Private AI knowledge and report worker (magpie HTTP gateway)
+After=network-online.target devpilot.service
+Wants=network-online.target
+Requires=devpilot.service
+
+[Service]
+User=agentops
+Group=agentops
+WorkingDirectory=/var/lib/devpilot/ai-run
+Environment=HOME=/home/agentops
+Environment=DEVPILOT_AI_QUEUE=/var/lib/devpilot/ai-queue
+Environment=DEVPILOT_AI_REQUIRE_PINNED=1
+Environment=DEVPILOT_AI_RUN=/var/lib/devpilot/ai-run
+Environment=DEVPILOT_RETRIEVAL_SOCKET=/run/devpilot-retrieval/retrieval.sock
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/devpilot/venv/bin/python /opt/devpilot/ai_worker.py
+UMask=0007
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=tmpfs
+ProtectSystem=strict
+ReadWritePaths=/var/lib/devpilot/ai-queue /var/lib/devpilot/ai-run
+InaccessiblePaths=/opt/devpilot /var/lib/devpilot /var/lib/devpilot/library /var/lib/devpilot/inbox /etc/devpilot /var/lib/devpilot/export /var/lib/kb-https /etc/kb-https
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=768M
+TasksMax=64
+LimitFSIZE=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,12 +1,12 @@
 # Wen知识库检索基准 v3（由 检索基准-v3 JSON 转换；改写题经人工审核后生成）
 # hit 断言 hit_at_1/hit_at_3；no_result 断言 empty_results
 - id: V3-S-008
-  description: 检索命中：1. “工单申请” → “DML” → `TMC生产执行库-10.113.0.83`，核对环境为“生产执行”。
+  description: 检索命中：1. “工单申请” → “DML” → `AcmeTravel生产执行库-192.0.2.83`，核对环境为“生产执行”。
   vars:
-    query: 1. “工单申请” → “DML” → `TMC生产执行库-10.113.0.83`，核对环境为“生产执行”。
+    query: 1. “工单申请” → “DML” → `AcmeTravel生产执行库-192.0.2.83`，核对环境为“生产执行”。
     tool: kb_search
     arguments:
-      query: 1. “工单申请” → “DML” → `TMC生产执行库-10.113.0.83`，核对环境为“生产执行”。
+      query: 1. “工单申请” → “DML” → `AcmeTravel生产执行库-192.0.2.83`，核对环境为“生产执行”。
       limit: 10
     expected_path: 共享知识/SQL平台操作/自动查询sql平台正式环境数据.md
     kind: hit
@@ -443,7 +443,7 @@
     arguments:
       query: TRB-20261019-002-服务费结转已入账未进账单
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: title
   metadata:
@@ -472,7 +472,7 @@
     arguments:
       query: orderlist
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: identifier
   metadata:
@@ -501,7 +501,7 @@
     arguments:
       query: 2. 选择页面业务流程：检查取消、调账、重新生成能否完成；避免用 SQL 模拟整套取消流程。
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: symptom
   metadata:
@@ -530,7 +530,7 @@
     arguments:
       query: 如何处理财务数据标记异常且无法同步绑定的问题
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -538,7 +538,7 @@
     - 77
     - 80
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -559,7 +559,7 @@
     arguments:
       query: 那个账单里有些钱记了但没对上，之前是怎么弄的？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -567,7 +567,7 @@
     - 77
     - 80
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -588,7 +588,7 @@
     arguments:
       query: 系统显示已记账但实际未绑定，需要补充历史数据
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -596,7 +596,7 @@
     - 77
     - 80
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -617,7 +617,7 @@
     arguments:
       query: 如何结合调账流程处理服务费标记与绑定不一致的情况？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -625,7 +625,7 @@
     - 77
     - 80
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -646,7 +646,7 @@
     arguments:
       query: 应优先通过界面操作而非直接修改数据，以避免遗漏关联处理
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -654,7 +654,7 @@
     - 59
     - 59
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -675,7 +675,7 @@
     arguments:
       query: 那个为啥非要页面操作？直接改字段不行吗？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -683,7 +683,7 @@
     - 59
     - 59
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -704,7 +704,7 @@
     arguments:
       query: 手动改数据后，账单状态和关联信息没同步更新
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -712,7 +712,7 @@
     - 59
     - 59
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -733,7 +733,7 @@
     arguments:
       query: 如何处理服务费结转状态与账单不一致的问题？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -741,7 +741,7 @@
     - 59
     - 59
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -762,7 +762,7 @@
     arguments:
       query: 为什么标记为财务类型2的数据与实际处理的订单记录不匹配？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -770,7 +770,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -791,7 +791,7 @@
     arguments:
       query: 那个服务费标记了2的订单，怎么实际写入的时候没全处理？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -799,7 +799,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -820,7 +820,7 @@
     arguments:
       query: 已标记的财务数据未全部生效，部分订单遗漏处理。
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -828,7 +828,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -849,7 +849,7 @@
     arguments:
       query: 如何解决服务费标记与订单同步不一致的问题，参考TRB-20261019-001的解决方案？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    expected_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -857,7 +857,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
+    source_path: 项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1313,7 +1313,7 @@
     arguments:
       query: 新增apply\_type字段，枚举值：I，同城本地公出；O，异地出差；E，出差培训
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: symptom
   metadata:
@@ -1342,7 +1342,7 @@
     arguments:
       query: 需要新增接口：**e\+人申请类型**
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: symptom
   metadata:
@@ -1364,14 +1364,14 @@
     value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+'
       实际:'+(m[0]&&m[0].path)})
 - id: V3-T-005
-  description: 检索命中：TMC订单推送商旅报单接口的改造（e+人需求）
+  description: 检索命中：AcmeTravel订单推送商旅报单接口的改造（e+人需求）
   vars:
-    query: TMC订单推送商旅报单接口的改造（e+人需求）
+    query: AcmeTravel订单推送商旅报单接口的改造（e+人需求）
     tool: kb_search
     arguments:
-      query: TMC订单推送商旅报单接口的改造（e+人需求）
+      query: AcmeTravel订单推送商旅报单接口的改造（e+人需求）
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: title
   metadata:
@@ -1400,7 +1400,7 @@
     arguments:
       query: 如何实现商旅对账单业务小类的自动匹配配置
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -1408,7 +1408,7 @@
     - 20
     - 20
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1429,7 +1429,7 @@
     arguments:
       query: 之前商旅报单的业务小类总对不上，怎么解决呀？
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -1437,7 +1437,7 @@
     - 20
     - 20
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1458,7 +1458,7 @@
     arguments:
       query: 对账单自动带出的业务小类和实际不符，需要手动调整
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -1466,7 +1466,7 @@
     - 20
     - 20
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1487,7 +1487,7 @@
     arguments:
       query: 商旅系统业务小类配置与培训费科目如何联动？
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -1495,7 +1495,7 @@
     - 20
     - 20
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1516,7 +1516,7 @@
     arguments:
       query: 新增出差类型字段，包含本地公出、异地出差和出差培训三种选项
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -1524,7 +1524,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1545,7 +1545,7 @@
     arguments:
       query: 那个新增的apply_type字段，I/O/E分别代表啥类型来着？
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -1553,7 +1553,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1574,7 +1574,7 @@
     arguments:
       query: 系统里出差类型选错了导致报销出问题
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -1582,7 +1582,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1603,7 +1603,7 @@
     arguments:
       query: 新增apply_type字段后，如何与现有的费用报销流程关联？
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -1611,7 +1611,7 @@
     - 30
     - 30
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1632,7 +1632,7 @@
     arguments:
       query: 那个商旅单同步的文档在哪来着？
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -1640,7 +1640,7 @@
     - 63
     - 63
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1661,7 +1661,7 @@
     arguments:
       query: 找不到商旅单同步的资料文件
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -1669,7 +1669,7 @@
     - 63
     - 63
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1690,7 +1690,7 @@
     arguments:
       query: 商旅单同步接口文档和订单推送有什么关系？
       limit: 10
-    expected_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    expected_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -1698,7 +1698,7 @@
     - 63
     - 63
     split: test
-    source_path: 项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md
+    source_path: 项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1719,7 +1719,7 @@
     arguments:
       query: log_source SELECT action_name, log_
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: identifier
   metadata:
@@ -1748,7 +1748,7 @@
     arguments:
       query: OR (source_no = '外层UID'
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: symptom
   metadata:
@@ -1777,7 +1777,7 @@
     arguments:
       query: 如何排查账单生成耗时过长的查询与批量写入性能问题
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -1785,7 +1785,7 @@
     - 61
     - 61
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1806,7 +1806,7 @@
     arguments:
       query: 之前生成账单超30分钟是啥原因，排查时该看哪些日志
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -1814,7 +1814,7 @@
     - 61
     - 61
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1835,7 +1835,7 @@
     arguments:
       query: 系统处理账单时耗时过长，需要分析查询和写入环节
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -1843,7 +1843,7 @@
     - 61
     - 61
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1864,7 +1864,7 @@
     arguments:
       query: 账单生成慢与数据未结转有关，如何检查历史数据清理流程
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -1872,7 +1872,7 @@
     - 61
     - 61
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1893,7 +1893,7 @@
     arguments:
       query: 如何查询客户报告创建相关的操作记录和时间
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -1901,7 +1901,7 @@
     - 69
     - 72
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1922,7 +1922,7 @@
     arguments:
       query: 那个生成客户报告超时了，怎么查操作日志啊？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -1930,7 +1930,7 @@
     - 69
     - 72
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1951,7 +1951,7 @@
     arguments:
       query: 系统生成账单时卡住超过30分钟，排查原因
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -1959,7 +1959,7 @@
     - 69
     - 72
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -1980,7 +1980,7 @@
     arguments:
       query: 结合TRB-账单生成慢案例，如何定位操作日志瓶颈
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -1988,7 +1988,7 @@
     - 69
     - 72
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2009,7 +2009,7 @@
     arguments:
       query: 如何排查内部任务未创建的账单生成问题
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -2017,7 +2017,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2038,7 +2038,7 @@
     arguments:
       query: 那个生成账单卡在创建中状态，怎么查原因啊？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -2046,7 +2046,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2067,7 +2067,7 @@
     arguments:
       query: 账单生成超过30分钟一直处于创建中状态
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -2075,7 +2075,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2096,7 +2096,7 @@
     arguments:
       query: 账单生成超时如何与应用日志关联排查
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    expected_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -2104,7 +2104,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md
+    source_path: 项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2125,7 +2125,7 @@
     arguments:
       query: 指定酒店、房型白名单 > 酒店属性白名单 > 酒店属性黑名单
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: symptom
   metadata:
@@ -2154,7 +2154,7 @@
     arguments:
       query: 原始需求只要求控制菜单权限，未要求细分新增、编辑、绑定、启停、日志等按钮权限。
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: symptom
   metadata:
@@ -2183,7 +2183,7 @@
     arguments:
       query: 客户满足属性白名单条件时，仅显示符合条件的酒店信息。
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -2191,7 +2191,7 @@
     - 315
     - 318
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2212,7 +2212,7 @@
     arguments:
       query: 那个客户同时设置了黑白名单，黑名单为啥没用啊？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -2220,7 +2220,7 @@
     - 315
     - 318
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2241,7 +2241,7 @@
     arguments:
       query: 明明加了指定酒店，系统却提示不符合条件，还让继续操作。
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -2249,7 +2249,7 @@
     - 315
     - 318
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2270,7 +2270,7 @@
     arguments:
       query: 指定酒店白名单和属性白名单冲突时，以哪个为准？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -2278,7 +2278,7 @@
     - 315
     - 318
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2299,7 +2299,7 @@
     arguments:
       query: 如何处理已标记为待开发的酒店房型名单方案？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -2307,7 +2307,7 @@
     - 53
     - 55
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2328,7 +2328,7 @@
     arguments:
       query: 那个机票航司的名单评审开发是不是分开搞的？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -2336,7 +2336,7 @@
     - 53
     - 55
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2357,7 +2357,7 @@
     arguments:
       query: 系统里找不到删除名单的入口，只能启用或停用。
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -2365,7 +2365,7 @@
     - 53
     - 55
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2386,7 +2386,7 @@
     arguments:
       query: 机票航司名单和酒店名单的评审流程是否一致？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -2394,7 +2394,7 @@
     - 53
     - 55
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2408,14 +2408,14 @@
     value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+'
       实际:'+(m[0]&&m[0].path)})
 - id: V3R-0197
-  description: 检索命中：TMC数据在展示前需经过名单筛选规则处理
+  description: 检索命中：AcmeTravel数据在展示前需经过名单筛选规则处理
   vars:
-    query: TMC数据在展示前需经过名单筛选规则处理
+    query: AcmeTravel数据在展示前需经过名单筛选规则处理
     tool: kb_search
     arguments:
-      query: TMC数据在展示前需经过名单筛选规则处理
+      query: AcmeTravel数据在展示前需经过名单筛选规则处理
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -2423,7 +2423,7 @@
     - 125
     - 127
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2437,14 +2437,14 @@
     value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length>0&&m[0].path===context.vars.expected_path;({pass:ok,score:ok?1:0,reason:'期望首命中:'+context.vars.expected_path+'
       实际:'+(m[0]&&m[0].path)})
 - id: V3R-0198
-  description: 检索命中：那个TMC名单过滤是怎么实现的？影响对外接口吗？
+  description: 检索命中：那个AcmeTravel名单过滤是怎么实现的？影响对外接口吗？
   vars:
-    query: 那个TMC名单过滤是怎么实现的？影响对外接口吗？
+    query: 那个AcmeTravel名单过滤是怎么实现的？影响对外接口吗？
     tool: kb_search
     arguments:
-      query: 那个TMC名单过滤是怎么实现的？影响对外接口吗？
+      query: 那个AcmeTravel名单过滤是怎么实现的？影响对外接口吗？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -2452,7 +2452,7 @@
     - 125
     - 127
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2473,7 +2473,7 @@
     arguments:
       query: 数据展示前被筛选过，但客户那边没变化
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -2481,7 +2481,7 @@
     - 125
     - 127
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2502,7 +2502,7 @@
     arguments:
       query: 名单规则变更后，如何确保对接客户的数据同步更新？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    expected_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -2510,7 +2510,7 @@
     - 125
     - 127
     split: test
-    source_path: 项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
+    source_path: 项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -2908,7 +2908,7 @@
     arguments:
       query: '1. 先查库确认明文列 NULL、encrypthash 列有 v2: 密文（区分写侧与读侧问题）。'
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: symptom
   metadata:
@@ -2935,7 +2935,7 @@
     arguments:
       query: encrypthash 1. 先查库确认明文列 NULL、encrypt
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: identifier
   metadata:
@@ -2962,7 +2962,7 @@
     arguments:
       query: 2. 对照 `_ro` 与非 `_ro` 同名方法的解密调用差异。
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: symptom
   metadata:
@@ -2989,7 +2989,7 @@
     arguments:
       query: 订单信息解密异常导致出票完成页显示缺失
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -2997,7 +2997,7 @@
     - 33
     - 36
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3018,7 +3018,7 @@
     arguments:
       query: 那个机票订单详情页，为什么联系人信息看不到了？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -3026,7 +3026,7 @@
     - 33
     - 36
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3047,7 +3047,7 @@
     arguments:
       query: 出票后页面联系人信息不显示，但后台数据正常
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -3055,7 +3055,7 @@
     - 33
     - 36
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3076,7 +3076,7 @@
     arguments:
       query: BUG-20261105-Net8机票密文订单详情与出票完成页不一致问题排查
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -3084,7 +3084,7 @@
     - 33
     - 36
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3105,7 +3105,7 @@
     arguments:
       query: 票台详情弹窗调用的非只读接口未执行解密，导致明文字段为空
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -3113,7 +3113,7 @@
     - 16
     - 16
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3134,7 +3134,7 @@
     arguments:
       query: 那个机票详情弹窗的数据为啥显示不全？密文订单下信息全没了
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -3142,7 +3142,7 @@
     - 16
     - 16
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3163,7 +3163,7 @@
     arguments:
       query: 出票完成后页面显示不全，部分乘客信息空白
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -3171,7 +3171,7 @@
     - 16
     - 16
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3192,7 +3192,7 @@
     arguments:
       query: 如何解决密文订单详情页与正常订单页的数据不一致问题？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    expected_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -3200,7 +3200,7 @@
     - 16
     - 16
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
+    source_path: 项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3221,7 +3221,7 @@
     arguments:
       query: '"field_name": "退票费"'
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: symptom
   metadata:
@@ -3250,7 +3250,7 @@
     arguments:
       query: string |`client_id`|string|是|客户
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: identifier
   metadata:
@@ -3279,7 +3279,7 @@
     arguments:
       query: '"message": "查询成功",'
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: symptom
   metadata:
@@ -3308,7 +3308,7 @@
     arguments:
       query: 新增税率配置成功后返回了什么信息
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -3316,7 +3316,7 @@
     - 600
     - 615
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3337,7 +3337,7 @@
     arguments:
       query: 之前新增保存成功了，返回的数据里都有啥内容
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -3345,7 +3345,7 @@
     - 600
     - 615
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3366,7 +3366,7 @@
     arguments:
       query: 新增操作成功了，但不知道返回了哪些字段
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -3374,7 +3374,7 @@
     - 600
     - 615
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3395,7 +3395,7 @@
     arguments:
       query: 新增税率配置后如何与历史税率记录关联查询
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -3403,7 +3403,7 @@
     - 600
     - 615
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3424,7 +3424,7 @@
     arguments:
       query: 如何获取账户税率字典的数据
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -3432,7 +3432,7 @@
     - 288
     - 288
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3453,7 +3453,7 @@
     arguments:
       query: 那个获取税率字典的接口怎么调用来着？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -3461,7 +3461,7 @@
     - 288
     - 288
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3482,7 +3482,7 @@
     arguments:
       query: 系统里找不到税率相关的字典数据
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -3490,7 +3490,7 @@
     - 288
     - 288
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3511,7 +3511,7 @@
     arguments:
       query: 税率字典接口和税率计算接口有什么区别？
       limit: 10
-    expected_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    expected_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -3519,7 +3519,7 @@
     - 288
     - 288
     split: test
-    source_path: 项目/TMC3.0/需求规格/税率税额-原始材料/税率税额接口文档.md
+    source_path: 项目/order-core/需求规格/税率税额-原始材料/税率税额接口文档.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3830,7 +3830,7 @@
     arguments:
       query: Project | 代码仓库 | `D:\Work\Projec
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: identifier
   metadata:
@@ -3859,7 +3859,7 @@
     arguments:
       query: 近期系统修复了哪些功能缺陷和已知问题？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -3867,7 +3867,7 @@
     - 78
     - 79
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3888,7 +3888,7 @@
     arguments:
       query: 那个酒店黑白名单和税率的问题后来咋样了？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -3896,7 +3896,7 @@
     - 78
     - 79
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3917,7 +3917,7 @@
     arguments:
       query: 服务费漏收了，最近是不是有类似故障案例？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -3925,7 +3925,7 @@
     - 78
     - 79
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3946,7 +3946,7 @@
     arguments:
       query: BUG-20261019-* 编号段的迁移缺陷涉及哪些需求规格？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -3954,7 +3954,7 @@
     - 78
     - 79
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -3975,7 +3975,7 @@
     arguments:
       query: 如何确保接口变更不影响现有前端页面调用逻辑？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -3983,7 +3983,7 @@
     - 50
     - 55
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4004,7 +4004,7 @@
     arguments:
       query: 那个接口改了返回值，前端页面会不会崩啊？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -4012,7 +4012,7 @@
     - 50
     - 55
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4033,7 +4033,7 @@
     arguments:
       query: 接口返回200但实际业务失败了，怎么回事？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -4041,7 +4041,7 @@
     - 50
     - 55
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4062,7 +4062,7 @@
     arguments:
       query: 如何结合故障案例中的数据修复规范进行SQL操作？
       limit: 10
-    expected_path: 项目/TMC3.0/项目说明.md
+    expected_path: 项目/order-core/项目说明.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -4070,7 +4070,7 @@
     - 50
     - 55
     split: test
-    source_path: 项目/TMC3.0/项目说明.md
+    source_path: 项目/order-core/项目说明.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4091,7 +4091,7 @@
     arguments:
       query: tb.MemberLevel
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: identifier
   metadata:
@@ -4120,7 +4120,7 @@
     arguments:
       query: 4. 测试基线是「部署 beta 实测行为」，不是「仓库 net45 源码」（迁移规则的行为对齐条款）。
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: symptom
   metadata:
@@ -4149,7 +4149,7 @@
     arguments:
       query: 「仓库源码 ≠ 部署 beta 实际行为」是**双向**偏移且已成体系：
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: symptom
   metadata:
@@ -4178,7 +4178,7 @@
     arguments:
       query: 如何验证部署版本中退票订单计数偏差的问题根源？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -4186,7 +4186,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4207,7 +4207,7 @@
     arguments:
       query: 那个退票订单数不对差了3个，之前遇到过类似的吗？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -4215,7 +4215,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4236,7 +4236,7 @@
     arguments:
       query: 为什么退票后系统统计的订单数量总是少算几个？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -4244,7 +4244,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4265,7 +4265,7 @@
     arguments:
       query: 退票计数异常和超前仓库数据同步有什么关联？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -4273,7 +4273,7 @@
     - 26
     - 26
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -4990,7 +4990,7 @@
     arguments:
       query: 'travel_no # BUG-20261020-001 ZCTra'
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
     kind: hit
     qtype: identifier
   metadata:
@@ -5019,7 +5019,7 @@
     arguments:
       query: 查询结果为空时系统误判为成功的原因是什么
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -5027,7 +5027,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    source_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5048,7 +5048,7 @@
     arguments:
       query: 那个bug，单号不存在为啥还显示成功？
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -5056,7 +5056,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    source_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5077,7 +5077,7 @@
     arguments:
       query: 没有数据时系统错误提示成功
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -5085,7 +5085,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    source_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5106,7 +5106,7 @@
     arguments:
       query: 如何校验预算字段格式防止解析异常
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -5114,7 +5114,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
+    source_path: 项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5135,7 +5135,7 @@
     arguments:
       query: 影响：配送订单页状态快速入口无数据（`Distr/GetData` 10007 无权限两端同款，非缺陷）。
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
     kind: hit
     qtype: symptom
   metadata:
@@ -5164,7 +5164,7 @@
     arguments:
       query: 配送订单状态占位符未被正确转换显示
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -5172,7 +5172,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5193,7 +5193,7 @@
     arguments:
       query: 之前那个订单状态显示不出，是哪里没处理好？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -5201,7 +5201,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5222,7 +5222,7 @@
     arguments:
       query: 订单详情里状态字段显示为占位符符号
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -5230,7 +5230,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5251,7 +5251,7 @@
     arguments:
       query: 如何解决配送订单状态与角色权限不匹配的问题
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -5259,7 +5259,7 @@
     - 26
     - 27
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-006-Net8配送订单status占位符未解析.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5425,7 +5425,7 @@
     arguments:
       query: 哪些模块的视图文件缺少了必要的起始布局文件？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
     kind: hit
     qtype: rewrite_synonym
   metadata:
@@ -5433,7 +5433,7 @@
     - 24
     - 24
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5454,7 +5454,7 @@
     arguments:
       query: 之前那个Net8视图被布局包装的问题，具体影响了哪些目录来着？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
     kind: hit
     qtype: rewrite_colloquial
   metadata:
@@ -5462,7 +5462,7 @@
     - 24
     - 24
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5483,7 +5483,7 @@
     arguments:
       query: 系统运行时部分页面显示异常，布局错乱。
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
     kind: hit
     qtype: rewrite_symptom_only
   metadata:
@@ -5491,7 +5491,7 @@
     - 24
     - 24
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5512,7 +5512,7 @@
     arguments:
       query: 如何解决视图文件与布局文件不匹配导致的渲染问题？
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
     kind: hit
     qtype: rewrite_cross_doc
   metadata:
@@ -5520,7 +5520,7 @@
     - 24
     - 24
     split: test
-    source_path: 项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
+    source_path: 项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md
   assert:
   - type: javascript
     metric: tool_ok
@@ -5773,7 +5773,7 @@
     arguments:
       query: 'travel_detail # BUG-20261020-002 Trave'
       limit: 10
-    expected_path: 项目/Docking/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
+    expected_path: 项目/channel-integration/故障案例/BUG-20261020-002-PickInfo非法JSON数组返回500.md
     kind: hit
     qtype: identifier
   metadata:
@@ -5802,7 +5802,7 @@
     arguments:
       query: jsonData
       limit: 10
-    expected_path: 项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md
+    expected_path: 项目/order-core/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md
     kind: hit
     qtype: identifier
   metadata:
@@ -5919,12 +5919,12 @@
     metric: empty_results
     value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length===0;({pass:ok,score:ok?1:0,reason:'期望无结果 实际:'+m.length+' 条 top1:'+(m[0]&&m[0].path)})
 - id: V3N-006
-  description: 无答案题：tmc3db 在LTC本轮迭代PRD里的配置
+  description: 无答案题：orderdb 在LTC本轮迭代PRD里的配置
   vars:
-    query: tmc3db 在LTC本轮迭代PRD里的配置
+    query: orderdb 在LTC本轮迭代PRD里的配置
     tool: kb_search
     arguments:
-      query: tmc3db 在LTC本轮迭代PRD里的配置
+      query: orderdb 在LTC本轮迭代PRD里的配置
       limit: 10
     expected_path: ''
     kind: no_result
@@ -5941,12 +5941,12 @@
     metric: empty_results
     value: const o=typeof output==='string'?JSON.parse(output):output;const m=(o.structured&&o.structured.matches)||[];const ok=m.length===0;({pass:ok,score:ok?1:0,reason:'期望无结果 实际:'+m.length+' 条 top1:'+(m[0]&&m[0].path)})
 - id: V3N-007
-  description: 无答案题：t.task_name 在TMC订单推送商旅报单接口的改造（e+人里的配置
+  description: 无答案题：t.task_name 在AcmeTravel订单推送商旅报单接口的改造（e+人里的配置
   vars:
-    query: t.task_name 在TMC订单推送商旅报单接口的改造（e+人里的配置
+    query: t.task_name 在AcmeTravel订单推送商旅报单接口的改造（e+人里的配置
     tool: kb_search
     arguments:
-      query: t.task_name 在TMC订单推送商旅报单接口的改造（e+人里的配置
+      query: t.task_name 在AcmeTravel订单推送商旅报单接口的改造（e+人里的配置
       limit: 10
     expected_path: ''
     kind: no_result

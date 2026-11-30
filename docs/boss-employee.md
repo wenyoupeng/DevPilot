@@ -1,6 +1,6 @@
 # BOSS直聘职位采集数字员工
 
-入口：切换到“个人项目” → 数字员工。员工以卡片形式列出，点击卡片进入该员工的“配置与任务”。只有该公司完整授权的管理员可操作，任务、二维码、结果仅任务所属账号可见。未自动登记任何知识项目，不增加 MCP 工具。
+入口：切换到“personal” → 数字员工。员工以卡片形式列出，点击卡片进入该员工的“配置与任务”。只有该公司完整授权的管理员可操作，任务、二维码、结果仅任务所属账号可见。未自动登记任何知识项目，不增加 MCP 工具。
 
 ## 卡片与配置
 
@@ -28,9 +28,9 @@ BOSS 接口不返回职位发布日期，“当天发布”以“昨日同条件
 
 ## 模型判断（阶段 1）
 
-薪资按“下限 ≥ 月薪下限配置”用代码过滤，不交给模型。填写“求职者画像”后，采集完成的每条职位生成一个推理请求（`employees/judge.py`：提示词、JSON Schema、判断标准），写入独立的推理收件箱 `/var/lib/kb-inference`（`ai/inbox.py`）。`kb-ai` 在没有对话任务时按平台当前公司的模型配置（含 Codex→Devin 降级）逐条处理，结果写回收件箱；员工每 10 秒回收一次，经 `judge.check` 丢弃不在原文中的证据后合并进汇报。
+薪资按“下限 ≥ 月薪下限配置”用代码过滤，不交给模型。填写“求职者画像”后，采集完成的每条职位生成一个推理请求（`employees/judge.py`：提示词、JSON Schema、判断标准），写入独立的推理收件箱 `/var/lib/devpilot/inference`（`ai/inbox.py`）。`kb-ai` 在没有对话任务时按平台当前公司的模型配置（含 Codex→Devin 降级）逐条处理，结果写回收件箱；员工每 10 秒回收一次，经 `judge.check` 丢弃不在原文中的证据后合并进汇报。
 
-收件箱只含提示词、Schema 和结果，不含任何密钥；仅 `kb-employee` 与 `kb-ai` 通过 `kb-inference` 组读写。生产者不完全可信，所以有单条提示词 20000 字符、排队 400 条、每 24 小时 400 条的预算上限，且只接受 `KB_INFERENCE_COMPANIES` 中的公司。未填画像、收件箱不可用或预算用完时，职位保持“未判断”，不影响采集结果。
+收件箱只含提示词、Schema 和结果，不含任何密钥；仅 `kb-employee` 与 `kb-ai` 通过 `kb-inference` 组读写。生产者不完全可信，所以有单条提示词 20000 字符、排队 400 条、每 24 小时 400 条的预算上限，且只接受 `DEVPILOT_INFERENCE_COMPANIES` 中的公司。未填画像、收件箱不可用或预算用完时，职位保持“未判断”，不影响采集结果。
 
 ## 运行与维护
 
@@ -40,11 +40,11 @@ BOSS 接口不返回职位发布日期，“当天发布”以“昨日同条件
 - `employees/report.py`：白名单结果、月薪解析、过滤、职责摘录和新增对比。
 - `employees/worker.py`：独立串行浏览器服务；定时调度、登录探活；最多一项运行、四项等待/运行，服务重启将旧活动任务标记失败。
 - `web/employees.js`：员工卡片、配置表单、轮询、扫码、取消和下载；切换公司或离开页面会清理轮询。
-- `ops/linux/kb-employee.service`：独立低权限账号及 512MB 限制；浏览器无法读取知识库、AI 凭据和后台认证库。
+- `ops/linux/devpilot-employee.service`：独立低权限账号及 512MB 限制；浏览器无法读取知识库、AI 凭据和后台认证库。
 - `ops/linux/install-boss-employee.sh`：只准备固定目录和官方运行时，不推送 Git。
 
 员工浏览器优先使用完整版 Chromium 的无头模式（headless shell 的 UA 明确声明 HeadlessChrome，会被站点拒绝），并为该二进制单独声明 AppArmor userns 许可。启动参数包含常规用户代理字符串和 AutomationControlled 禁用；不做内存注入、验证码识别或令牌伪造。
 
-SQLite：`/var/lib/kb-employees`；浏览器私有会话：`/var/lib/kb-employee-run`；代码沿用 `/opt/kb-mcp/wen_ai_workspace`。任务最多保留 500 条；不自动删除用户结果。管理员归档应先停员工并备份数据库，不能直接清空浏览器会话。账号停用、公司权限撤销后无法读取、取消或下载原任务；已接受的后台任务可能继续运行至结束或风控停止。
+SQLite：`/var/lib/devpilot/employees`；浏览器私有会话：`/var/lib/devpilot/employee-run`；代码沿用 `/opt/devpilot/devpilot`。任务最多保留 500 条；不自动删除用户结果。管理员归档应先停员工并备份数据库，不能直接清空浏览器会话。账号停用、公司权限撤销后无法读取、取消或下载原任务；已接受的后台任务可能继续运行至结束或风控停止。
 
 所有应用接口检查原登录会话、CSRF、公司和角色，并按 owner 过滤任务。发布使用 `python scripts/build_release.py --employees`，员工安装器和 systemd unit 均纳入发布 manifest；root launcher 校验哈希后复制到 root 专属临时目录，再准备运行时、升级平台并启用员工。

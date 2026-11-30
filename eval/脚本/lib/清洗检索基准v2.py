@@ -9,34 +9,35 @@
 用法：python3 清洗检索基准v2.py --kb <知识库目录> --in 检索基准-v2.json --out 检索基准-v3.json [--report 报告.json]
 纯文本处理，Windows/Linux 均可运行，不导入知识库包。
 """
-import argparse
-from collections import Counter
-import json
-from pathlib import Path
-import re
 
-META_LINE = re.compile(r'^[A-Za-z][A-Za-z0-9_ .\-]{0,30}:\s*\S')
-CN_META_LINE = re.compile(r'^(关联|相关|参见|另见|参考|来源|前置|后续|依赖)[：:]\s*')
-STRUCT_LINE = ('!', '#', '|', '>', '`', ':', '---', '* ', '[![')
-URL_LINE = re.compile(r'^https?://')
-TASK_LINE = re.compile(r'^-\s*\[[ xX]\]\s')
-WIKILINK_RATIO = re.compile(r'\[\[[^\]]+\]\]')
+import argparse
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+META_LINE = re.compile(r"^[A-Za-z][A-Za-z0-9_ .\-]{0,30}:\s*\S")
+CN_META_LINE = re.compile(r"^(关联|相关|参见|另见|参考|来源|前置|后续|依赖)[：:]\s*")
+STRUCT_LINE = ("!", "#", "|", ">", "`", ":", "---", "* ", "[![")
+URL_LINE = re.compile(r"^https?://")
+TASK_LINE = re.compile(r"^-\s*\[[ xX]\]\s")
+WIKILINK_RATIO = re.compile(r"\[\[[^\]]+\]\]")
 
 
 def is_noise(case):
-    q = case['query'].strip()
+    q = case["query"].strip()
     if len(q) < 6:
-        return '过短'
+        return "过短"
     if META_LINE.match(q) or CN_META_LINE.match(q):
-        return '元数据行'
+        return "元数据行"
     if q.startswith(STRUCT_LINE) or URL_LINE.match(q) or TASK_LINE.match(q):
-        return '结构/链接行'
-    if '![' in q or q.lower().endswith(('.png', '.jpg', '.jpeg', '.gif')):
-        return '图片行'
+        return "结构/链接行"
+    if "![" in q or q.lower().endswith((".png", ".jpg", ".jpeg", ".gif")):
+        return "图片行"
     links = WIKILINK_RATIO.findall(q)
     if links and sum(len(x) for x in links) / len(q) > 0.6:
-        return 'wiki链接行'
-    return ''
+        return "wiki链接行"
+    return ""
 
 
 def locate_lines(text, needle):
@@ -54,66 +55,70 @@ def locate_lines(text, needle):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--kb', required=True, type=Path)
-    parser.add_argument('--in', dest='src', required=True, type=Path)
-    parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--report', type=Path)
+    parser.add_argument("--kb", required=True, type=Path)
+    parser.add_argument("--in", dest="src", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--report", type=Path)
     args = parser.parse_args()
 
-    cases = json.loads(args.src.read_text(encoding='utf-8'))
+    cases = json.loads(args.src.read_text(encoding="utf-8"))
     kept, dropped = [], []
     seen_queries = set()
     for case in cases:
-        if case['kind'] == 'no_result':
+        if case["kind"] == "no_result":
             kept.append(case)
             continue
         why = is_noise(case)
         if why:
-            dropped.append({**case, 'drop_reason': why})
+            dropped.append({**case, "drop_reason": why})
             continue
-        key = re.sub(r'\s+', ' ', case['query'].strip().casefold())
+        key = re.sub(r"\s+", " ", case["query"].strip().casefold())
         if key in seen_queries:
-            dropped.append({**case, 'drop_reason': '重复query'})
+            dropped.append({**case, "drop_reason": "重复query"})
             continue
         seen_queries.add(key)
         kept.append(case)
 
     unlocated = []
     for case in kept:
-        if case['kind'] != 'hit':
+        if case["kind"] != "hit":
             continue
-        doc = args.kb / case['expected_path']
+        doc = args.kb / case["expected_path"]
         if not doc.is_file():
-            unlocated.append({'id': case['id'], 'reason': '文档不存在'})
+            unlocated.append({"id": case["id"], "reason": "文档不存在"})
             continue
-        text = doc.read_text(encoding='utf-8-sig')
-        if case['qtype'] == 'symptom':
-            lines = locate_lines(text, case['query'].strip())
-        elif case['qtype'] == 'identifier':
-            ident = case['query'].split()[0]
+        text = doc.read_text(encoding="utf-8-sig")
+        if case["qtype"] == "symptom":
+            lines = locate_lines(text, case["query"].strip())
+        elif case["qtype"] == "identifier":
+            ident = case["query"].split()[0]
             lines = locate_lines(text, ident)
         else:  # title：gold 为整篇首段
             lines = [1, min(30, len(text.splitlines()))]
         if lines:
-            case['expected_lines'] = lines
+            case["expected_lines"] = lines
         else:
-            unlocated.append({'id': case['id'], 'reason': '行号定位失败'})
+            unlocated.append({"id": case["id"], "reason": "行号定位失败"})
 
     seq = Counter()
     for case in kept:
-        seq[case['qtype']] += 1
-        case['id'] = f"V3-{case['qtype'][:1].upper()}-{seq[case['qtype']]:03d}"
+        seq[case["qtype"]] += 1
+        case["id"] = f"V3-{case['qtype'][:1].upper()}-{seq[case['qtype']]:03d}"
 
-    args.out.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding='utf-8')
-    stats = {'total_in': len(cases), 'kept': len(kept), 'dropped': len(dropped),
-             'kept_by_qtype': dict(Counter(c['qtype'] for c in kept)),
-             'drop_reasons': dict(Counter(d['drop_reason'] for d in dropped)),
-             'unlocated': unlocated}
-    report = {'stats': stats, 'dropped': dropped}
+    args.out.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+    stats = {
+        "total_in": len(cases),
+        "kept": len(kept),
+        "dropped": len(dropped),
+        "kept_by_qtype": dict(Counter(c["qtype"] for c in kept)),
+        "drop_reasons": dict(Counter(d["drop_reason"] for d in dropped)),
+        "unlocated": unlocated,
+    }
+    report = {"stats": stats, "dropped": dropped}
     if args.report:
-        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
+        args.report.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(stats, ensure_ascii=False))
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

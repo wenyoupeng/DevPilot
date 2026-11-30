@@ -12,18 +12,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from wen_ai_workspace.api.rd import authorize_rd_project
-from wen_ai_workspace.auth.store import AuthStore
-from wen_ai_workspace.rd import RdStore
-from wen_ai_workspace.rd.delivery import ExecutionIdentity, deliver_task_branch, run_fixed_checks
-from wen_ai_workspace.rd.docker_host import DockerHost, DockerPolicy
-from wen_ai_workspace.rd.docker_worker import DockerExecution
-from wen_ai_workspace.rd.images import ImageCatalog, ImageInputs
-from wen_ai_workspace.rd.local_worker import LocalWorkspace
-from wen_ai_workspace.rd.queue import LeaseQueue
-from wen_ai_workspace.rd.worker import ExecutionContext, NodePause, NodeResult, SavedExecution, Worker
+from devpilot.api.rd import authorize_rd_project
+from devpilot.auth.store import AuthStore
+from devpilot.rd import RdStore
+from devpilot.rd.delivery import ExecutionIdentity, deliver_task_branch, run_fixed_checks
+from devpilot.rd.docker_host import DockerHost, DockerPolicy
+from devpilot.rd.docker_worker import DockerExecution
+from devpilot.rd.images import ImageCatalog, ImageInputs
+from devpilot.rd.local_worker import LocalWorkspace
+from devpilot.rd.queue import LeaseQueue
+from devpilot.rd.worker import ExecutionContext, NodePause, NodeResult, SavedExecution, Worker
 
-COMPANY = "个人项目"
+COMPANY = "personal"
 PASSWORD = "fixture-password-only-2026"
 
 
@@ -108,7 +108,7 @@ def test_separate_worker_process_clones_then_stops_at_unconfigured_environment(t
         [
             sys.executable,
             "-m",
-            "wen_ai_workspace.rd.local_worker",
+            "devpilot.rd.local_worker",
             "--auth-dir",
             str(auth.path.parent),
             "--rd-dir",
@@ -489,25 +489,25 @@ def _delivery_context(project_id):
 def test_delivery_url_worker_project_uses_configured_remote(tmp_path):
     worker = object.__new__(DockerExecution)
     worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
-    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    worker.delivery_remote = {"url": "git@example.com:acme/devpilot.git"}
     worker._git = lambda *args, **kwargs: pytest.fail("Worker 自身项目不应读取项目源克隆")
-    assert worker._delivery_url(_delivery_context("worker-project")) == "git@gitee.com:wen155/wen-ai-workspace.git"
+    assert worker._delivery_url(_delivery_context("worker-project")) == "git@example.com:acme/devpilot.git"
 
 
 def test_delivery_url_other_project_reads_source_origin(tmp_path):
     worker = object.__new__(DockerExecution)
     worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
-    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    worker.delivery_remote = {"url": "git@example.com:acme/devpilot.git"}
     source = worker.local.sources_root / "other-project"
     (source / ".git").mkdir(parents=True)
-    worker._git = lambda args, cwd, *, check=True: "git@gitee.com:wen155/one-page-resume.git"
-    assert worker._delivery_url(_delivery_context("other-project")) == "git@gitee.com:wen155/one-page-resume.git"
+    worker._git = lambda args, cwd, *, check=True: "git@example.com:acme/one-page-resume.git"
+    assert worker._delivery_url(_delivery_context("other-project")) == "git@example.com:acme/one-page-resume.git"
 
 
 def test_delivery_url_other_project_rejects_non_ssh_origin(tmp_path):
     worker = object.__new__(DockerExecution)
     worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
-    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    worker.delivery_remote = {"url": "git@example.com:acme/devpilot.git"}
     source = worker.local.sources_root / "other-project"
     (source / ".git").mkdir(parents=True)
     worker._git = lambda args, cwd, *, check=True: "https://gitee.com/x/y.git"
@@ -519,7 +519,7 @@ def test_delivery_url_other_project_rejects_non_ssh_origin(tmp_path):
 def test_delivery_url_other_project_missing_source_clone(tmp_path):
     worker = object.__new__(DockerExecution)
     worker.local = SimpleNamespace(project_id="worker-project", sources_root=tmp_path / "sources")
-    worker.delivery_remote = {"url": "git@gitee.com:wen155/wen-ai-workspace.git"}
+    worker.delivery_remote = {"url": "git@example.com:acme/devpilot.git"}
     worker._git = lambda *args, **kwargs: pytest.fail("源克隆不存在时不应调用 git")
     with pytest.raises(NodePause) as paused:
         worker._delivery_url(_delivery_context("other-project"))

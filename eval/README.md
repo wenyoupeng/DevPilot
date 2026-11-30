@@ -1,6 +1,6 @@
 # eval/ —— LLM Wiki 本地评测
 
-独立的评测子模块：**本地 Windows 运行 Promptfoo**，对 Ubuntu 服务器上的现有 MCP 检索服务与 Agent 问答接口做真实调用评测，并把**脱敏结构化结果**经 SFTP 同步回服务器归档（`/var/lib/kb-eval`，与知识库 `/var/lib/kb-mcp-library` 完全隔离）。
+独立的评测子模块：**本地 Windows 运行 Promptfoo**，对 Ubuntu 服务器上的现有 MCP 检索服务与 Agent 问答接口做真实调用评测，并把**脱敏结构化结果**经 SFTP 同步回服务器归档（`/var/lib/kb-eval`，与知识库 `/var/lib/devpilot/library` 完全隔离）。
 
 ## 目录
 
@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File 脚本\同步.ps1 -All       # 同步�
 
 - **凭据**：`WEN_KB_MCP_AUTH` / `knowledgePath` 只从 Windows 用户级环境变量注入进程环境，不落盘、不入库。SSH 密钥由 `~/.ssh/config` 的 `aliyun` 别名管理，仓库内不保存。
 - **只读**：`mcp_tool.js` 硬编码白名单 `{kb_list, kb_search, kb_read, kb_sync_status}`，写工具一律拒绝。
-- **Agent 评测账号不限额**：`agent_ask.js` 走真实接口 `POST /api/admin/login` → `POST /api/admin/ai/jobs` → 轮询 `GET /api/admin/ai/result`；服务端 `kb-mcp.service` 通过 `KB_AI_UNLIMITED_OWNERS` 对评测账号豁免配额（`ops/linux/kb-mcp-ai.conf`，随 release 部署），其余账号配额不变。
+- **Agent 评测账号不限额**：`agent_ask.js` 走真实接口 `POST /api/admin/login` → `POST /api/admin/ai/jobs` → 轮询 `GET /api/admin/ai/result`；服务端 `devpilot.service` 通过 `KB_AI_UNLIMITED_OWNERS` 对评测账号豁免配额（`ops/linux/devpilot-ai.conf`，随 release 部署），其余账号配额不变。
 - **脱敏**：默认上传 `清单.json`（manifest.json）+ `摘要.md`（summary.md）+ `cases.json` + 校验文件；`result.json`/`report.html` 含原文摘录，仅 `-IncludeFull` 显式上传。
 - **幂等**：服务器端 `eval_archive.py` 校验 runId/文件清单/sha256/manifest 字段后原子归档 `runs/<runId>`；已存在则拒绝覆盖并返回重复状态。
 - **退出码**：`测评.ps1` 返回 0=全过、100=有断言失败（报告正常）、1/2=环境或引擎错误。
@@ -79,7 +79,7 @@ Node.js（实测 v24）+ `npm ci`（锁定 promptfoo 0.124.1）+ OpenSSH 客户�
 
 原归档保持不变。使用 `脚本/补充详情.ps1 -RunId <编号>` 从服务器下载原清单，再利用本机同编号 `result.json` 生成补充包；校验后写入独立 `details/<runId>`。补充包绑定服务器原清单 SHA256，不采集当前代码、测试集或知识库版本，不执行模型。
 
-服务器需先部署含 `wen_ai_workspace.evaluation` 的平台版本，再运行 `脚本/同步.ps1 -InitServer` 更新归档入口。目录默认 `/var/lib/kb-eval`，后台只有读取权限，上传仍走原 SSH 账号。缺少明确公司标识的旧记录不展示、不猜测公司。
+服务器需先部署含 `devpilot.evaluation` 的平台版本，再运行 `脚本/同步.ps1 -InitServer` 更新归档入口。目录默认 `/var/lib/kb-eval`，后台只有读取权限，上传仍走原 SSH 账号。缺少明确公司标识的旧记录不展示、不猜测公司。
 
 损坏归档被跳过；补充详情损坏只使该运行回退到原摘要。请核对 payload 哈希、文件体积限制（单文件5MiB、每包16MiB）和同步状态。不要手工修改已归档文件或校验值，修复应重新生成并验证独立补充包。
 

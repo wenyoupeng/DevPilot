@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $(id -u) == 0 ]] || exit 1
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-dest=/opt/kb-mcp
+dest=/opt/devpilot
 [[ $(stat -c %u "$src") == 0 && $(stat -c %a "$src") == 700 && ! -L "$src" ]] || exit 1
 [[ -f "$dest/.kb-mcp-managed" && ! -L "$dest" && $(stat -c %u "$dest") == 0 ]] || exit 1
 files=(ai_jobs.py ai_worker.py server.py admin_web.py static/index.html static/app.js static/ai.js static/style.css)
@@ -58,7 +58,7 @@ for file in "$queue/jobs.sqlite3" "$queue/jobs.sqlite3-journal"; do
 done
 PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
 import sys
-sys.path.insert(0,'/opt/kb-mcp')
+sys.path.insert(0,'/opt/devpilot')
 from ai_jobs import Jobs
 Jobs('/var/lib/kb-ai-queue')
 PY
@@ -75,7 +75,7 @@ chmod 644 "$dropin"
 for user in kb-mcp agentops; do
     runuser -u "$user" -- env KB_AI_REQUIRE_PINNED=1 PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
 import sys
-sys.path.insert(0,'/opt/kb-mcp')
+sys.path.insert(0,'/opt/devpilot')
 from ai_jobs import Jobs
 assert Jobs('/var/lib/kb-ai-queue').worker_status() is not None
 print('Pinned AI queue permissions verified.')

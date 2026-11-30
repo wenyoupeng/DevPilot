@@ -8,6 +8,7 @@ no_result: {id,kind,qtype:'negative',query,expected_path:'',src:''}），
 
 用法：python3 合并改写候选v3.py [--candidates 候选集-v3.jsonl] [--baseline 检索基准-v3.json]
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -16,52 +17,61 @@ EVAL_ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_jsonl(path):
-    return [json.loads(l) for l in path.read_text(encoding='utf-8').splitlines() if l.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--candidates', type=Path, default=EVAL_ROOT / '测试集' / '候选集-v3.jsonl')
-    parser.add_argument('--baseline', type=Path, default=EVAL_ROOT / '测试集' / '检索基准-v3.json')
+    parser.add_argument("--candidates", type=Path, default=EVAL_ROOT / "测试集" / "候选集-v3.jsonl")
+    parser.add_argument("--baseline", type=Path, default=EVAL_ROOT / "测试集" / "检索基准-v3.json")
     args = parser.parse_args()
 
     cands = load_jsonl(args.candidates)
-    baseline = json.loads(args.baseline.read_text(encoding='utf-8'))
-    existing_ids = {c['id'] for c in baseline}
-    existing_queries = {c['query'] for c in baseline}
+    baseline = json.loads(args.baseline.read_text(encoding="utf-8"))
+    existing_ids = {c["id"] for c in baseline}
+    existing_queries = {c["query"] for c in baseline}
 
     merged = skipped = 0
     for c in cands:
-        if c.get('status') != 'approved':
+        if c.get("status") != "approved":
             continue
-        if c['id'] in existing_ids or c['query'] in existing_queries:
-            c['status'] = 'skipped'
+        if c["id"] in existing_ids or c["query"] in existing_queries:
+            c["status"] = "skipped"
             skipped += 1
             continue
-        if c.get('kind') == 'no_result':
-            entry = {'id': c['id'], 'kind': 'no_result', 'qtype': 'negative',
-                     'query': c['query'], 'expected_path': '', 'src': ''}
+        if c.get("kind") == "no_result":
+            entry = {
+                "id": c["id"],
+                "kind": "no_result",
+                "qtype": "negative",
+                "query": c["query"],
+                "expected_path": "",
+                "src": "",
+            }
         else:
-            entry = {'id': c['id'], 'kind': 'hit', 'qtype': c.get('qtype', ''),
-                     'query': c['query'], 'expected_path': c['expected_path'],
-                     'src': Path(c.get('source_path', c['expected_path'])).stem}
-            if c.get('expected_lines'):
-                entry['expected_lines'] = c['expected_lines']
-            if c.get('source_path'):
-                entry['source_path'] = c['source_path']
+            entry = {
+                "id": c["id"],
+                "kind": "hit",
+                "qtype": c.get("qtype", ""),
+                "query": c["query"],
+                "expected_path": c["expected_path"],
+                "src": Path(c.get("source_path", c["expected_path"])).stem,
+            }
+            if c.get("expected_lines"):
+                entry["expected_lines"] = c["expected_lines"]
+            if c.get("source_path"):
+                entry["source_path"] = c["source_path"]
         baseline.append(entry)
-        existing_ids.add(c['id'])
-        existing_queries.add(c['query'])
-        c['status'] = 'merged'
-        c['merged_as'] = c['id']
+        existing_ids.add(c["id"])
+        existing_queries.add(c["query"])
+        c["status"] = "merged"
+        c["merged_as"] = c["id"]
         merged += 1
 
-    args.baseline.write_text(json.dumps(baseline, ensure_ascii=False, indent=1), encoding='utf-8')
-    args.candidates.write_text(
-        '\n'.join(json.dumps(c, ensure_ascii=False) for c in cands) + '\n', encoding='utf-8')
-    print(json.dumps({'merged': merged, 'skipped_dup': skipped,
-                      'baseline_total': len(baseline)}, ensure_ascii=False))
+    args.baseline.write_text(json.dumps(baseline, ensure_ascii=False, indent=1), encoding="utf-8")
+    args.candidates.write_text("\n".join(json.dumps(c, ensure_ascii=False) for c in cands) + "\n", encoding="utf-8")
+    print(json.dumps({"merged": merged, "skipped_dup": skipped, "baseline_total": len(baseline)}, ensure_ascii=False))
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

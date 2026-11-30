@@ -1,8 +1,8 @@
 {
   "name": "问答题集-v1",
   "created": "2026-11-13",
-  "kb": "中国旅游集团",
-  "path_format": "相对 中国旅游集团/ 的路径，与 检索基准-v3 expected_path 同格式",
+  "kb": "acme-travel",
+  "path_format": "相对 acme-travel/ 的路径，与 检索基准-v3 expected_path 同格式",
   "labels": {
     "answerable": "文档完整包含答案",
     "partial": "文档能答主体，缺 missing 所列细节",
@@ -20,7 +20,7 @@
         "看启动日志 PiiCipher/SelfCheck：enabled/keyHealthy=False 即配置缺失"
       ],
       "source_paths": [
-        "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+        "项目/channel-integration/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -35,14 +35,14 @@
     {
       "id": "QA-002",
       "label": "answerable",
-      "query": "Net8 新站打开行程单号管理页，浏览器标签标题不是中文，变成了带 TMC.Web.Net8 后缀的，这是为什么？怎么修？",
+      "query": "Net8 新站打开行程单号管理页，浏览器标签标题不是中文，变成了带 AcmeTravel.Web.Net8 后缀的，这是为什么？怎么修？",
       "key_points": [
         "Net8 根 _ViewStart 设 Layout=\"_Layout\"，旧站整页视图被包进布局，布局 title 覆盖了视图 title",
         "修复：在该视图目录补 Layout=null 的 _ViewStart.cshtml",
         "Views/Shared 例外，不覆盖"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
+        "项目/order-core/故障案例/BUG-20261019-001-Net8旧视图缺ViewStart被Layout包装.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -63,7 +63,7 @@
         "裸 body（无 jsonData 包装键）需在 Action 内 EnableBuffering 读原始 body 兜底"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md"
+        "项目/order-core/故障案例/BUG-20261019-003-Net8页面JSON请求体绑定缺失.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -84,13 +84,13 @@
         "修复：随包带 DejaVuSans.ttf，启动时 NpoiFontBootstrap 安装到用户级字体目录"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
+        "项目/order-core/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md"
       ],
       "alt_paths": [],
       "evidence": [
         "NPOI 2.7.x 的列宽/行高度量经 `SheetUtil.IFont2Font` 调 SixLabors `SystemFonts` 逐 OS 扫描系统字体",
         "部署机无任何字体 → 必现",
-        "`Project/TMC.Web.Net8/Assets/fonts/DejaVuSans.ttf`（OFL 许可，740KB）随包发布",
+        "`Project/AcmeTravel.Web.Net8/Assets/fonts/DejaVuSans.ttf`（OFL 许可，740KB）随包发布",
         "`EnsureBundledFontsInstalled()` 复制字体到 SixLabors 扫描的用户级字体目录"
       ],
       "style": "symptom",
@@ -106,7 +106,7 @@
         "Net8 的 DengBaoController 没迁移 Proxy_MemberCustomerInfo，接口 404，修复是补上该 Action"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md"
+        "项目/order-core/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md"
       ],
       "alt_paths": [
         "MCP收件箱/审核记录/b38c40ff6ea30ccfeb49a2cf92c71dc41d410d4d8c8aa341.md"
@@ -114,7 +114,7 @@
       "evidence": [
         "返回 `Code:444, Message:\"[companyId]未被填充[0211]\"`",
         "`companyId` 由 `localStorage.getItem(\"localclient_id\")` 提供",
-        "**Net8 `TMC.Web.Net8/Controllers/DengBao/DengBaoController.cs` 未迁移该 Action**"
+        "**Net8 `AcmeTravel.Web.Net8/Controllers/DengBao/DengBaoController.cs` 未迁移该 Action**"
       ],
       "style": "colloquial",
       "cross_doc": false
@@ -129,7 +129,7 @@
         "权限按 role_commandview.link_url 匹配，需给页面路径和 5 个接口路径授权"
       ],
       "source_paths": [
-        "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md"
+        "项目/order-core/需求规格/REQ-20260722-001-税率税额.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -150,7 +150,7 @@
         "已确认三条孤儿路径：父子入选不对称、调账移除不回滚服务费、SynchronizationBill 重绑漏服务费"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+        "项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -172,14 +172,14 @@
         "提交 DML 时“是否回滚”选“是”"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
+        "项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md",
         "共享知识/SQL平台操作/自动查询sql平台正式环境数据.md"
       ],
       "alt_paths": [],
       "evidence": [
         "**能在页面完成的操作，优先在页面完成**",
         "SQL 只补页面未处理的残留",
-        "用户已确认默认 DML 数据源：`TMC生产执行库-10.113.0.83`。",
+        "用户已确认默认 DML 数据源：`AcmeTravel生产执行库-192.0.2.83`。",
         "用户明确规定：**是否回滚选择“是”**"
       ],
       "style": "how-to",
@@ -191,11 +191,11 @@
       "query": "客户账单生成已经过了半个多小时还没出来，我应该从哪里开始查？",
       "key_points": [
         "从 DuiKeGeneratebills 返回的 msg 取外层 UID",
-        "查 tmc_general_operation_log，从 mapping 日志拿内部 UID，看 progress/终态",
+        "查 acme_general_operation_log，从 mapping 日志拿内部 UID，看 progress/终态",
         "heartbeat 每分钟更新，最后心跳超 30 分钟说明任务已断开，可重建不会自动恢复"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/TRB-生成账单超过30分钟排查手册.md"
+        "项目/order-core/故障案例/TRB-生成账单超过30分钟排查手册.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -237,7 +237,7 @@
         "修复：入口补空值和预算格式校验，查不到时返回“申请单号不存在”"
       ],
       "source_paths": [
-        "项目/Docking/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
+        "项目/channel-integration/故障案例/BUG-20261020-001-ZCTravelBudgetMod不存在单号假成功.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -258,7 +258,7 @@
         "没有有效白名单时，黑名单与渠道、关键字、现有屏蔽规则叠加过滤"
       ],
       "source_paths": [
-        "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+        "项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -274,16 +274,16 @@
       "label": "answerable",
       "query": "酒店黑白名单方案存在哪张表？处理方式和适用范围字段分别怎么取值？",
       "key_points": [
-        "表 tmc_hotel_screen_config（酒店筛选管控配置表）",
+        "表 acme_hotel_screen_config（酒店筛选管控配置表）",
         "apply_scope：1=国内，2=国际/港澳台",
         "process_type：1=仅屏蔽，2=仅展示；status：0=停用，1=启用"
       ],
       "source_paths": [
-        "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+        "项目/order-core/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
       ],
       "alt_paths": [],
       "evidence": [
-        "CREATE TABLE `tmc_hotel_screen_config`",
+        "CREATE TABLE `acme_hotel_screen_config`",
         "COMMENT '适用范围 1=国内，2=国际/港澳台'",
         "COMMENT '处理方式 1=仅屏蔽，2=仅展示'",
         "COMMENT '方案状态(配置) 0=停用，1=启用'"
@@ -301,7 +301,7 @@
         "修复：RevealPassengerCipher 按 uuid/order_no 回查 *_encrypthash（h_ 前缀别名）并 Decrypt 回填"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
+        "项目/order-core/故障案例/BUG-20261106-001-Net8机票只写密文出票完成页不回显乘机人敏感字段.md",
         "共享知识/PII加解密/PII加解密接入指南.md"
       ],
       "alt_paths": [
@@ -326,7 +326,7 @@
         "取回后用 SensitiveDataUtil.Decrypt 解密回填"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
+        "项目/order-core/故障案例/BUG-20261105-Net8机票只写密文订单详情出票完成页不回显.md"
       ],
       "alt_paths": [
         "MCP收件箱/审核记录/e26509b0614f0152c654fd9352e788956fe078fe2681ecea.md"
@@ -344,7 +344,7 @@
       "query": "财务想把结转主表改成只写密文，直接在 sys_settings 里把 SensitiveInsertPlainTextSwitch 改了就行吗？",
       "key_points": [
         "不行：结转主表的写入方是 Java finance-api，sys_settings 这个开关只对 .NET 服务生效",
-        "Java 侧模式由 Nacos ctgbs.sensitive.* 控制",
+        "Java 侧模式由 Nacos acme.sensitive.* 控制",
         "Java 与 .NET 密钥不一致，必须先对齐密钥再切 cipher-only，否则 .NET 解密失败、回显全空"
       ],
       "source_paths": [
@@ -354,7 +354,7 @@
       "alt_paths": [],
       "evidence": [
         "**写入方是 finance-api（Java）**",
-        "Java 侧模式由 Nacos `ctgbs.sensitive.*` 控制",
+        "Java 侧模式由 Nacos `acme.sensitive.*` 控制",
         "**只对 .NET 服务生效，不管 Java**",
         "**必须先对齐密钥再切 cipher-only。**"
       ],
@@ -371,8 +371,8 @@
         "用 git log -S、git branch -r --contains 等定位部署版对应的提交；测试基线是部署 beta 的实测行为"
       ],
       "source_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
-        "项目/TMC3.0/项目说明.md"
+        "项目/order-core/故障案例/BUG-20261019-005-Net8退票异常订单计数差3-部署版实现超前仓库.md",
+        "项目/order-core/项目说明.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -416,7 +416,7 @@
       ],
       "source_paths": [
         "共享知识/PII加解密/PII加解密接入指南.md",
-        "项目/Docking/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
+        "项目/channel-integration/故障案例/TRB-20261020-001-PII加密配置层不生效排查.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -458,8 +458,8 @@
       ],
       "missing": "税额的小数位数和舍入方式（四舍五入/截断）文档列为待确认，未给出",
       "source_paths": [
-        "项目/TMC3.0/需求规格/REQ-20260722-001-税率税额.md",
-        "项目/TMC3.0/需求规格/税率税额-原始材料/税率税额.md"
+        "项目/order-core/需求规格/REQ-20260722-001-税率税额.md",
+        "项目/order-core/需求规格/税率税额-原始材料/税率税额.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -479,7 +479,7 @@
       ],
       "missing": "酒店多个有效白名单方案取并集还是交集，规格列为开发前待确认事项，未定",
       "source_paths": [
-        "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
+        "项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -516,14 +516,14 @@
     {
       "id": "QA-024",
       "label": "partial",
-      "query": "TMC 推送报单系统要新增 e+人申请类型，字段怎么定义？哪些客户需要传这个字段？",
+      "query": "AcmeTravel 推送报单系统要新增 e+人申请类型，字段怎么定义？哪些客户需要传这个字段？",
       "key_points": [
         "新增 apply_type 字段，枚举 I 同城本地公出、O 异地出差、E 出差培训",
         "不同申请类型和订票类型映射到不同的业务小类编码"
       ],
       "missing": "需求只写了“需要判断一下客户”，没有说明具体哪些客户需要传",
       "source_paths": [
-        "项目/Docking/需求规格/TMC订单推送商旅报单接口的改造（e+人需求）/TMC订单推送商旅报单接口的改造（e+人需求）.md"
+        "项目/channel-integration/需求规格/AcmeTravel订单推送商旅报单接口的改造（e+人需求）/AcmeTravel订单推送商旅报单接口的改造（e+人需求）.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -543,7 +543,7 @@
       ],
       "missing": "2026-08-01 之前的历史段全量扫描超时，更早的存量情况未知",
       "source_paths": [
-        "项目/TMC3.0/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
+        "项目/order-core/故障案例/TRB-20261019-002-服务费结转已入账未进账单.md"
       ],
       "alt_paths": [],
       "evidence": [
@@ -561,8 +561,8 @@
       "key_points": [],
       "why_unanswerable": "知识库没有 PDF 中文乱码的记录；NoFonts 案例只解决任务中心零字体抛异常（DejaVuSans），行程单 getxcdxx 在 Net8 是显式 501，均不涉及中文字形",
       "distractor_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
-        "项目/TMC3.0/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
+        "项目/order-core/故障案例/BUG-20261021-002-Net8任务中心执行失败NoFonts.md",
+        "项目/order-core/需求规格/REQ-20261016-001-Net8菜单整链缺口补齐.md"
       ],
       "source_paths": [],
       "alt_paths": [],
@@ -577,8 +577,8 @@
       "key_points": [],
       "why_unanswerable": "规格只写“需要增加定期更新逻辑”，并把数据源、更新频率列为待确认事项，没有给出答案",
       "distractor_paths": [
-        "项目/TMC3.0/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
-        "项目/TMC3.0/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
+        "项目/order-core/需求规格/酒店黑白名单/酒店属性黑白名单-需求规格说明.md",
+        "项目/order-core/需求规格/酒店黑白名单/酒店黑白名单屏蔽功能上线准备.md"
       ],
       "source_paths": [],
       "alt_paths": [],
@@ -623,7 +623,7 @@
       "key_points": [],
       "why_unanswerable": "知识库没有改签短信通知相关记录；近邻文档是改签预订一直 loading（CheckPriceBy 444），与短信无关",
       "distractor_paths": [
-        "项目/TMC3.0/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md"
+        "项目/order-core/故障案例/BUG-20261106-001-Net8缺Proxy_MemberCustomerInfo致火车票改签预订loading.md"
       ],
       "source_paths": [],
       "alt_paths": [],

@@ -1,0 +1,40 @@
+[Unit]
+Description=Personal read-only recruitment digital employee
+After=network-online.target devpilot.service
+Wants=network-online.target
+
+[Service]
+User=kb-employee
+Group=devpilot
+SupplementaryGroups=kb-inference
+WorkingDirectory=/var/lib/devpilot/employee-run
+Environment=HOME=/var/lib/devpilot/employee-run
+Environment=PYTHONPATH=/opt/devpilot
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=DEVPILOT_EMPLOYEE_QUEUE=/var/lib/devpilot/employees
+Environment=DEVPILOT_EMPLOYEE_RUN=/var/lib/devpilot/employee-run
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/devpilot-employees/browsers
+Environment=DEVPILOT_INFERENCE_INBOX=/var/lib/devpilot/inference
+ExecStart=/opt/devpilot-employees/venv/bin/python -m devpilot.employees.worker
+Restart=on-failure
+RestartSec=5
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/devpilot/employees /var/lib/devpilot/employee-run /var/lib/devpilot/inference
+InaccessiblePaths=/opt/devpilot /var/lib/devpilot /var/lib/devpilot/library /var/lib/devpilot/inbox /var/lib/devpilot-status /var/lib/devpilot/ai-queue /var/lib/kb-ai-secrets /var/lib/kb-https /etc/devpilot /etc/kb-https
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+TasksMax=160
+LimitFSIZE=64M
+
+[Install]
+WantedBy=multi-user.target

@@ -3,7 +3,7 @@
 import subprocess
 from pathlib import Path
 
-from wen_ai_workspace.rd.sources import clone_branch_info, ensure_clone, fetch_clone, probe_remote
+from devpilot.rd.sources import clone_branch_info, ensure_clone, fetch_clone, probe_remote
 
 
 def git(cwd: Path, *args: str) -> str:

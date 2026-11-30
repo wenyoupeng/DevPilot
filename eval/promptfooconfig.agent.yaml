@@ -1,4 +1,4 @@
-# Wen 知识库 Agent 端到端问答评测（B类）
+# DevPilot 知识库 Agent 端到端问答评测（B类）
 # 走真实接口 /api/admin/ai/jobs + ai/result；评测账号在服务端 KB_AI_UNLIMITED_OWNERS 豁免配额。
 # 任务实际由服务器单一 worker 串行执行，并发只影响提交速度。
 # 运行入口：powershell -File 脚本/测评.ps1 -Agent

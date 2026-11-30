@@ -1,8 +1,10 @@
-// Wen 知识库 Agent 端到端 provider（走真实接口 /client/eval/jobs → 轮询 ai/result）。
-// 仅使用 WEN_KB_MCP_AUTH 中账号绑定的 Bearer Key，不兑换后台会话，不落盘、不打印。
-// 评测账号 wen_youpeng 在服务器 kb-mcp.service 中经 KB_AI_UNLIMITED_OWNERS 豁免配额，
+// DevPilot 知识库 Agent 端到端 provider（走真实接口 /client/eval/jobs → 轮询 ai/result）。
+// 仅使用 DEVPILOT_MCP_AUTH（兼容 WEN_KB_MCP_AUTH）中账号绑定的 Bearer Key，不兑换后台会话，不落盘、不打印。
+// 评测账号 demo_admin 在服务器 devpilot.service 中经 DEVPILOT_AI_UNLIMITED_OWNERS 豁免配额，
 // 其余账号仍受 3/min、50/day、pending≤2 限制——异常拒绝会如实反映为测试失败。
-const BASE = (process.env.WEN_BASE_URL || 'https://39.105.127.172').replace(/\/+$/, '');
+const BASE = (process.env.DEVPILOT_BASE_URL || process.env.WEN_BASE_URL || 'https://demo.example.com').replace(/\/+$/, '');
+const MCP_AUTH = process.env.DEVPILOT_MCP_AUTH || process.env.WEN_KB_MCP_AUTH;
+const KB_PATH = process.env.DEVPILOT_KB_PATH || process.env.WEN_KB_PATH || '';
 const POLL_MS = Number(process.env.EVAL_AGENT_POLL_MS || 5000);
 const TIMEOUT_MS = Number(process.env.EVAL_AGENT_TIMEOUT_MS || 600000);
 
@@ -32,15 +34,15 @@ function failOut(question, error, extra) {
 }
 
 async function request(path, opts) {
-  const key = process.env.WEN_KB_MCP_AUTH || '';
+  const key = MCP_AUTH;
   if (!/^Bearer kbm_[A-Za-z0-9_-]{43}$/.test(key)) return { authFail: true };
   const res = await fetch(BASE + path, Object.assign({}, opts, { headers: Object.assign({}, opts.headers, { Authorization: key }) }));
   return res.status === 401 ? { authFail: true } : { res };
 }
 
-module.exports = class WenAgentAskProvider {
+module.exports = class DevPilotAgentAskProvider {
   constructor(options) {
-    this.providerId = (options && options.id) || 'wen-agent-ask';
+    this.providerId = (options && options.id) || 'devpilot-agent-ask';
     this.config = (options && options.config) || {};
   }
 
@@ -52,8 +54,8 @@ module.exports = class WenAgentAskProvider {
     const vars = (context && context.vars) || {};
     const question = vars.question || prompt;
     const started = Date.now();
-    const kb = process.env.WEN_KB_PATH || vars.knowledge_path || '';
-    if (!/^Bearer kbm_[A-Za-z0-9_-]{43}$/.test(process.env.WEN_KB_MCP_AUTH || '')) return failOut(question, '缺少账号绑定的 MCP Key，请重新安装接入配置', { source: 'auth' });
+    const kb = KB_PATH || vars.knowledge_path || '';
+    if (!/^Bearer kbm_[A-Za-z0-9_-]{43}$/.test(MCP_AUTH)) return failOut(question, '缺少账号绑定的 MCP Key，请重新安装接入配置', { source: 'auth' });
     let config;
     try { config = await evaluationConfig(kb); }
     catch (error) { return failOut(question, error.message, { source: 'configuration' }); }
