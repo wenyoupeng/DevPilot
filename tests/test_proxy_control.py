@@ -17,7 +17,11 @@ _IMPORTED_FIXTURES = (accounts, service)
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(control, "CONFIG_DIR", tmp_path)
-    for attr, name in [("CONFIG", "config.yaml"), ("EXTRA", "extra.yaml"), ("URLFILE", "subscription-secret")]:
+    for attr, name in [
+        ("CONFIG", "config.yaml"),
+        ("EXTRA", "extra.yaml"),
+        ("URLFILE", "subscription-secret"),
+    ]:
         monkeypatch.setattr(control, attr, tmp_path / name)
     initial = {
         "external-controller": "127.0.0.1:19090",
@@ -56,7 +60,11 @@ def test_failure_rolls_back_all_files(sandbox, monkeypatch):
     monkeypatch.setattr(control, "_controller", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     with pytest.raises(ValueError):
         control.install_subscription("https://new.example/secret")
-    assert control.CONFIG.read_bytes() == original and not control.EXTRA.exists() and not control.URLFILE.exists()
+    assert (
+        control.CONFIG.read_bytes() == original
+        and not control.EXTRA.exists()
+        and not control.URLFILE.exists()
+    )
 
 
 def test_invalid_config_never_replaces_production(sandbox, monkeypatch):
@@ -75,14 +83,19 @@ def test_interrupted_update_recovers_original_configuration(sandbox, monkeypatch
     prefix = "wen" if legacy else "devpilot"
     extra = root / "wen-extra-proxies.yaml" if legacy else control.EXTRA
     (root / ("." + prefix + "-rollback-config")).write_bytes(original)
-    (root / ("." + prefix + "-update-pending")).write_text(json.dumps({"extra": False, "url": False}))
+    (root / ("." + prefix + "-update-pending")).write_text(
+        json.dumps({"extra": False, "url": False})
+    )
     control.CONFIG.write_bytes(b"partially updated")
     extra.write_bytes(b"new nodes")
     calls = []
     monkeypatch.setattr(control, "_controller", lambda *a, **k: calls.append(a) or {})
     control.recover_pending()
     assert control.CONFIG.read_bytes() == original and not extra.exists()
-    assert not (root / ("." + prefix + "-update-pending")).exists() and calls[0][0:2] == ("PUT", "/configs?force=true")
+    assert not (root / ("." + prefix + "-update-pending")).exists() and calls[0][0:2] == (
+        "PUT",
+        "/configs?force=true",
+    )
 
 
 def test_legacy_mihomo_entries_migrate_to_devpilot_names(sandbox, monkeypatch):
@@ -96,8 +109,12 @@ def test_legacy_mihomo_entries_migrate_to_devpilot_names(sandbox, monkeypatch):
     )
     config["rules"] = ["MATCH,WEN-SELECT"]
     control.CONFIG.write_text(yaml.safe_dump(config), encoding="utf-8")
-    (control.CONFIG_DIR / "wen-extra-subscription").write_text("https://new.example/private-secret", encoding="utf-8")
-    monkeypatch.setattr(control, "_fetch", lambda url: (b"proxies:\n  - name: node\n    type: ss\n", 1))
+    (control.CONFIG_DIR / "wen-extra-subscription").write_text(
+        "https://new.example/private-secret", encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        control, "_fetch", lambda url: (b"proxies:\n  - name: node\n    type: ss\n", 1)
+    )
     monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
     monkeypatch.setattr(control, "_controller", lambda *a, **k: {})
     result = control.install_subscription()
@@ -112,7 +129,9 @@ def test_legacy_mihomo_entries_migrate_to_devpilot_names(sandbox, monkeypatch):
 
 def test_private_subscription_destination_rejected(monkeypatch):
     monkeypatch.setattr(
-        socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+        socket,
+        "getaddrinfo",
+        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))],
     )
     with pytest.raises(ValueError):
         control._fetch("https://private.example/sub?token=secret")
@@ -137,16 +156,23 @@ def test_socket_requires_web_service_identity(monkeypatch):
 
 def test_fetch_parses_bounded_subscription_without_leaking_url(monkeypatch):
     monkeypatch.setattr(
-        socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        socket,
+        "getaddrinfo",
+        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
     )
     original = httpx.Client
 
     def respond(request):
-        assert request.headers["host"] == "sub.example" and request.extensions["sni_hostname"] == "sub.example"
+        assert (
+            request.headers["host"] == "sub.example"
+            and request.extensions["sni_hostname"] == "sub.example"
+        )
         return httpx.Response(200, content=b"proxies:\n  - name: node\n    type: ss\n")
 
     monkeypatch.setattr(
-        control.httpx, "Client", lambda **kw: original(**dict(kw, transport=httpx.MockTransport(respond)))
+        control.httpx,
+        "Client",
+        lambda **kw: original(**dict(kw, transport=httpx.MockTransport(respond))),
     )
     data, count = control._fetch("https://sub.example/private-secret")
     assert count == 1 and data.startswith(b"proxies:")
@@ -159,7 +185,13 @@ def test_status_exposes_only_node_metadata(sandbox, monkeypatch):
                 "providers": {
                     "subscription": {
                         "url": "secret",
-                        "proxies": [{"name": "node", "password": "secret", "history": [{"time": "now", "delay": 35}]}],
+                        "proxies": [
+                            {
+                                "name": "node",
+                                "password": "secret",
+                                "history": [{"time": "now", "delay": 35}],
+                            }
+                        ],
                     }
                 }
             }
@@ -173,7 +205,9 @@ def test_status_exposes_only_node_metadata(sandbox, monkeypatch):
 
     monkeypatch.setattr(control, "_controller", controller)
     state = control.status()
-    assert state["nodes"] == [{"name": "node", "source": "原订阅", "delay": 35, "failed": False, "checked_at": "now"}]
+    assert state["nodes"] == [
+        {"name": "node", "source": "原订阅", "delay": 35, "failed": False, "checked_at": "now"}
+    ]
     assert state["selected"] == "PREFERRED" and state["active"] == "node"
     assert "secret" not in json.dumps(state)
     with pytest.raises(ValueError):
@@ -184,7 +218,11 @@ def test_failed_latency_is_not_reported_as_unmeasured(sandbox, monkeypatch):
     def controller(method, path, *args, **kwargs):
         if path == "/providers/proxies":
             return {
-                "providers": {"subscription": {"proxies": [{"name": "node", "history": [{"time": "now", "delay": 0}]}]}}
+                "providers": {
+                    "subscription": {
+                        "proxies": [{"name": "node", "history": [{"time": "now", "delay": 0}]}]
+                    }
+                }
             }
         return {"proxies": {}}
 
@@ -197,7 +235,9 @@ def test_measure_uses_provider_healthcheck(monkeypatch):
     import time
 
     paths = []
-    monkeypatch.setattr(control, "status", lambda: {"nodes": [{"name": "新订阅 | node", "source": "新订阅"}]})
+    monkeypatch.setattr(
+        control, "status", lambda: {"nodes": [{"name": "新订阅 | node", "source": "新订阅"}]}
+    )
     monkeypatch.setattr(control, "_controller", lambda method, path, **kw: paths.append(path) or {})
     with control.measure_lock:
         control.measurement.update(running=False, done=0, total=0, updated=0)
@@ -209,13 +249,19 @@ def test_measure_uses_provider_healthcheck(monkeypatch):
             break
         time.sleep(0.01)
     healthchecks = [p for p in paths if "/healthcheck?" in p]
-    assert not running and len(healthchecks) == 1 and healthchecks[0].startswith("/providers/proxies/devpilot-extra/")
+    assert (
+        not running
+        and len(healthchecks) == 1
+        and healthchecks[0].startswith("/providers/proxies/devpilot-extra/")
+    )
 
 
 @pytest.mark.asyncio
 async def test_proxy_admin_access(accounts, monkeypatch):
     server, _, _ = accounts
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         headers = {"Origin": ORIGIN}
         for username in ("qa_viewer", "qa_admin"):
             signed = await login(client, username)
@@ -230,9 +276,9 @@ async def test_proxy_admin_access(accounts, monkeypatch):
         monkeypatch.setattr(
             proxy,
             "proxy_api",
-            lambda action, body: __import__("starlette.responses", fromlist=["JSONResponse"]).JSONResponse(
-                {"ok": True}
-            ),
+            lambda action, body: __import__(
+                "starlette.responses", fromlist=["JSONResponse"]
+            ).JSONResponse({"ok": True}),
         )
         r = await client.post("/api/admin/proxy/status", headers=headers, json={})
         assert r.status_code == 200 and r.json()["ok"]

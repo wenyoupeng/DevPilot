@@ -13,7 +13,9 @@ from devpilot.rd.catalog import discover_catalog
 def test_discovery_reads_local_repository_and_filters_skills(tmp_path):
     project = tmp_path / "repository"
     project.mkdir()
-    subprocess.run(["git", "init", "-b", "feature-one", str(project)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "-b", "feature-one", str(project)], check=True, capture_output=True
+    )
     # A branch appears in for-each-ref only after the first commit.
     subprocess.run(
         [
@@ -84,7 +86,8 @@ def test_host_catalog_matches_authorized_remote_without_exposing_it(tmp_path, mo
     # user, emulate the trusted file reader without changing ownership.
     if os.name != "nt" and os.getuid() != 0:
         monkeypatch.setattr(
-            "devpilot.rd.catalog._host_catalog", lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+            "devpilot.rd.catalog._host_catalog",
+            lambda path: json.loads(Path(path).read_text(encoding="utf-8")),
         )
     result = discover_catalog(
         [
@@ -111,7 +114,9 @@ def test_host_catalog_matches_authorized_remote_without_exposing_it(tmp_path, mo
 
 
 def test_host_collector_resolves_git_ssh_host_alias(monkeypatch):
-    collector = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/refresh_rd_catalog.py"))
+    collector = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "scripts/refresh_rd_catalog.py")
+    )
 
     def run(args, **kwargs):
         assert args == ["ssh", "-G", "server-ssh-alias"]
@@ -119,4 +124,6 @@ def test_host_collector_resolves_git_ssh_host_alias(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", run)
     remote = collector["repository_remote"]("git@server-ssh-alias:team/fixture.git")
-    assert normalize_git_remote(remote) == normalize_git_remote("https://gitee.com/team/fixture.git")
+    assert normalize_git_remote(remote) == normalize_git_remote(
+        "https://gitee.com/team/fixture.git"
+    )

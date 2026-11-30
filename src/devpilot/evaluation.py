@@ -17,7 +17,14 @@ RUN_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 MAX_FILE = 5 * 1024 * 1024
 MAX_TOTAL = 16 * 1024 * 1024
 MAX_CASES = 2000
-ALLOWED = {"manifest.json", "summary.md", "cases.json", "result.json", "report.html", "payload_sha256.json"}
+ALLOWED = {
+    "manifest.json",
+    "summary.md",
+    "cases.json",
+    "result.json",
+    "report.html",
+    "payload_sha256.json",
+}
 
 
 def commit_folder(source, destination):
@@ -43,7 +50,11 @@ def clean(value, limit=4000):
         secret = os.environ.get(name)
         if secret:
             text = text.replace(secret, "[凭据已隐藏]")
-    text = re.sub(r"-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----", "[私钥已隐藏]", text)
+    text = re.sub(
+        r"-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----",
+        "[私钥已隐藏]",
+        text,
+    )
     text = re.sub(r"(?i)\b(?:Basic|Bearer)\s+[A-Za-z0-9+/_.=\-]+", "[授权信息已隐藏]", text)
     text = re.sub(
         r'(?i)((?:password|passwd|token|api[_-]?key|secret|密码)["\']?\s*[=:：]\s*["\']?)[^\s,;"\']+',
@@ -70,7 +81,11 @@ def references(rows):
             continue
         result.append(
             {
-                k: (number(row[k]) if k in {"start_line", "end_line", "line", "score"} else clean(row[k], 1000))
+                k: (
+                    number(row[k])
+                    if k in {"start_line", "end_line", "line", "score"}
+                    else clean(row[k], 1000)
+                )
                 for k in ("path", "title", "start_line", "end_line", "line", "score")
                 if k in row
             }
@@ -128,7 +143,13 @@ def export_cases(raw, run_id, company):
         payload = output.get("structured") or output.get("result") or {}
         if not isinstance(payload, dict):
             payload = {}
-        hits = output.get("matches") or output.get("results") or payload.get("matches") or payload.get("results") or []
+        hits = (
+            output.get("matches")
+            or output.get("results")
+            or payload.get("matches")
+            or payload.get("results")
+            or []
+        )
         cases.append(
             {
                 "case_id": case_key,
@@ -136,10 +157,15 @@ def export_cases(raw, run_id, company):
                 "provider": clean(provider, 300),
                 "description": clean(tc.get("description"), 500),
                 "question": clean(
-                    variables.get("question") or variables.get("query") or row.get("prompt", {}).get("raw"), 8000
+                    variables.get("question")
+                    or variables.get("query")
+                    or row.get("prompt", {}).get("raw"),
+                    8000,
                 ),
                 "tool": clean(variables.get("tool") or output.get("tool"), 120),
-                "expected_checkpoints": [clean(x, 500) for x in metadata.get("checkpoints", [])[:100]]
+                "expected_checkpoints": [
+                    clean(x, 500) for x in metadata.get("checkpoints", [])[:100]
+                ]
                 if isinstance(metadata.get("checkpoints"), list)
                 else [],
                 "expected_sources": references(
@@ -173,7 +199,9 @@ def aggregate(cases):
     metrics["pass_rate"] = metrics["passed"] / len(cases) if cases else None
     latencies = sorted(c["latency_ms"] for c in cases if number(c.get("latency_ms")) is not None)
     for p in (50, 95):
-        metrics[f"latency_p{p}_ms"] = latencies[round((len(latencies) - 1) * p / 100)] if latencies else None
+        metrics[f"latency_p{p}_ms"] = (
+            latencies[round((len(latencies) - 1) * p / 100)] if latencies else None
+        )
     named = {}
     for case in cases:
         for a in case["assertions"]:
@@ -277,14 +305,25 @@ def validate_cases(data, run_id, company):
                 or (a.get("score") is not None and number(a["score"]) is None)
             ):
                 raise ValueError("断言评分无效")
-            if len(a["name"]) > 200 or not isinstance(a.get("reason"), str) or len(a["reason"]) > 2100:
+            if (
+                len(a["name"]) > 200
+                or not isinstance(a.get("reason"), str)
+                or len(a["reason"]) > 2100
+            ):
                 raise ValueError("断言说明无效")
         for key in ("citations", "sources", "hits", "expected_sources"):
             refs = c.get(key)
             if not isinstance(refs, list) or len(refs) > 100:
                 raise ValueError("来源列表无效")
             for ref in refs:
-                if not isinstance(ref, dict) or set(ref) - {"path", "title", "start_line", "end_line", "line", "score"}:
+                if not isinstance(ref, dict) or set(ref) - {
+                    "path",
+                    "title",
+                    "start_line",
+                    "end_line",
+                    "line",
+                    "score",
+                }:
                     raise ValueError("来源字段无效")
                 for k, v in ref.items():
                     if k in {"start_line", "end_line", "line", "score"}:
@@ -347,7 +386,11 @@ def verified_bundle(folder, supplemental=False):
     if sum(map(len, raw.values())) > MAX_TOTAL:
         raise ValueError("归档总体积超限")
     declared = parse_json(raw["payload_sha256.json"])
-    hashes = {name: hashlib.sha256(blob).hexdigest() for name, blob in raw.items() if name != "payload_sha256.json"}
+    hashes = {
+        name: hashlib.sha256(blob).hexdigest()
+        for name, blob in raw.items()
+        if name != "payload_sha256.json"
+    }
     if not isinstance(declared, dict) or declared.get("files") != hashes:
         raise ValueError("归档完整性校验失败")
     return raw
@@ -356,7 +399,8 @@ def verified_bundle(folder, supplemental=False):
 def parse_json(raw):
     try:
         return json.loads(
-            raw.decode("utf-8-sig"), parse_constant=lambda _: (_ for _ in ()).throw(ValueError("非有限数值"))
+            raw.decode("utf-8-sig"),
+            parse_constant=lambda _: (_ for _ in ()).throw(ValueError("非有限数值")),
         )
     except (RecursionError, UnicodeError) as exc:
         raise ValueError("归档JSON无效") from exc
@@ -374,8 +418,16 @@ def validate_manifest(manifest, run_id):
         raise ValueError("知识库提交编号无效")
     if kb.get("dirty") is not None and type(kb["dirty"]) is not bool:
         raise ValueError("知识库工作区状态无效")
-    for key in ("test_set", "eval_rules_sha256", "mcp_service_version", "promptfoo_version", "node_version"):
-        if manifest.get(key) is not None and (not isinstance(manifest[key], str) or len(manifest[key]) > 200):
+    for key in (
+        "test_set",
+        "eval_rules_sha256",
+        "mcp_service_version",
+        "promptfoo_version",
+        "node_version",
+    ):
+        if manifest.get(key) is not None and (
+            not isinstance(manifest[key], str) or len(manifest[key]) > 200
+        ):
             raise ValueError("版本字段无效")
     for key in ("suite", "finished_at", "test_set_sha256"):
         if not isinstance(manifest.get(key), str) or len(manifest[key]) > 200:
@@ -391,14 +443,20 @@ def validate_manifest(manifest, run_id):
     for key in ("pass_rate", "hit_at_1", "hit_at_3", "latency_p50_ms", "latency_p95_ms"):
         if metrics.get(key) is not None and number(metrics[key]) is None:
             raise ValueError("归档指标数值无效")
-        if key in {"pass_rate", "hit_at_1", "hit_at_3"} and metrics.get(key) is not None and not 0 <= metrics[key] <= 1:
+        if (
+            key in {"pass_rate", "hit_at_1", "hit_at_3"}
+            and metrics.get(key) is not None
+            and not 0 <= metrics[key] <= 1
+        ):
             raise ValueError("归档比率无效")
     return manifest
 
 
 class EvalStore:
     def __init__(self, root=None):
-        self.root = Path(root or data_path("EVAL_ROOT", "/var/lib/devpilot/eval", "/var/lib/kb-eval")).absolute()
+        self.root = Path(
+            root or data_path("EVAL_ROOT", "/var/lib/devpilot/eval", "/var/lib/kb-eval")
+        ).absolute()
         self.cache = OrderedDict()
         self.lock = threading.RLock()
 
@@ -426,7 +484,10 @@ class EvalStore:
                 try:
                     extra = verified_bundle(supplement, True)
                     data = validate_cases(parse_json(extra["cases.json"]), run_id, company)
-                    if data.get("source_manifest_sha256") != hashlib.sha256(raw["manifest.json"]).hexdigest():
+                    if (
+                        data.get("source_manifest_sha256")
+                        != hashlib.sha256(raw["manifest.json"]).hexdigest()
+                    ):
                         raise ValueError("补充详情与原归档不匹配")
                 except (OSError, ValueError, TypeError, KeyError):
                     data, detail_error = None, True
@@ -447,7 +508,9 @@ class EvalStore:
         result = {k: manifest.get(k) for k in keys}
         result["knowledge_path"] = company
         kb = manifest.get("knowledge_base") or {}
-        result["knowledge_base"] = {k: kb.get(k) for k in ("head", "dirty", "server_index_observed_at")}
+        result["knowledge_base"] = {
+            k: kb.get(k) for k in ("head", "dirty", "server_index_observed_at")
+        }
         result["metrics"] = (
             aggregate(data["cases"])
             if data is not None
@@ -468,7 +531,9 @@ class EvalStore:
         result["details_available"] = data is not None
         result["details_error"] = detail_error
         result["archived_at"] = folder.stat().st_mtime
-        result["models"] = sorted({c.get("model") for c in data["cases"] if c.get("model")}) if data else []
+        result["models"] = (
+            sorted({c.get("model") for c in data["cases"] if c.get("model")}) if data else []
+        )
         result["summary"] = clean(raw["summary.md"].decode("utf-8-sig"), 60000)
         result["cases"] = data["cases"] if data else []
         return result
@@ -494,7 +559,14 @@ class EvalStore:
                 for path in sorted(entries):
                     info = path.lstat()
                     signature.append(
-                        (str(path), info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode)
+                        (
+                            str(path),
+                            info.st_ino,
+                            info.st_size,
+                            info.st_mtime_ns,
+                            info.st_ctime_ns,
+                            info.st_mode,
+                        )
                     )
         key = (company, run_id, tuple(signature))
         if key not in self.cache:
@@ -550,7 +622,17 @@ class EvalStore:
             "page_size": size,
             "invalid_archives": invalid,
             "trend": [
-                {k: r[k] for k in ("run_id", "suite", "finished_at", "test_set_sha256", "eval_rules_sha256", "metrics")}
+                {
+                    k: r[k]
+                    for k in (
+                        "run_id",
+                        "suite",
+                        "finished_at",
+                        "test_set_sha256",
+                        "eval_rules_sha256",
+                        "metrics",
+                    )
+                }
                 for r in result[:100][::-1]
             ],
         }
@@ -560,7 +642,10 @@ class EvalStore:
         if a["suite"] != b["suite"]:
             raise ValueError("只能比较同类评测")
         hashes = ("test_set_sha256", "eval_rules_sha256")
-        comparable = all(isinstance(a[k], str) and re.fullmatch("[a-f0-9]{64}", a[k]) and a[k] == b[k] for k in hashes)
+        comparable = all(
+            isinstance(a[k], str) and re.fullmatch("[a-f0-9]{64}", a[k]) and a[k] == b[k]
+            for k in hashes
+        )
         ac, bc = ({c["case_id"]: c for c in r["cases"]} for r in (a, b))
         changes = []
         for ident in sorted(ac.keys() | bc.keys()):
@@ -582,8 +667,10 @@ class EvalStore:
                     "test_id": (x or y)["test_id"],
                     "question": (y or x).get("question"),
                     "change": change,
-                    "before": x and {"passed": x["passed"], "score": x["score"], "latency_ms": x["latency_ms"]},
-                    "after": y and {"passed": y["passed"], "score": y["score"], "latency_ms": y["latency_ms"]},
+                    "before": x
+                    and {"passed": x["passed"], "score": x["score"], "latency_ms": x["latency_ms"]},
+                    "after": y
+                    and {"passed": y["passed"], "score": y["score"], "latency_ms": y["latency_ms"]},
                 }
             )
         deltas = {}

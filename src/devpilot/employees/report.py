@@ -8,7 +8,9 @@ import re
 
 def identity(row):
     return hashlib.sha256(
-        "\0".join(str(row.get(k, "")).strip().casefold() for k in ("jobName", "brandName", "salaryDesc")).encode()
+        "\0".join(
+            str(row.get(k, "")).strip().casefold() for k in ("jobName", "brandName", "salaryDesc")
+        ).encode()
     ).hexdigest()[:24]
 
 
@@ -97,14 +99,18 @@ def build(rows, params, previous=None, complete=True):
         lines += ["昨日无同条件成功记录，不把全部职位误报为新增。", ""]
     else:
         lines += [f"## 新增职位（{len(new)}）", ""]
-        lines += [f"- {escape(r['jobName'])} / {escape(r['brandName'])} / {escape(r['salaryDesc'])}" for r in new]
+        lines += [
+            f"- {escape(r['jobName'])} / {escape(r['brandName'])} / {escape(r['salaryDesc'])}"
+            for r in new
+        ]
         lines += ["", "新增仅表示相对昨日采集样本新增；排序变化或采集数量不同也可能影响结果。", ""]
     lines += ["## 职位列表", "", "| 职位 | 公司 | 薪资 | 学历 | 经验 |", "|---|---|---|---|---|"]
     for r in rows:
         lines.append(
             "| "
             + " | ".join(
-                escape(r.get(k, "")) for k in ("jobName", "brandName", "salaryDesc", "jobDegree", "jobExperience")
+                escape(r.get(k, ""))
+                for k in ("jobName", "brandName", "salaryDesc", "jobDegree", "jobExperience")
             )
             + " |"
         )
@@ -127,11 +133,20 @@ def build(rows, params, previous=None, complete=True):
         "测试 / 运维": r"测试|运维|sre",
     }
     for r in rows:
-        found = [label for label, pattern in taxonomy.items() if re.search(pattern, r["jobName"], re.I)]
+        found = [
+            label for label, pattern in taxonomy.items() if re.search(pattern, r["jobName"], re.I)
+        ]
         directions.update(found or ["其他 / 未分类"])
     lines += ["## 方向与分布", "", "方向分类按职位名称关键词粗分，可同时属于多类，不作为职业建议。"]
-    for label, counter in [("方向", directions), ("薪资原文", wages), ("学历门槛", degrees), ("高频技能", skills)]:
-        lines += ["", f"### {label}", ""] + ["- " + escape(k) + f"：{v}" for k, v in counter.most_common(20)]
+    for label, counter in [
+        ("方向", directions),
+        ("薪资原文", wages),
+        ("学历门槛", degrees),
+        ("高频技能", skills),
+    ]:
+        lines += ["", f"### {label}", ""] + [
+            "- " + escape(k) + f"：{v}" for k, v in counter.most_common(20)
+        ]
         if not counter:
             lines += ["- 未记录。"]
     return {
@@ -141,6 +156,9 @@ def build(rows, params, previous=None, complete=True):
         "complete": complete,
         "count": len(rows),
         "jobs": rows,
-        "daily_diff": {"baseline_available": old is not None, "new_ids": [identity(r) for r in new]},
+        "daily_diff": {
+            "baseline_available": old is not None,
+            "new_ids": [identity(r) for r in new],
+        },
         "report": "\n".join(lines) + "\n",
     }

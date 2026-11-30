@@ -34,7 +34,14 @@ def parts(path, directory=False):
             or re.search(r'[<>:"|?*\x00-\x1f]', item)
             or item.endswith((" ", "."))
             or item.split(".")[0].upper()
-            in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+            in {
+                "CON",
+                "PRN",
+                "AUX",
+                "NUL",
+                *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10)),
+            }
         ):
             raise ValueError("Path is outside the permitted knowledge namespace")
     if not directory and not out[-1].casefold().endswith(".md"):
@@ -148,7 +155,9 @@ class Knowledge:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                     is_dir = stat.S_ISDIR(info.st_mode)
                     parts(path, directory=is_dir)
-                    if self.visible(path, is_dir) and (is_dir or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+                    if self.visible(path, is_dir) and (
+                        is_dir or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+                    ):
                         result.append({"path": path, "kind": "directory" if is_dir else "note"})
                 except (ValueError, OSError):
                     continue
@@ -230,10 +239,14 @@ class Knowledge:
                 except FileNotFoundError:
                     old = None
                 if old is not None:
-                    raise ValueError("Conflict: existing notes cannot be overwritten; use a proposal")
+                    raise ValueError(
+                        "Conflict: existing notes cannot be overwritten; use a proposal"
+                    )
                 temp = ".mcp-write-" + secrets.token_hex(12)
                 try:
-                    f = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd)
+                    f = os.open(
+                        temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd
+                    )
                     with os.fdopen(f, "wb") as stream:
                         stream.write(data)
                         stream.flush()
@@ -256,14 +269,19 @@ class Knowledge:
             result = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "created": True}
             if case_conflict:
                 result["case_conflict"] = True
-                result["warning"] = "Concurrent Windows filename collision: manual rename required before Git sync"
+                result["warning"] = (
+                    "Concurrent Windows filename collision: manual rename required before Git sync"
+                )
             try:
                 log = self.state / "writes.jsonl"
                 if log.exists() and log.stat().st_size > 1024 * 1024:
                     os.replace(log, self.state / "writes.previous.jsonl")
                 with log.open("a", encoding="utf-8") as audit:
                     audit.write(
-                        json.dumps({"at": time.time(), "path": path, "sha256": result["sha256"]}, ensure_ascii=False)
+                        json.dumps(
+                            {"at": time.time(), "path": path, "sha256": result["sha256"]},
+                            ensure_ascii=False,
+                        )
                         + "\n"
                     )
             except OSError:
@@ -281,7 +299,9 @@ class Knowledge:
             raw = None
         old = raw.decode("utf-8-sig") if raw is not None else ""
         delta = "".join(
-            difflib.unified_diff(old.splitlines(True), content.splitlines(True), fromfile=path, tofile=path)
+            difflib.unified_diff(
+                old.splitlines(True), content.splitlines(True), fromfile=path, tofile=path
+            )
         )
         return {
             "path": path,

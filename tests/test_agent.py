@@ -138,7 +138,9 @@ def test_transient_failure_retries_limited_times():
             raise ValueError("知识库检索暂时不可用")
         return dict(READ_RESULT)
 
-    payload, status, args, code = executor(read=flaky, retries=2).dispatch("kb_read", {"path": "项目/p/说明.md"})
+    payload, status, args, code = executor(read=flaky, retries=2).dispatch(
+        "kb_read", {"path": "项目/p/说明.md"}
+    )
     assert status == "ok" and len(hits) == 2
     hits.clear()
 
@@ -146,13 +148,17 @@ def test_transient_failure_retries_limited_times():
         hits.append(1)
         raise ValueError("知识库检索暂时不可用")
 
-    payload, status, args, code = executor(read=always_down, retries=2).dispatch("kb_read", {"path": "项目/p/说明.md"})
+    payload, status, args, code = executor(read=always_down, retries=2).dispatch(
+        "kb_read", {"path": "项目/p/说明.md"}
+    )
     assert code == "unavailable" and len(hits) == 3  # 1 + 2 retries，不无限重试
 
 
 def test_tool_result_bounded_for_model():
     big = dict(READ_RESULT, content="x" * 50000)
-    payload, status, _, _ = executor(read=lambda **kw: big).dispatch("kb_read", {"path": "a.md"}, limit=12000)
+    payload, status, _, _ = executor(read=lambda **kw: big).dispatch(
+        "kb_read", {"path": "a.md"}, limit=12000
+    )
     assert status == "ok" and len(payload["content"]) < 12000 and payload["truncated"]
 
     many = dict(SEARCH_RESULT, matches=[dict(SEARCH_RESULT["matches"][0], excerpt="e" * 800)] * 30)
@@ -165,7 +171,10 @@ def test_tool_result_bounded_for_model():
 def test_loop_pairs_assistant_calls_with_tool_messages():
     turns = [
         turn(
-            calls=[call("kb_search", {"query": "缓存"}, "c1"), call("kb_read", {"path": "项目/p/说明.md"}, "c2")],
+            calls=[
+                call("kb_search", {"query": "缓存"}, "c1"),
+                call("kb_read", {"path": "项目/p/说明.md"}, "c2"),
+            ],
             finish="tool_calls",
         ),
         turn(content=FINAL),
@@ -207,7 +216,10 @@ def test_tool_error_recovers_to_final_answer():
         turn(content=FINAL),
     ]
     result = run_agent(job(), scripted(turns)[0], executor(read=read))
-    assert result["agent"]["tool_calls"] == 2 and result["agent"]["timeline"][0]["detail"] == "not_found"
+    assert (
+        result["agent"]["tool_calls"] == 2
+        and result["agent"]["timeline"][0]["detail"] == "not_found"
+    )
     assert any("工具调用未成功" in m for m in result["missing_information"])
 
 
@@ -219,11 +231,17 @@ def test_tool_call_budget_finalizes_without_tools():
 
     turns = [
         turn(
-            calls=[call("kb_search", {"query": "a"}, "c1"), call("kb_search", {"query": "b"}, "c2")],
+            calls=[
+                call("kb_search", {"query": "a"}, "c1"),
+                call("kb_search", {"query": "b"}, "c2"),
+            ],
             finish="tool_calls",
         ),
         turn(
-            calls=[call("kb_search", {"query": "c"}, "c3"), call("kb_search", {"query": "d"}, "c4")],
+            calls=[
+                call("kb_search", {"query": "c"}, "c3"),
+                call("kb_search", {"query": "d"}, "c4"),
+            ],
             finish="tool_calls",
         ),
         turn(content=FINAL),
@@ -263,7 +281,10 @@ def test_markdown_citations_also_verified():
         },
         ensure_ascii=False,
     )
-    turns = [turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"), turn(content=answer)]
+    turns = [
+        turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"),
+        turn(content=answer),
+    ]
     result = run_agent(job(), scripted(turns)[0], executor())
     assert len(result["citations"]) == 2  # 正文引用同样纳入校验
 
@@ -278,7 +299,10 @@ def test_forged_citation_is_dropped_not_silenced():
         },
         ensure_ascii=False,
     )
-    turns = [turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"), turn(content=answer)]
+    turns = [
+        turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"),
+        turn(content=answer),
+    ]
     result = run_agent(job(), scripted(turns)[0], executor())
     assert len(result["citations"]) == 1
     assert any("无法对应已读取的原文" in m for m in result["missing_information"])
@@ -297,7 +321,12 @@ def test_usage_aggregated_per_turn():
         turn(content=FINAL, usage=u),
     ]
     result = run_agent(job(), scripted(turns)[0], executor())
-    assert result["usage"] == {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30, "turns": 2}
+    assert result["usage"] == {
+        "prompt_tokens": 20,
+        "completion_tokens": 10,
+        "total_tokens": 30,
+        "turns": 2,
+    }
     assert result["agent"]["timeline"][0]["tool"] == "kb_search"
     assert result["retrieval_mode"] == "agent"
 
@@ -339,7 +368,10 @@ def test_bridge_request_shapes_validate(monkeypatch):
 def test_search_excerpt_tail_not_verifiable():
     """kb_search 的 excerpt 被截断后，引用超出实际返回行数的范围必须被拒。"""
     clipped = dict(
-        SEARCH_RESULT, matches=[dict(SEARCH_RESULT["matches"][0], start_line=10, end_line=14, excerpt="L10\nL11\nL12")]
+        SEARCH_RESULT,
+        matches=[
+            dict(SEARCH_RESULT["matches"][0], start_line=10, end_line=14, excerpt="L10\nL11\nL12")
+        ],
     )
     answer = json.dumps(
         {
@@ -350,9 +382,14 @@ def test_search_excerpt_tail_not_verifiable():
         },
         ensure_ascii=False,
     )
-    turns = [turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"), turn(content=answer)]
+    turns = [
+        turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"),
+        turn(content=answer),
+    ]
     result = run_agent(job(), scripted(turns)[0], executor(search=lambda **kw: clipped))
-    assert result["citations"] == [] and any("无法对应已读取的原文" in m for m in result["missing_information"])
+    assert result["citations"] == [] and any(
+        "无法对应已读取的原文" in m for m in result["missing_information"]
+    )
     # 而覆盖在真实返回范围内的引用仍然有效
     answer2 = json.dumps(
         {
@@ -363,7 +400,10 @@ def test_search_excerpt_tail_not_verifiable():
         },
         ensure_ascii=False,
     )
-    turns2 = [turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"), turn(content=answer2)]
+    turns2 = [
+        turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"),
+        turn(content=answer2),
+    ]
     result2 = run_agent(job(), scripted(turns2)[0], executor(search=lambda **kw: clipped))
     assert len(result2["citations"]) == 1 and result2["citations"][0]["end_line"] == 12
 
@@ -371,7 +411,10 @@ def test_search_excerpt_tail_not_verifiable():
 def test_sources_capped_and_disclosed():
     many = dict(
         SEARCH_RESULT,
-        matches=[dict(SEARCH_RESULT["matches"][0], path="项目/p/d%03d.md" % i, excerpt="L1\nL2") for i in range(100)],
+        matches=[
+            dict(SEARCH_RESULT["matches"][0], path="项目/p/d%03d.md" % i, excerpt="L1\nL2")
+            for i in range(100)
+        ],
     )
     turns = [
         turn(calls=[call("kb_search", {"query": "x", "limit": 30}, "c1")], finish="tool_calls"),
@@ -395,10 +438,18 @@ def test_finalize_turn_tool_calls_not_dispatched():
     def search(**kw):
         return hits.append(1) or dict(SEARCH_RESULT)
 
-    rogue_final = turn(content=FINAL, calls=[call("kb_search", {"query": "x"}, "late")], finish="tool_calls")
-    turns = [turn(calls=[call("kb_search", {"query": "x"}, "c1")], finish="tool_calls"), rogue_final]
+    rogue_final = turn(
+        content=FINAL, calls=[call("kb_search", {"query": "x"}, "late")], finish="tool_calls"
+    )
+    turns = [
+        turn(calls=[call("kb_search", {"query": "x"}, "c1")], finish="tool_calls"),
+        rogue_final,
+    ]
     result = run_agent(
-        job(), scripted(turns)[0], executor(search=search), budget=dict(DEFAULT_BUDGET, max_tool_calls=1)
+        job(),
+        scripted(turns)[0],
+        executor(search=search),
+        budget=dict(DEFAULT_BUDGET, max_tool_calls=1),
     )
     assert result["agent"]["stop_reason"] == "max_tool_calls"
     assert len(hits) == 1  # 收尾轮的工具调用未被执行
@@ -406,7 +457,9 @@ def test_finalize_turn_tool_calls_not_dispatched():
 
 def test_timeout_budget_stops_with_tools_down():
     turns = [turn(content=FINAL)]
-    result = run_agent(job(), scripted(turns)[0], executor(), budget=dict(DEFAULT_BUDGET, timeout_s=0))
+    result = run_agent(
+        job(), scripted(turns)[0], executor(), budget=dict(DEFAULT_BUDGET, timeout_s=0)
+    )
     assert result["agent"]["stop_reason"] == "timeout"
 
 
@@ -414,10 +467,14 @@ def test_per_turn_call_overflow_paired_with_stub():
     many_calls = [call("kb_search", {"query": str(i)}, f"c{i}") for i in range(6)]
     turns = [turn(calls=many_calls, finish="tool_calls"), turn(content=FINAL)]
     call_turn, seen = scripted(turns)
-    result = run_agent(job(), call_turn, executor(), budget=dict(DEFAULT_BUDGET, max_calls_per_turn=4))
+    result = run_agent(
+        job(), call_turn, executor(), budget=dict(DEFAULT_BUDGET, max_calls_per_turn=4)
+    )
     assert result["agent"]["tool_calls"] == 4
     stubs = [m for m in seen[1]["messages"] if m.get("tool_call_id") in ("c4", "c5")]
-    assert len(stubs) == 2 and all(json.loads(m["content"])["error"]["code"] == "budget" for m in stubs)
+    assert len(stubs) == 2 and all(
+        json.loads(m["content"])["error"]["code"] == "budget" for m in stubs
+    )
 
 
 def test_inverted_citation_range_rejected():
@@ -430,9 +487,14 @@ def test_inverted_citation_range_rejected():
         },
         ensure_ascii=False,
     )
-    turns = [turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"), turn(content=answer)]
+    turns = [
+        turn(calls=[call("kb_search", {"query": "x"}, "c")], finish="tool_calls"),
+        turn(content=answer),
+    ]
     result = run_agent(job(), scripted(turns)[0], executor())
-    assert result["citations"] == [] and any("无法对应已读取的原文" in m for m in result["missing_information"])
+    assert result["citations"] == [] and any(
+        "无法对应已读取的原文" in m for m in result["missing_information"]
+    )
 
 
 def test_router_turn_reattaches_usage():

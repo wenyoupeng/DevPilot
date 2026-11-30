@@ -5,7 +5,12 @@ from collections import deque
 
 import pytest
 
-from devpilot.rd.cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
+from devpilot.rd.cli_runtime import (
+    CliPermissionRequired,
+    CliResumeUnsupported,
+    CliRuntime,
+    CliRuntimeError,
+)
 from devpilot.rd.docker_worker import _WireTap
 
 
@@ -33,9 +38,7 @@ class Transport:
             result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": self.load}}
         elif method == "session/new":
             result = {"sessionId": "session-123"}
-        elif method == "session/load":
-            result = {}
-        elif method == "session/set_mode":
+        elif method == "session/load" or method == "session/set_mode":
             result = {}
         elif method == "session/prompt":
             if self.permission:
@@ -55,7 +58,10 @@ class Transport:
                     {
                         "method": "session/update",
                         "params": {
-                            "update": {"sessionUpdate": "agent_thought_chunk", "content": {"text": "sensitive"}}
+                            "update": {
+                                "sessionUpdate": "agent_thought_chunk",
+                                "content": {"text": "sensitive"},
+                            }
                         },
                     }
                 )
@@ -65,7 +71,11 @@ class Transport:
                     {
                         "method": "session/update",
                         "params": {
-                            "update": {"sessionUpdate": "tool_call", "status": "completed", "title": "sensitive"}
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "status": "completed",
+                                "title": "sensitive",
+                            }
                         },
                     }
                 )
@@ -97,7 +107,11 @@ def test_codex_execution_and_resume_keep_prompt_out_of_arguments():
         encoded(
             {
                 "type": "item.completed",
-                "item": {"type": "command_execution", "command": "sensitive", "status": "completed"},
+                "item": {
+                    "type": "command_execution",
+                    "command": "sensitive",
+                    "status": "completed",
+                },
             }
         ),
         encoded({"type": "turn.completed", "usage": {}}),
@@ -141,13 +155,21 @@ def test_codex_execution_and_resume_keep_prompt_out_of_arguments():
     [
         ([{"type": "thread.started", "thread_id": "thread-123"}], None),
         ([{"type": "turn.completed", "usage": {}}], "thread-123"),
-        ([{"type": "thread.started", "thread_id": "different"}, {"type": "turn.completed", "usage": {}}], "thread-123"),
+        (
+            [
+                {"type": "thread.started", "thread_id": "different"},
+                {"type": "turn.completed", "usage": {}},
+            ],
+            "thread-123",
+        ),
     ],
 )
 def test_codex_incomplete_or_mismatched_turn_cannot_succeed(lines, resumed):
     transport = Transport([encoded(line) for line in lines])
     with pytest.raises(CliRuntimeError):
-        CliRuntime().run("codex", "model", "work", lambda _: transport, timeout_seconds=5, session_id=resumed)
+        CliRuntime().run(
+            "codex", "model", "work", lambda _: transport, timeout_seconds=5, session_id=resumed
+        )
     assert transport.stopped
 
 
@@ -171,7 +193,12 @@ def test_codex_wait_rechecks_authorization_while_cli_exits():
     transport = SlowExit()
     authorizations = []
     CliRuntime().run(
-        "codex", "model", "work", lambda _: transport, timeout_seconds=5, authorize=lambda: authorizations.append(True)
+        "codex",
+        "model",
+        "work",
+        lambda _: transport,
+        timeout_seconds=5,
+        authorize=lambda: authorizations.append(True),
     )
     assert transport.wait_calls == 3 and len(authorizations) >= 6
 
@@ -204,7 +231,9 @@ def test_devin_new_load_and_filtered_tool_events():
         "session/prompt",
     ]
     resumed = Transport(acp=True)
-    CliRuntime().run("devin", "model", "continue", lambda _: resumed, timeout_seconds=5, session_id="session-123")
+    CliRuntime().run(
+        "devin", "model", "continue", lambda _: resumed, timeout_seconds=5, session_id="session-123"
+    )
     assert [json.loads(data)["method"] for data in resumed.writes] == [
         "initialize",
         "session/load",
@@ -216,12 +245,16 @@ def test_devin_new_load_and_filtered_tool_events():
 def test_devin_unsupported_resume_and_permission_stop_the_process():
     transport = Transport(acp=True, load=False)
     with pytest.raises(CliResumeUnsupported):
-        CliRuntime().run("devin", "model", "continue", lambda _: transport, timeout_seconds=5, session_id="old")
+        CliRuntime().run(
+            "devin", "model", "continue", lambda _: transport, timeout_seconds=5, session_id="old"
+        )
     assert transport.stopped
     transport = Transport(acp=True, permission=True)
     events = []
     with pytest.raises(CliPermissionRequired):
-        CliRuntime().run("devin", "model", "work", lambda _: transport, timeout_seconds=5, on_event=events.append)
+        CliRuntime().run(
+            "devin", "model", "work", lambda _: transport, timeout_seconds=5, on_event=events.append
+        )
     assert transport.stopped and events[-1].requires_human
     assert json.loads(transport.writes[-1])["result"]["outcome"]["outcome"] == "cancelled"
 
@@ -244,21 +277,33 @@ def test_revoked_permission_stops_running_transport():
             raise PermissionError("revoked")
 
     with pytest.raises(PermissionError):
-        CliRuntime().run("codex", "model", "work", lambda _: transport, timeout_seconds=5, authorize=authorize)
+        CliRuntime().run(
+            "codex", "model", "work", lambda _: transport, timeout_seconds=5, authorize=authorize
+        )
     assert transport.stopped
 
 
 def test_wire_tap_records_full_cli_conversation():
     stream = io.BytesIO()
     transport = _WireTap(Transport(acp=True), stream, {"task": "task-1", "attempt": "a-1"})
-    result = CliRuntime().run("devin", "model", "prompt-body", lambda _: transport, timeout_seconds=5)
+    result = CliRuntime().run(
+        "devin", "model", "prompt-body", lambda _: transport, timeout_seconds=5
+    )
     assert result.session_id == "session-123"
     records = [json.loads(line) for line in stream.getvalue().splitlines()]
     assert records[0]["dir"] == "meta" and records[0]["attempt"] == "a-1"
     sent = [json.loads(item["data"]) for item in records if item["dir"] == "out"]
-    assert [item["method"] for item in sent] == ["initialize", "session/new", "session/set_mode", "session/prompt"]
+    assert [item["method"] for item in sent] == [
+        "initialize",
+        "session/new",
+        "session/set_mode",
+        "session/prompt",
+    ]
     assert sent[-1]["params"]["prompt"][0]["text"] == "prompt-body"
     received = [json.loads(item["data"]) for item in records if item["dir"] == "in"]
     assert any(item.get("result", {}).get("sessionId") == "session-123" for item in received)
-    assert any(item.get("params", {}).get("update", {}).get("sessionUpdate") == "tool_call" for item in received)
+    assert any(
+        item.get("params", {}).get("update", {}).get("sessionUpdate") == "tool_call"
+        for item in received
+    )
     assert [item.get("op") for item in records if item["dir"] == "ctrl"] == ["close_input", "exit"]

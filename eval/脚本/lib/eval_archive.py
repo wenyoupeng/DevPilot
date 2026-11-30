@@ -43,7 +43,9 @@ def main():
     ap.add_argument("--run", required=True)
     legacy = "/var/lib/kb-eval"
     modern = "/var/lib/devpilot/eval"
-    ap.add_argument("--base", default=legacy if os.path.isdir(legacy) and not os.path.isdir(modern) else modern)
+    ap.add_argument(
+        "--base", default=legacy if os.path.isdir(legacy) and not os.path.isdir(modern) else modern
+    )
     ap.add_argument("--details", action="store_true", help="补充旧归档的逐题详情，保留原归档")
     args = ap.parse_args()
     if not RUN_ID.fullmatch(args.run):
@@ -51,7 +53,11 @@ def main():
     base = os.path.realpath(args.base)
     # Serialize both full archives and supplemental imports. The lock is outside
     # immutable run directories and survives process failure without stale locks.
-    lock_fd = os.open(os.path.join(base, ".archive.lock"), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    lock_fd = os.open(
+        os.path.join(base, ".archive.lock"),
+        os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
     if not __import__("stat").S_ISREG(os.fstat(lock_fd).st_mode):
         fail(5, "归档锁无效")
     if os.name == "posix":
@@ -79,7 +85,8 @@ def main():
             data = validate_cases(parse_json(raw["cases.json"]), args.run, company_of(old))
             if (
                 not company_of(old)
-                or data.get("source_manifest_sha256") != hashlib.sha256(original["manifest.json"]).hexdigest()
+                or data.get("source_manifest_sha256")
+                != hashlib.sha256(original["manifest.json"]).hexdigest()
             ):
                 fail(4, "补充详情不匹配原归档")
             os.makedirs(runs, exist_ok=True)
@@ -110,7 +117,13 @@ def main():
         fail(4, "manifest 测试集 sha256 格式无效")
 
     os.makedirs(runs, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_APPEND
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     index_fd = os.open(os.path.join(runs, "index.jsonl"), flags, 0o640)
     if not __import__("stat").S_ISREG(os.fstat(index_fd).st_mode):
         fail(4, "归档索引不是普通文件")
@@ -118,7 +131,12 @@ def main():
         commit_folder(inbox, dest)
     except FileExistsError:
         fail(3, "运行已归档，未覆盖")
-    record = {"run_id": args.run, "archived_at": time.time(), "suite": manifest.get("suite"), "files": sorted(entries)}
+    record = {
+        "run_id": args.run,
+        "archived_at": time.time(),
+        "suite": manifest.get("suite"),
+        "files": sorted(entries),
+    }
     os.write(index_fd, (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8"))
     os.close(index_fd)
     print("归档完成：runs/" + args.run)

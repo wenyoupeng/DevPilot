@@ -87,7 +87,9 @@ class ReviewWeb:
 
         request = Request(scope, replay)
         try:
-            session = await run_in_threadpool(self.store.session, request.cookies.get(self.wrapped.cookie))
+            session = await run_in_threadpool(
+                self.store.session, request.cookies.get(self.wrapped.cookie)
+            )
             if not session:
                 response = JSONResponse({"error": "请先登录管理后台"}, 401)
             elif session["role"] != "owner":
@@ -95,7 +97,9 @@ class ReviewWeb:
             elif path.endswith("/decision"):
                 if request.method != "POST":
                     response = JSONResponse({"error": "Method not allowed"}, 405)
-                elif request.headers.get("origin") != self.wrapped.origin or not hmac.compare_digest(
+                elif request.headers.get(
+                    "origin"
+                ) != self.wrapped.origin or not hmac.compare_digest(
                     request.headers.get("x-csrf-token", ""), session["csrf"]
                 ):
                     response = JSONResponse({"error": "来源或会话验证失败，请刷新页面"}, 403)
@@ -118,7 +122,9 @@ class ReviewWeb:
                         data.get("proposal_sha256"),
                         data.get("original_sha256"),
                     )
-                    self.store.audit(session["username"], "knowledge_review_" + data["decision"], True)
+                    self.store.audit(
+                        session["username"], "knowledge_review_" + data["decision"], True
+                    )
                     response = JSONResponse(result)
             elif request.method != "GET":
                 response = JSONResponse({"error": "Method not allowed"}, 405)
@@ -131,15 +137,23 @@ class ReviewWeb:
                     if not company:
                         raise ValueError("请先选择审核公司")
                     result = await run_in_threadpool(
-                        reviews.detail, self.tenants, session["username"], company, request.query_params.get("id")
+                        reviews.detail,
+                        self.tenants,
+                        session["username"],
+                        company,
+                        request.query_params.get("id"),
                     )
                 else:
                     result = (
-                        await run_in_threadpool(reviews.listing, self.tenants, session["username"], company)
+                        await run_in_threadpool(
+                            reviews.listing, self.tenants, session["username"], company
+                        )
                         if company
                         else {"entries": [], "knowledge_path": ""}
                     )
-                    result["companies"] = [c["name"] for c in self.store.companies(session["username"])]
+                    result["companies"] = [
+                        c["name"] for c in self.store.companies(session["username"])
+                    ]
                     result["csrf"] = session["csrf"]
                 response = JSONResponse(result)
         except FileNotFoundError:
@@ -149,5 +163,7 @@ class ReviewWeb:
         except (KeyError, TypeError):
             response = JSONResponse({"error": "建议数据无效，请重新打开后重试"}, 400)
         except (OSError, sqlite3.Error):
-            response = JSONResponse({"error": "审核存储暂不可用，可重试同一决定；持久化决定会自动恢复。"}, 503)
+            response = JSONResponse(
+                {"error": "审核存储暂不可用，可重试同一决定；持久化决定会自动恢复。"}, 503
+            )
         await response(scope, receive, secured)

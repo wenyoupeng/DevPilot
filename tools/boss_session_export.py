@@ -21,7 +21,9 @@ async def main():
 
     async with async_playwright() as pw:
         context = await pw.chromium.launch_persistent_context(
-            tempfile.mkdtemp(prefix="boss-session-"), headless=False, viewport={"width": 1400, "height": 850}
+            tempfile.mkdtemp(prefix="boss-session-"),
+            headless=False,
+            viewport={"width": 1400, "height": 850},
         )
         try:
             page = context.pages[0] if context.pages else await context.new_page()

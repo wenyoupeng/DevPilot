@@ -45,7 +45,10 @@ def _clean(lines):
     return [
         line
         for line in lines
-        if line.strip() and not IMAGE_LINE.match(line) and not LINK_ONLY.match(line) and not RULE_LINE.match(line)
+        if line.strip()
+        and not IMAGE_LINE.match(line)
+        and not LINK_ONLY.match(line)
+        and not RULE_LINE.match(line)
     ]
 
 
@@ -160,7 +163,11 @@ def _pack(seg):
             groups.append(cur)
             _, last_raw, last_clean = cur[-1]
             last_len = sum(len(line) + 1 for line in last_clean)
-            if last_len <= OVERLAP and not FENCE.match(last_raw[0].strip()) and not last_raw[0].strip().startswith("|"):
+            if (
+                last_len <= OVERLAP
+                and not FENCE.match(last_raw[0].strip())
+                and not last_raw[0].strip().startswith("|")
+            ):
                 cur, size = [cur[-1]], last_len
             else:
                 cur, size = [], 0

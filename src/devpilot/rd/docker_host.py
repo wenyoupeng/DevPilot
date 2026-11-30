@@ -16,9 +16,10 @@ import re
 import stat
 import subprocess
 import threading
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence, cast
+from typing import Any, cast
 
 from .images import BuiltImage, ImageCatalog, ImageInputs, TaskContainer
 from .storage import ConflictError
@@ -54,7 +55,9 @@ _CONTAINER_ENV = frozenset(
     }
 )
 _SYSTEM_CA_BUNDLE = Path("/etc/ssl/certs/ca-certificates.crt")
-_CREDENTIAL_TARGETS = frozenset({"/rd-session/auth.json", "/rd-session/.local/share/devin/credentials.toml"})
+_CREDENTIAL_TARGETS = frozenset(
+    {"/rd-session/auth.json", "/rd-session/.local/share/devin/credentials.toml"}
+)
 
 
 class DockerHostError(RuntimeError):
@@ -125,7 +128,10 @@ class AttachedContainer:
         self.before_stop = before_stop
         self._lines = queue.Queue(maxsize=128)
         self._input_closed = False
-        threading.Thread(target=self._read, daemon=True).start()
+        if self.process.stdout is not None:
+            threading.Thread(target=self._read, daemon=True).start()
+        else:
+            self._lines.put(b"")
 
     def _read(self):
         try:
@@ -233,7 +239,13 @@ def _inside(child: Path, root: Path, label: str) -> Path:
 
 
 def _relative_file(root: Path, name: str, label: str) -> Path:
-    if not isinstance(name, str) or not name or "\\" in name or ":" in name or name.startswith(("/", "\\")):
+    if (
+        not isinstance(name, str)
+        or not name
+        or "\\" in name
+        or ":" in name
+        or name.startswith(("/", "\\"))
+    ):
         raise ValueError(f"{label}必须是仓库内相对路径")
     relative = Path(name)
     if any(part in {"", ".", ".."} for part in relative.parts):
@@ -246,7 +258,13 @@ def _relative_file(root: Path, name: str, label: str) -> Path:
 
 
 def _relative_entry(root: Path, name: str, label: str) -> Path:
-    if not isinstance(name, str) or not name or "\\" in name or ":" in name or name.startswith(("/", "\\")):
+    if (
+        not isinstance(name, str)
+        or not name
+        or "\\" in name
+        or ":" in name
+        or name.startswith(("/", "\\"))
+    ):
         raise ValueError(f"{label}必须是仓库内相对路径")
     relative = Path(name)
     if any(part in {"", ".", ".."} for part in relative.parts):
@@ -290,10 +308,15 @@ class DockerHost:
         if not command_prefix:
             raise ValueError("必须显式指定 Docker 命令前缀或隔离 endpoint")
         self.command_prefix = tuple(_safe_arg(item, "Docker命令前缀") for item in command_prefix)
-        if any(item.casefold() in {"sh", "bash", "cmd", "powershell", "pwsh"} for item in self.command_prefix):
+        if any(
+            item.casefold() in {"sh", "bash", "cmd", "powershell", "pwsh"}
+            for item in self.command_prefix
+        ):
             raise ValueError("Docker 命令前缀不能经过 shell")
         if any(
-            item in _FORBIDDEN_ARGS or item == "--mount" or item.startswith(("--mount=", "--volume=", "--device="))
+            item in _FORBIDDEN_ARGS
+            or item == "--mount"
+            or item.startswith(("--mount=", "--volume=", "--device="))
             for item in self.command_prefix
         ):
             raise ValueError("Docker 命令前缀包含禁止的特权或宿主资源参数")
@@ -307,7 +330,12 @@ class DockerHost:
         self.operation_timeout_seconds = operation_timeout_seconds
 
     def _call(
-        self, args: Sequence[str], *, timeout: int | None = None, env: Mapping[str, str] | None = None
+        self,
+        args: Sequence[str],
+        *,
+        timeout: int | None = None,
+        env: Mapping[str, str] | None = None,
+        stdin: str | None = None,
     ) -> tuple[int, str, str]:
         values = [_safe_arg(item) for item in (*self.command_prefix, *args)]
         try:
@@ -320,6 +348,9 @@ class DockerHost:
             )
             if env is not None:
                 options["env"] = env
+            if stdin is not None:
+                options["input"] = stdin
+                options["encoding"] = "utf-8"
             result = self.runner(
                 values,
                 **options,
@@ -406,7 +437,10 @@ class DockerHost:
 
     @staticmethod
     def _validate_run_args(args: Sequence[str], workspace: Path, policy: DockerPolicy) -> None:
-        if any(arg in _FORBIDDEN_ARGS or arg.startswith(("--volume=", "--mount=", "--device=")) for arg in args):
+        if any(
+            arg in _FORBIDDEN_ARGS or arg.startswith(("--volume=", "--mount=", "--device="))
+            for arg in args
+        ):
             raise ValueError("容器参数包含特权、宿主网络、设备或额外挂载")
         mount_count = 0
         for index, arg in enumerate(args):
@@ -473,13 +507,19 @@ class DockerHost:
         before_stop: Callable[[], None],
         mount_system_ca: bool = False,
         credential: tuple[Path, str] | None = None,
+        qa_name: str | None = None,
+        qa_discard_output: bool = False,
     ) -> AttachedContainer:
         """Create and attach one CLI container without embedding values in argv."""
         policy.validate()
         image_digest = self._image_digest(image.digest)
         root = _safe_directory(policy.workspace_root, "工作区根目录", must_exist=True)
-        workspace = _inside(_safe_directory(workspace, "任务工作区", must_exist=True), root, "任务工作区")
-        session = _inside(_safe_directory(session_dir, "会话目录", must_exist=True), root, "会话目录")
+        workspace = _inside(
+            _safe_directory(workspace, "任务工作区", must_exist=True), root, "任务工作区"
+        )
+        session = _inside(
+            _safe_directory(session_dir, "会话目录", must_exist=True), root, "会话目录"
+        )
         if workspace == root or session == root or session == workspace:
             raise ValueError("工作区和会话目录必须各自独立")
         if workspace in session.parents or session in workspace.parents:
@@ -508,6 +548,17 @@ class DockerHost:
             "--mount",
             f"type=bind,src={git},target=/workspace/.git,readonly",
         ]
+        if qa_name is not None:
+            if (
+                not re.fullmatch(r"devpilot-qa-[0-9a-f]{32}-app", qa_name)
+                or credential
+                or mount_system_ca
+                or policy.network != "none"
+            ):
+                raise ValueError("验收容器标识或挂载无效")
+            options.extend(("--name", qa_name, "--log-driver", "none"))
+        elif qa_discard_output:
+            raise ValueError("仅验收服务可以忽略容器标准输出")
         if mount_system_ca:
             if not _SYSTEM_CA_BUNDLE.is_file():
                 raise DockerHostError("系统证书文件不可用")
@@ -555,7 +606,7 @@ class DockerHost:
         process = self.popen(
             [*self.command_prefix, "start", "--attach", "--interactive", container_id],
             stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
+            stdout=subprocess.DEVNULL if qa_discard_output else subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             shell=False,
         )
@@ -571,7 +622,9 @@ class DockerHost:
 
     def exists(self, handle: ContainerHandle) -> bool:
         container_id = _safe_name(handle.container_id, "容器 ID")
-        _, stdout, _ = self._call(("ps", "--all", "--quiet", "--no-trunc", "--filter", f"id={container_id}"))
+        _, stdout, _ = self._call(
+            ("ps", "--all", "--quiet", "--no-trunc", "--filter", f"id={container_id}")
+        )
         return container_id in {line.strip() for line in stdout.splitlines()}
 
     def inspect(self, handle: ContainerHandle) -> ContainerState:
@@ -592,7 +645,8 @@ class DockerHost:
         policy.validate()
         container_id = _safe_name(handle.container_id, "容器 ID")
         self._call(
-            ("stop", "--time", str(policy.stop_timeout_seconds), container_id), timeout=policy.stop_timeout_seconds + 1
+            ("stop", "--time", str(policy.stop_timeout_seconds), container_id),
+            timeout=policy.stop_timeout_seconds + 1,
         )
 
     def stop_and_confirm(self, handle: ContainerHandle, *, policy: DockerPolicy) -> ContainerState:
@@ -607,6 +661,82 @@ class DockerHost:
         if self.inspect(handle).status not in {"exited", "dead", "created"}:
             raise ConflictError("只能移除尚未启动或已确认退出的任务容器")
         self._call(("rm", _safe_name(handle.container_id, "容器 ID")))
+
+    @staticmethod
+    def _qa_resource(run_id: str) -> str:
+        if not re.fullmatch(r"[0-9a-f]{32}", run_id):
+            raise ValueError("验收轮次标识无效")
+        return f"devpilot-qa-{run_id}"
+
+    def qa_probe(
+        self, run_id: str, image: BuiltImage, policy: DockerPolicy, script: str, payload: str
+    ) -> str:
+        """Run the host-owned probe with no repository mount or credentials."""
+        name = self._qa_resource(run_id)
+        policy.validate()
+        _, mode, _ = self._call(("inspect", "--format={{.HostConfig.NetworkMode}}", name + "-app"))
+        if mode != "none":
+            raise DockerHostError("验收服务必须在无外网的容器中运行")
+        _, stdout, _ = self._call(
+            (
+                "run",
+                "--rm",
+                "--interactive",
+                "--name",
+                name + "-probe",
+                "--network",
+                "container:" + name + "-app",
+                "--user",
+                policy.user,
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--security-opt",
+                "no-new-privileges",
+                "--pids-limit",
+                "32",
+                "--memory",
+                "128m",
+                "--entrypoint",
+                "python3",
+                self._image_digest(image.digest),
+                "-I",
+                "-c",
+                script,
+            ),
+            timeout=25,
+            stdin=payload,
+        )
+        return stdout
+
+    def remove_qa_resources(self, run_id: str, policy: DockerPolicy) -> None:
+        name = self._qa_resource(run_id)
+        for suffix in ("-probe", "-app"):
+            target = name + suffix
+            _, containers, _ = self._call(
+                (
+                    "ps",
+                    "--all",
+                    "--no-trunc",
+                    "--filter",
+                    f"name={target}",
+                    "--format",
+                    "{{.ID}} {{.Names}}",
+                )
+            )
+            for entry in containers.splitlines():
+                container, _, container_name = entry.partition(" ")
+                if container_name != target:
+                    continue
+                handle = ContainerHandle(container, "", policy.workspace_root)
+                try:
+                    if self.inspect(handle).status not in {"exited", "dead", "created"}:
+                        self.stop_and_confirm(handle, policy=policy)
+                    if self.exists(handle):
+                        self.remove_stopped(handle)
+                except DockerHostError:
+                    if self.exists(handle):
+                        raise
 
 
 __all__ = [

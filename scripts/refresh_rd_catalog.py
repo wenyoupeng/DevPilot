@@ -55,13 +55,25 @@ def codex_models(binary):
                     {
                         "id": 1,
                         "method": "initialize",
-                        "params": {"clientInfo": {"name": "rd-catalog", "title": "研发组配置", "version": "1"}},
+                        "params": {
+                            "clientInfo": {
+                                "name": "rd-catalog",
+                                "title": "研发组配置",
+                                "version": "1",
+                            }
+                        },
                     }
                 )
                 if not response(1):
                     return []
                 send({"method": "initialized"})
-                send({"id": 2, "method": "model/list", "params": {"includeHidden": False, "limit": 100}})
+                send(
+                    {
+                        "id": 2,
+                        "method": "model/list",
+                        "params": {"includeHidden": False, "limit": 100},
+                    }
+                )
                 return [
                     {"id": item.get("model") or item.get("id"), "label": item.get("displayName")}
                     for item in response(2).get("data", [])
@@ -158,7 +170,12 @@ def registered_checkout(path, ident):
             ),
             default,
         )
-    return {"remote": remote, "branches": branches[:500], "default_branch": default, "checks": project["checks"]}
+    return {
+        "remote": remote,
+        "branches": branches[:500],
+        "default_branch": default,
+        "checks": project["checks"],
+    }
 
 
 def main():
@@ -173,11 +190,13 @@ def main():
         except (OSError, ValueError, subprocess.SubprocessError):
             executor["models"] = []
     projects = [
-        registered_checkout(path.resolve(strict=True), str(index)) for index, path in enumerate(args.repository)
+        registered_checkout(path.resolve(strict=True), str(index))
+        for index, path in enumerate(args.repository)
     ]
     print(
         json.dumps(
-            {"executors": options["executors"], "tools": options["tools"], "projects": projects}, ensure_ascii=False
+            {"executors": options["executors"], "tools": options["tools"], "projects": projects},
+            ensure_ascii=False,
         )
     )
 

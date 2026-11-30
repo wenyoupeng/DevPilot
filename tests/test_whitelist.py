@@ -12,9 +12,14 @@ _IMPORTED_FIXTURES = (queue,)
 
 
 def test_whitelist_validation(queue):
-    config = queue.settings({"magpie_models": ["devin/swe-2", "codex/gpt-6-luna"], "magpie_model": "codex/gpt-6-luna"})
+    config = queue.settings(
+        {"magpie_models": ["devin/swe-2", "codex/gpt-6-luna"], "magpie_model": "codex/gpt-6-luna"}
+    )
     assert config["magpie_models"] == ["devin/swe-2", "codex/gpt-6-luna"]
-    assert config["magpie_model"] == "codex/gpt-6-luna" and config["magpie_default_model"] == "codex/gpt-6-luna"
+    assert (
+        config["magpie_model"] == "codex/gpt-6-luna"
+        and config["magpie_default_model"] == "codex/gpt-6-luna"
+    )
     for bad in [
         {"magpie_models": []},
         {"magpie_models": "devin/swe-2"},
@@ -33,32 +38,58 @@ def test_company_whitelist_isolated(queue):
     other = queue.settings(company="别的公司")
     assert other["magpie_models"] == ["devin/swe-2"] and other["magpie_model"] == "devin/swe-2"
     other = queue.settings(
-        {"magpie_models": ["company-b/model"], "magpie_model": "company-b/model"}, company="别的公司"
+        {"magpie_models": ["company-b/model"], "magpie_model": "company-b/model"},
+        company="别的公司",
     )
     assert other["magpie_models"] == ["company-b/model"]
     again = queue.settings()
-    assert again["magpie_models"] == ["company-a/model"] and again["magpie_model"] == "company-a/model"
+    assert (
+        again["magpie_models"] == ["company-a/model"] and again["magpie_model"] == "company-a/model"
+    )
     assert queue.enabled_models("别的公司")["default"] == "company-b/model"
     with pytest.raises(ValueError, match="白名单"):
         queue.submit("alice", "ask", "q", company="别的公司", model="company-a/model")
 
 
 def test_gateway_is_global_and_not_stored_per_company(queue):
-    config = queue.settings({"magpie_base_url": "http://127.0.0.1:9999", "magpie_api_style": "anthropic"})
-    assert config["magpie_base_url"] == "http://127.0.0.1:9999" and config["magpie_api_style"] == "anthropic"
+    config = queue.settings(
+        {"magpie_base_url": "http://127.0.0.1:9999", "magpie_api_style": "anthropic"}
+    )
+    assert (
+        config["magpie_base_url"] == "http://127.0.0.1:9999"
+        and config["magpie_api_style"] == "anthropic"
+    )
     assert queue.settings(company="别的公司")["magpie_base_url"] == "http://127.0.0.1:9999"
     with queue.db() as db:
-        data = json.loads(db.execute("SELECT value FROM company_settings WHERE company='acme-travel'").fetchone()[0])
+        data = json.loads(
+            db.execute("SELECT value FROM company_settings WHERE company='acme-travel'").fetchone()[
+                0
+            ]
+        )
         assert "magpie_base_url" not in data and "magpie_api_style" not in data
-        row = db.execute("SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'").fetchone()
-        assert row and db.execute("SELECT 1 FROM company_secrets WHERE provider='magpie'").fetchone() is None
+        row = db.execute(
+            "SELECT ciphertext,revision FROM ai_secrets WHERE provider='magpie'"
+        ).fetchone()
+        assert (
+            row
+            and db.execute("SELECT 1 FROM company_secrets WHERE provider='magpie'").fetchone()
+            is None
+        )
     with pytest.raises(ValueError):
         queue.settings({"magpie_base_url": "https://8.8.8.8"})
 
 
 def test_submit_model_enforces_whitelist_and_snapshots(queue):
-    queue.settings({"magpie_models": ["devin/swe-2", "devin/swe-2-flash"], "magpie_model": "devin/swe-2", "retries": 0})
-    assert queue.submit("alice", "ask", "q", model="devin/swe-2-flash")["model"] == "devin/swe-2-flash"
+    queue.settings(
+        {
+            "magpie_models": ["devin/swe-2", "devin/swe-2-flash"],
+            "magpie_model": "devin/swe-2",
+            "retries": 0,
+        }
+    )
+    assert (
+        queue.submit("alice", "ask", "q", model="devin/swe-2-flash")["model"] == "devin/swe-2-flash"
+    )
     assert queue.submit("alice", "ask", "q")["model"] == "devin/swe-2"
     with pytest.raises(ValueError, match="白名单"):
         queue.submit("alice", "ask", "q", model="codex/gpt-6-luna")
@@ -92,7 +123,9 @@ def test_submit_model_enforces_whitelist_and_snapshots(queue):
 def test_enabled_models_marks_missing_and_never_leaks(queue):
     queue.settings({"magpie_models": ["devin/swe-2", "gone/model"], "magpie_model": "devin/swe-2"})
     data = queue.enabled_models()
-    assert all(m["status"] == "unchecked" for m in data["models"]) and data["default"] == "devin/swe-2"
+    assert (
+        all(m["status"] == "unchecked" for m in data["models"]) and data["default"] == "devin/swe-2"
+    )
     queue.save_models("magpie", {"models": [{"id": "devin/swe-2", "name": "SWE 2"}], "error": None})
     data = queue.enabled_models()
     assert [m["status"] for m in data["models"]] == ["available", "missing"]
@@ -111,14 +144,20 @@ def test_catalog_refresh_stores_global_catalog(queue, monkeypatch):
         assert str(request.url) == "http://127.0.0.1:3425/v1/models"
         assert request.headers["authorization"] == "Bearer test-magpie-key"
         return httpx.Response(
-            200, json={"data": [{"id": "devin/swe-2"}, {"id": "codex/gpt-6-luna"}, {"id": "bad;model"}]}
+            200,
+            json={"data": [{"id": "devin/swe-2"}, {"id": "codex/gpt-6-luna"}, {"id": "bad;model"}]},
         )
 
     original = httpx.Client
-    monkeypatch.setattr(catalog.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond)))
+    monkeypatch.setattr(
+        catalog.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond))
+    )
     catalog.refresh_models(queue)
     entry = queue.models()["magpie"]
-    assert entry["error"] is None and [m["id"] for m in entry["models"]] == ["devin/swe-2", "codex/gpt-6-luna"]
+    assert entry["error"] is None and [m["id"] for m in entry["models"]] == [
+        "devin/swe-2",
+        "codex/gpt-6-luna",
+    ]
     assert queue.models("别的公司")["magpie"]["models"] == entry["models"]  # 全局共享
     assert "deepseek" not in queue.models("别的公司")  # 其余目录仍按公司隔离
 
@@ -146,7 +185,9 @@ def test_fallback_to_default_only_for_missing_model(queue):
     assert router("answer", {}) == {"files": []} and calls == ["gone/model", "devin/swe-2"]
     assert router.model_used == "devin/swe-2"
     with queue.db() as db:
-        assert db.execute("SELECT 1 FROM events WHERE job_id=? AND kind='fallback'", (job["id"],)).fetchone()
+        assert db.execute(
+            "SELECT 1 FROM events WHERE job_id=? AND kind='fallback'", (job["id"],)
+        ).fetchone()
     # 关闭回退后不会自动换模型。
     queue.settings({"fallback_enabled": False})
     queue.submit("alice", "ask", "q", model="gone/model")
@@ -187,12 +228,16 @@ def test_migration_moves_gateway_global_and_builds_whitelist(tmp_path):
                 ),
             ),
         )
-        db.execute("INSERT INTO company_secrets VALUES('公司X','magpie',?,?)", ("fake-ciphertext", "rev-1"))
+        db.execute(
+            "INSERT INTO company_secrets VALUES('公司X','magpie',?,?)", ("fake-ciphertext", "rev-1")
+        )
     migrated = Jobs(tmp_path / "queue")
     config = migrated.settings(company="公司X")
     assert config["magpie_models"] == ["old/model"] and config["magpie_model"] == "old/model"
     assert config["magpie_base_url"] == "http://127.0.0.1:7777" and config["retries"] == 1
     with migrated.db() as db:
-        data = json.loads(db.execute("SELECT value FROM company_settings WHERE company='公司X'").fetchone()[0])
+        data = json.loads(
+            db.execute("SELECT value FROM company_settings WHERE company='公司X'").fetchone()[0]
+        )
         assert "magpie_base_url" not in data and data["magpie_models"] == ["old/model"]
         assert db.execute("SELECT value FROM settings WHERE id=1").fetchone() is not None

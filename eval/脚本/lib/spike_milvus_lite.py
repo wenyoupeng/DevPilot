@@ -29,7 +29,12 @@ META_LINE = re.compile(r"^(status|title|type|project|created|updated|standard ty
 
 def is_meta(q):
     q = q.strip()
-    return len(q) < 8 or META_LINE.match(q) or q.startswith(("!", "#", "|", ">", "`", ":", "---")) or "![" in q
+    return (
+        len(q) < 8
+        or META_LINE.match(q)
+        or q.startswith(("!", "#", "|", ">", "`", ":", "---"))
+        or "![" in q
+    )
 
 
 def paragraphs(text):
@@ -74,7 +79,9 @@ def embed(texts, key):
         EMB_URL,
         method="POST",
         headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-        data=json.dumps({"model": EMB_MODEL, "input": texts, "dimensions": DIM, "encoding_format": "float"}).encode(),
+        data=json.dumps(
+            {"model": EMB_MODEL, "input": texts, "dimensions": DIM, "encoding_format": "float"}
+        ).encode(),
     )
     with urlopen(req, timeout=120) as r:
         data = json.loads(r.read())
@@ -191,7 +198,9 @@ def main():
             }
         return {
             "n": len(sub),
-            "empty": round(sum(1 for r in sub if r["dense_ret"] + r["lex_ret"] == 0) / max(1, len(sub)), 3),
+            "empty": round(
+                sum(1 for r in sub if r["dense_ret"] + r["lex_ret"] == 0) / max(1, len(sub)), 3
+            ),
         }
 
     out = {
@@ -212,7 +221,9 @@ def main():
         }
     out["rows"] = rows
     print(json.dumps(out, ensure_ascii=False, indent=1))
-    Path(str(args.db) + ".result.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    Path(str(args.db) + ".result.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

@@ -79,7 +79,11 @@ def normalize_files(files):
             }
         )
     for path in seen:
-        if any(parent.as_posix().casefold() in seen for parent in PurePosixPath(path).parents if str(parent) != "."):
+        if any(
+            parent.as_posix().casefold() in seen
+            for parent in PurePosixPath(path).parents
+            if str(parent) != "."
+        ):
             raise ValueError("文件与目录路径冲突")
     return sorted(result, key=lambda f: f["path"])
 
@@ -143,7 +147,9 @@ def editable(files):
                 raise ValueError()
             result.append({"path": path, "text": text})
         except (UnicodeError, ValueError):
-            result.append({"path": path, "data": base64.b64encode(raw).decode("ascii"), "binary": True})
+            result.append(
+                {"path": path, "data": base64.b64encode(raw).decode("ascii"), "binary": True}
+            )
     return result
 
 
@@ -184,7 +190,10 @@ def frontmatter(text):
     if not match or len(match[1]) > 16000:
         raise ValueError("SKILL.md 缺少有效的 YAML frontmatter")
     try:
-        if any(isinstance(t, (yaml.tokens.AliasToken, yaml.tokens.AnchorToken)) for t in yaml.scan(match[1])):
+        if any(
+            isinstance(t, (yaml.tokens.AliasToken, yaml.tokens.AnchorToken))
+            for t in yaml.scan(match[1])
+        ):
             raise ValueError("技能元数据不支持 YAML 别名和锚点")
         value = yaml.load(match[1], Loader=UniqueLoader)
     except (yaml.YAMLError, RecursionError):
@@ -208,13 +217,19 @@ def validate(snapshot):
         if snapshot["kind"] == "skill":
             meta, body = frontmatter(text)
             if meta.get("name") != snapshot["slug"]:
-                errors.append("SKILL.md 的 name 应填写为：" + snapshot["slug"] + "；可点击“修复入口标识”")
-            if not isinstance(meta.get("description"), str) or not 1 <= len(meta["description"].strip()) <= 1024:
+                errors.append(
+                    "SKILL.md 的 name 应填写为：" + snapshot["slug"] + "；可点击“修复入口标识”"
+                )
+            if (
+                not isinstance(meta.get("description"), str)
+                or not 1 <= len(meta["description"].strip()) <= 1024
+            ):
                 errors.append("description 需要1至1024个字符，描述用途及触发场景")
             if not body.strip():
                 errors.append("SKILL.md 缺少操作说明")
             if "compatibility" in meta and (
-                not isinstance(meta["compatibility"], str) or not 1 <= len(meta["compatibility"]) <= 500
+                not isinstance(meta["compatibility"], str)
+                or not 1 <= len(meta["compatibility"]) <= 500
             ):
                 errors.append("compatibility 需要1至500个字符")
             for field in ("license", "allowed-tools"):
@@ -222,7 +237,9 @@ def validate(snapshot):
                     errors.append(field + " 必须为字符串")
             if "metadata" in meta and (
                 not isinstance(meta["metadata"], dict)
-                or not all(isinstance(k, str) and isinstance(v, str) for k, v in meta["metadata"].items())
+                or not all(
+                    isinstance(k, str) and isinstance(v, str) for k, v in meta["metadata"].items()
+                )
             ):
                 errors.append("metadata 必须是字符串到字符串的映射")
         else:
@@ -286,7 +303,9 @@ def import_zip(raw):
                 files.append({"path": path, "data": base64.b64encode(content).decode("ascii")})
             if files and all("/" in f["path"] for f in files):
                 roots = {f["path"].split("/")[0] for f in files}
-                if len(roots) == 1 and any(f["path"].split("/", 1)[1] in ("SKILL.md", "WORKFLOW.md") for f in files):
+                if len(roots) == 1 and any(
+                    f["path"].split("/", 1)[1] in ("SKILL.md", "WORKFLOW.md") for f in files
+                ):
                     files = [dict(f, path=f["path"].split("/", 1)[1]) for f in files]
             return normalize_files(files)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError):
@@ -319,6 +338,8 @@ def download(snapshot):
         for path, raw in iter_files(snapshot["files"]):
             info = zipfile.ZipInfo(snapshot["slug"] + "/" + path, (2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (stat.S_IFREG | (0o755 if path.startswith("scripts/") else 0o644)) << 16
+            info.external_attr = (
+                stat.S_IFREG | (0o755 if path.startswith("scripts/") else 0o644)
+            ) << 16
             archive.writestr(info, raw)
     return stream.getvalue()

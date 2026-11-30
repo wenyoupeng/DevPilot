@@ -13,7 +13,12 @@ from .factory import context
 def version_number(value):
     if value in (None, ""):
         return None
-    if not isinstance(value, str) or not value.isascii() or not value.isdigit() or not 1 <= int(value) <= 1000000:
+    if (
+        not isinstance(value, str)
+        or not value.isascii()
+        or not value.isdigit()
+        or not 1 <= int(value) <= 1000000
+    ):
         raise ValueError("无效的发布版本")
     return int(value)
 
@@ -31,21 +36,32 @@ def published_response(store, company, ident, version, operation="manifest", pat
         return JSONResponse(
             dict(
                 pub["manifest"],
-                files=[dict(f, url=base + "/files/" + quote(f["path"], safe="/")) for f in pub["manifest"]["files"]],
+                files=[
+                    dict(f, url=base + "/files/" + quote(f["path"], safe="/"))
+                    for f in pub["manifest"]["files"]
+                ],
                 download_url=base + "/download",
             ),
             headers=headers,
         )
     if operation == "download":
         headers["Content-Disposition"] = (
-            'attachment; filename="' + pub["snapshot"]["slug"] + "-v" + str(pub["version"]) + '.zip"'
+            'attachment; filename="'
+            + pub["snapshot"]["slug"]
+            + "-v"
+            + str(pub["version"])
+            + '.zip"'
         )
-        return Response(packages.download(pub["snapshot"]), media_type="application/zip", headers=headers)
+        return Response(
+            packages.download(pub["snapshot"]), media_type="application/zip", headers=headers
+        )
     if operation == "file":
         raw = packages.read_file(pub["snapshot"]["files"], packages.file_path(path))
         if raw is None:
             raise ValueError("包内文件不存在")
-        headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(path.split("/")[-1], safe="")
+        headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(
+            path.split("/")[-1], safe=""
+        )
         return Response(raw, media_type="application/octet-stream", headers=headers)
     raise ValueError("读取接口不存在")
 
@@ -80,7 +96,10 @@ def web_api(web, request, company, user, action, body, post):
             value["files"] = packages.import_zip(raw)
         elif body.get("format") == "markdown":
             value["files"] = [
-                {"path": "SKILL.md" if body.get("kind") == "skill" else "WORKFLOW.md", "text": body.get("text")}
+                {
+                    "path": "SKILL.md" if body.get("kind") == "skill" else "WORKFLOW.md",
+                    "text": body.get("text"),
+                }
             ]
         else:
             raise ValueError("请选择 ZIP 或 Markdown 导入")
@@ -88,7 +107,14 @@ def web_api(web, request, company, user, action, body, post):
     if action == "skills/draft" and not post:
         return JSONResponse(store.draft(company, owner, query.get("id")))
     if action in ("skills/draft-file", "skills/review-file") and not post:
-        raw = store.file(company, owner, query.get("id"), query.get("path"), action == "skills/review-file", admin)
+        raw = store.file(
+            company,
+            owner,
+            query.get("id"),
+            query.get("path"),
+            action == "skills/review-file",
+            admin,
+        )
         return Response(
             raw,
             media_type="application/octet-stream",
@@ -119,7 +145,13 @@ def web_api(web, request, company, user, action, body, post):
         return JSONResponse(store.review(company, query.get("id"), admin))
     if action == "skills/decide" and post:
         result = store.decide(
-            company, owner, body.get("id"), body.get("decision"), body.get("sha256"), body.get("note", ""), admin
+            company,
+            owner,
+            body.get("id"),
+            body.get("decision"),
+            body.get("sha256"),
+            body.get("note", ""),
+            admin,
         )
         web.store.audit(owner, "skill_reviewed", True)
         return JSONResponse(result)
@@ -133,7 +165,14 @@ def web_api(web, request, company, user, action, body, post):
             pub["snapshot"]["files"],
             lambda p: (
                 "/api/admin/skills/file?"
-                + urlencode({"id": pub["id"], "version": pub["version"], "path": p, "knowledge_path": company})
+                + urlencode(
+                    {
+                        "id": pub["id"],
+                        "version": pub["version"],
+                        "path": p,
+                        "knowledge_path": company,
+                    }
+                )
             ),
         )
         return JSONResponse(
@@ -145,10 +184,17 @@ def web_api(web, request, company, user, action, body, post):
         )
     if action == "skills/file" and not post:
         return published_response(
-            store, company, query.get("id"), version_number(query.get("version")), "file", query.get("path")
+            store,
+            company,
+            query.get("id"),
+            version_number(query.get("version")),
+            "file",
+            query.get("path"),
         )
     if action == "skills/download" and not post:
-        return published_response(store, company, query.get("id"), version_number(query.get("version")), "download")
+        return published_response(
+            store, company, query.get("id"), version_number(query.get("version")), "download"
+        )
     if action == "skills/clone" and post:
         return JSONResponse(
             store.clone(
@@ -172,7 +218,9 @@ def web_api(web, request, company, user, action, body, post):
         request_id = body.get("request_id")
         if not isinstance(request_id, str) or not 8 <= len(request_id) <= 80:
             raise ValueError("需要有效的请求编号")
-        request_id = hashlib.sha256((company + "\0" + draft["id"] + "\0" + request_id).encode()).hexdigest()
+        request_id = hashlib.sha256(
+            (company + "\0" + draft["id"] + "\0" + request_id).encode()
+        ).hexdigest()
         job = web.jobs().submit(
             owner,
             "skill_factory",
@@ -201,7 +249,9 @@ def web_api(web, request, company, user, action, body, post):
         if job["source"] != "skill_factory":
             raise ValueError("不是工厂任务")
         if action == "skill-factory/job" and not post:
-            return JSONResponse({k: v for k, v in job.items() if k not in ("work_notes", "access_scope")})
+            return JSONResponse(
+                {k: v for k, v in job.items() if k not in ("work_notes", "access_scope")}
+            )
         if action == "skill-factory/cancel" and post:
             return JSONResponse(jobs.cancel(owner, job_id, company))
         if action == "skill-factory/apply" and post:

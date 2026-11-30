@@ -68,17 +68,28 @@ def settings(value):
     for key in ("deepseek_model", "zhipu_model"):
         if not isinstance(result[key], str) or not re.fullmatch(MODEL_PATTERN, result[key]):
             raise ValueError("模型名称只能包含小写字母、数字、点、下划线和短横线")
-    if not isinstance(result["custom_model"], str) or not re.fullmatch(EXTENDED_MODEL_PATTERN, result["custom_model"]):
+    if not isinstance(result["custom_model"], str) or not re.fullmatch(
+        EXTENDED_MODEL_PATTERN, result["custom_model"]
+    ):
         raise ValueError("模型标识格式无效")
     for key in ("magpie_model", "magpie_default_model"):
         if not isinstance(result[key], str) or not re.fullmatch(MODEL_ID_PATTERN, result[key]):
             raise ValueError("模型标识格式无效")
     whitelist = result["magpie_models"]
-    if not isinstance(whitelist, list) or not whitelist or len(whitelist) > 50 or len(set(whitelist)) != len(whitelist):
+    if (
+        not isinstance(whitelist, list)
+        or not whitelist
+        or len(whitelist) > 50
+        or len(set(whitelist)) != len(whitelist)
+    ):
         raise ValueError("启用模型白名单需为 1–50 个不重复模型")
-    if any(not isinstance(item, str) or not re.fullmatch(MODEL_ID_PATTERN, item) for item in whitelist):
+    if any(
+        not isinstance(item, str) or not re.fullmatch(MODEL_ID_PATTERN, item) for item in whitelist
+    ):
         raise ValueError("模型标识只能包含字母、数字和 . _ : / -，长度不超过 200")
-    if not isinstance(result["custom_base_url"], str) or not isinstance(result["magpie_base_url"], str):
+    if not isinstance(result["custom_base_url"], str) or not isinstance(
+        result["magpie_base_url"], str
+    ):
         raise ValueError("API 地址格式无效")
     if result["custom_base_url"]:
         from devpilot.ai.custom_endpoint import normalize_base
@@ -121,7 +132,10 @@ class InferenceError(ValueError):
     def __init__(self, message, provider="unknown", exit_code=None):
         raw = str(message).lower()
         rules = [
-            ("quota_exhausted", ("usage_limit", "usagelimit", "quota", "insufficient_quota", "usage limit", "额度")),
+            (
+                "quota_exhausted",
+                ("usage_limit", "usagelimit", "quota", "insufficient_quota", "usage limit", "额度"),
+            ),
             ("auth_failed", ("unauthorized", "not logged", "authentication", "401")),
             ("model_unavailable", ("model_not_found", "model not found", "unsupported model")),
             ("rate_limited", ("rate_limit", "rate limit", "429")),
@@ -164,7 +178,16 @@ def markdown_prefix(text):
     if not match:
         return ""
     result, i = [], match.end()
-    escapes = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", '"': '"', "\\": "\\", "/": "/"}
+    escapes = {
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+        "b": "\b",
+        "f": "\f",
+        '"': '"',
+        "\\": "\\",
+        "/": "/",
+    }
     while i < len(text):
         char = text[i]
         if char == '"':
@@ -208,7 +231,14 @@ class Router:
     """Retry the configured HTTP engine. Diagnostics are data, never executable repair instructions."""
 
     def __init__(self, jobs, job, run_root, policy, call=None, sleep=time.sleep, turn_call=None):
-        self.jobs, self.job, self.root, self.policy, self.call, self.sleep = jobs, job, run_root, policy, call, sleep
+        self.jobs, self.job, self.root, self.policy, self.call, self.sleep = (
+            jobs,
+            job,
+            run_root,
+            policy,
+            call,
+            sleep,
+        )
         self.turn_call = turn_call
         if not isinstance(job.get("config", "{}"), str) or len(job.get("config", "{}")) > 2048:
             raise ValueError("无效模型配置快照")
@@ -217,7 +247,9 @@ class Router:
         snapshot.pop("config_revision", None)
         # 网关连接是部署级配置：快照只固定公司级选项，连接方式以当前全局配置为准。
         gateway = getattr(self.jobs, "gateway", None)
-        self.config = settings({**(gateway() if callable(gateway) else {}), **normalize_legacy(snapshot)})
+        self.config = settings(
+            {**(gateway() if callable(gateway) else {}), **normalize_legacy(snapshot)}
+        )
         # Internal inference requests snapshot configuration when claimed, rather than
         # entering the public jobs queue. Bind their API credential at the same point.
         if (
@@ -278,7 +310,10 @@ class Router:
                 remaining = 900 - (time.monotonic() - self.started)
                 if remaining <= 0:
                     raise InferenceError("任务总处理超时", provider)
-                self.emit("stage", {"stage": stage, "provider": provider, "model": model, "attempt": attempt})
+                self.emit(
+                    "stage",
+                    {"stage": stage, "provider": provider, "model": model, "attempt": attempt},
+                )
                 stamp = time.time()
                 try:
                     result = invoke(model, min(180, remaining))
@@ -303,21 +338,37 @@ class Router:
                     error = (
                         caught
                         if isinstance(caught, InferenceError)
-                        else InferenceError(type(caught).__name__ + ": inference transport unavailable", provider)
+                        else InferenceError(
+                            type(caught).__name__ + ": inference transport unavailable", provider
+                        )
                     )
                     self.last_error = error.public()
                     self.attempts.append(
-                        dict(self.last_error, model=model, stage=stage, attempt=attempt, at=stamp, status="failed")
+                        dict(
+                            self.last_error,
+                            model=model,
+                            stage=stage,
+                            attempt=attempt,
+                            at=stamp,
+                            status="failed",
+                        )
                     )
                     self.emit("attempt", self.attempts[-1])
                     self.emit("reset", {"reason": "本次生成未完成，正在处理失败"})
                     if error.code == "model_unavailable" and index + 1 < len(models):
-                        self.emit("fallback", {"from": model, "to": models[index + 1], "reason": error.code})
+                        self.emit(
+                            "fallback",
+                            {"from": model, "to": models[index + 1], "reason": error.code},
+                        )
                         advance = True
                         break
                     if not error.retryable or attempt > self.config["retries"]:
                         break
-                    wait = error.retry_after if error.retry_after is not None else (2 if attempt == 1 else 8)
+                    wait = (
+                        error.retry_after
+                        if error.retry_after is not None
+                        else (2 if attempt == 1 else 8)
+                    )
                     self.emit("retry", {"provider": provider, "wait_seconds": wait})
                     for _ in range(wait * 4):
                         if self.cancelled():

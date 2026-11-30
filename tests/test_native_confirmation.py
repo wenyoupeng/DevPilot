@@ -42,10 +42,14 @@ async def test_explicit_native_consent_only(accounts, supported, action, submit,
     principal = s.principal.set(owner)
     role = s.role.set("write")
     try:
-        result = await s.kb_confirm_save(Context(), path, preview["content"], preview["preview_id"], company)
+        result = await s.kb_confirm_save(
+            Context(), path, preview["content"], preview["preview_id"], company
+        )
         assert result["status"] == expected
         if expected == "queued":
-            again = await s.kb_confirm_save(Context(), path, preview["content"], preview["preview_id"], company)
+            again = await s.kb_confirm_save(
+                Context(), path, preview["content"], preview["preview_id"], company
+            )
             assert again == result
         else:
             assert not list((s.inbox.root / company / "MCP收件箱/提交").glob("*.md"))

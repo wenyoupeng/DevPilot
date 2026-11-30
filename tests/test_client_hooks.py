@@ -13,7 +13,9 @@ def test_new_turn_gets_stage_check_without_continuation_loop():
     assert not hook_response("codex", "stop", {"stop_hook_active": True}, state)
     hook_response("codex", "prompt", {"prompt": "排查另一个问题"}, state)
     assert hook_response("codex", "stop", {"last_assistant_message": "已定位原因，验证通过"}, state)
-    assert not hook_response("codex", "stop", {"last_assistant_message": "是否提交本次排查记录？"}, state)
+    assert not hook_response(
+        "codex", "stop", {"last_assistant_message": "是否提交本次排查记录？"}, state
+    )
 
 
 def test_hooks_never_loop_and_do_not_upload():
@@ -34,7 +36,11 @@ def test_installer_preserves_foreign_hooks(tmp_path, monkeypatch):
 
     target = tmp_path / ".codex/hooks.json"
     target.parent.mkdir()
-    target.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "my-other-hook"}]}]}}))
+    target.write_text(
+        json.dumps(
+            {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "my-other-hook"}]}]}}
+        )
+    )
     backup = tmp_path / "backup"
     backup.mkdir()
     install.install_hooks(tmp_path, tmp_path / "devpilot-client.py", backup)

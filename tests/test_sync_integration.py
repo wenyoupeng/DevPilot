@@ -13,7 +13,9 @@ REAL_GIT = sync.git
 
 
 def command(repo, *args, data=None):
-    p = subprocess.run(["git", "-C", str(repo), *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run(
+        ["git", "-C", str(repo), *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
     if p.returncode:
         raise AssertionError((args[0], p.stderr.decode(errors="replace")))
     return p.stdout.decode().strip()
@@ -27,12 +29,18 @@ class Integration(unittest.TestCase):
         self.repo = self.root / "local"
         self.state = self.root / "state"
         self.state.mkdir()
-        subprocess.run(["git", "init", "--bare", "-b", "main", str(self.remote)], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "init", "--bare", "-b", "main", str(self.remote)],
+            check=True,
+            capture_output=True,
+        )
         self.repo.mkdir()
         command(self.repo, "init", "-b", "main")
         self.identity(self.repo)
         command(self.repo, "remote", "add", "origin", str(self.remote))
-        (self.repo / ".gitignore").write_text("账号管理/\n.obsidian/\nTemp/\n*.tmp\n", encoding="utf-8")
+        (self.repo / ".gitignore").write_text(
+            "账号管理/\n.obsidian/\nTemp/\n*.tmp\n", encoding="utf-8"
+        )
         (self.repo / "note.txt").write_text("base\n", encoding="utf-8")
         (self.repo / "acme-travel").mkdir()
         (self.repo / "acme-travel" / ".keep").write_text("", encoding="utf-8")
@@ -42,10 +50,14 @@ class Integration(unittest.TestCase):
             # Only the allowlisted-origin check is adapted. All Git I/O,
             # commits, fetches, merges and pushes use real local repositories.
             if args[:2] == ("remote", "get-url"):
-                return subprocess.CompletedProcess([], 0, b"https://example.com/acme/knowledge-base.git\n", b"")
+                return subprocess.CompletedProcess(
+                    [], 0, b"https://example.com/acme/knowledge-base.git\n", b""
+                )
             result = REAL_GIT(repo, *args, **kwargs)
             if self.mutate_during_merge and Path(repo) != self.repo and args and args[0] == "merge":
-                (self.repo / "note.txt").write_text("editor change during merge\n", encoding="utf-8")
+                (self.repo / "note.txt").write_text(
+                    "editor change during merge\n", encoding="utf-8"
+                )
                 self.mutate_during_merge = False
             return result
 
@@ -63,7 +75,9 @@ class Integration(unittest.TestCase):
 
     def peer(self):
         peer = self.root / "peer"
-        subprocess.run(["git", "clone", str(self.remote), str(peer)], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "clone", str(self.remote), str(peer)], check=True, capture_output=True
+        )
         self.identity(peer)
         return peer
 
@@ -85,7 +99,8 @@ class Integration(unittest.TestCase):
                     self.run_sync()
                 self.assertNotEqual(
                     subprocess.run(
-                        ["git", "-C", str(self.remote), "rev-parse", "--verify", "main"], capture_output=True
+                        ["git", "-C", str(self.remote), "rev-parse", "--verify", "main"],
+                        capture_output=True,
                     ).returncode,
                     0,
                 )
@@ -136,7 +151,9 @@ class Integration(unittest.TestCase):
         command(scratch, "add", "note.txt")
         command(scratch, "commit", "-m", "resolve fixture conflict")
         result = sync.synchronize(self.repo, "main", self.state, "test", resume_merge=True)
-        self.assertEqual((self.repo / "note.txt").read_text(), "reviewed local and remote resolution\n")
+        self.assertEqual(
+            (self.repo / "note.txt").read_text(), "reviewed local and remote resolution\n"
+        )
         self.assertEqual(command(self.remote, "rev-parse", "main"), result)
         self.assertFalse(scratch.exists())
 
@@ -177,7 +194,9 @@ class Integration(unittest.TestCase):
     def test_navigation_preserves_custom_notes(self):
         self.run_sync()
         nav = self.repo / "acme-travel" / "知识导航.md"
-        nav.write_text(nav.read_text(encoding="utf-8") + "\nMy custom navigation note.\n", encoding="utf-8")
+        nav.write_text(
+            nav.read_text(encoding="utf-8") + "\nMy custom navigation note.\n", encoding="utf-8"
+        )
         (self.repo / "acme-travel" / "new.md").write_text("# New note\n", encoding="utf-8")
         self.run_sync()
         self.assertIn("My custom navigation note.", nav.read_text(encoding="utf-8"))
@@ -214,7 +233,9 @@ class Integration(unittest.TestCase):
     def test_managed_navigation_edit_stops_without_overwrite(self):
         self.run_sync()
         nav = self.repo / "acme-travel" / "知识导航.md"
-        text = nav.read_text(encoding="utf-8").replace("# DevPilot知识库", "# User-modified DevPilot知识库")
+        text = nav.read_text(encoding="utf-8").replace(
+            "# DevPilot知识库", "# User-modified DevPilot知识库"
+        )
         nav.write_text(text, encoding="utf-8")
         with self.assertRaisesRegex(sync.SyncError, "manually edited"):
             self.run_sync()

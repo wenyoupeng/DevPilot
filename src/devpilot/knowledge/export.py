@@ -22,7 +22,11 @@ def index_manifest(company_info, exported):
     manifest = {}
     for path, sha in exported:
         p = path.split("/")
-        if path == "00-知识库首页.md" or p[0] == "共享知识" or (len(p) >= 2 and p[0] == "项目" and p[1] in projects):
+        if (
+            path == "00-知识库首页.md"
+            or p[0] == "共享知识"
+            or (len(p) >= 2 and p[0] == "项目" and p[1] in projects)
+        ):
             manifest[path] = sha
     return manifest
 
@@ -78,7 +82,9 @@ def queue_notes(store, destination, report, directory="", budget=None):
                 try:
                     parts(path, directory=is_dir)
                     if not is_dir and (
-                        not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 512 * 1024
+                        not stat.S_ISREG(info.st_mode)
+                        or info.st_nlink != 1
+                        or info.st_size > 512 * 1024
                     ):
                         raise ValueError("Not an ordinary bounded Markdown note")
                 except ValueError:
@@ -152,7 +158,11 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
                             ):
                                 raise ValueError("Invalid submitter")
                             destination = "MCP收件箱/待审稿/" + receipt + ".md"
-                            author = "\nsubmitter: " + json.dumps(submitter, ensure_ascii=False) if submitter else ""
+                            author = (
+                                "\nsubmitter: " + json.dumps(submitter, ensure_ascii=False)
+                                if submitter
+                                else ""
+                            )
                             text = (
                                 "---\noriginal_path: "
                                 + json.dumps(meta["requested_path"], ensure_ascii=False)
@@ -238,7 +248,9 @@ def run(repo_root, library_root, inbox_root, state_root, status_file, company_in
             with library.directory(p[:-1], create=True) as fd:
                 temp = ".export-" + secrets.token_hex(12)
                 try:
-                    f = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640, dir_fd=fd)
+                    f = os.open(
+                        temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640, dir_fd=fd
+                    )
                     with os.fdopen(f, "wb") as stream:
                         stream.write(raw)
                         stream.flush()
@@ -364,7 +376,10 @@ def main():
             segment(alias)
             segment(project)
         # Share the Git synchronizer's repository lock before applying reviewed changes.
-        sync_state = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local/state"))) / "DevPilotKnowledgeSync"
+        sync_state = (
+            Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".local/state")))
+            / "DevPilotKnowledgeSync"
+        )
         if sync_state.is_symlink():
             raise ValueError("Invalid sync state directory")
         sync_state.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -38,7 +38,10 @@ AGENT_TOOLS = [
                     "query": {"type": "string", "minLength": 1, "maxLength": 500},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 30},
                     "project": {"type": "string", "maxLength": 60},
-                    "doc_type": {"type": "string", "enum": ["", "case", "project", "requirement", "shared"]},
+                    "doc_type": {
+                        "type": "string",
+                        "enum": ["", "case", "project", "requirement", "shared"],
+                    },
                 },
                 "required": ["query"],
             },
@@ -119,7 +122,11 @@ _FINALIZE = (
     "无法确认的内容写入 missing_information。只输出 JSON。"
 )
 _CORRECTION = "请按最终 JSON Schema 直接输出 JSON，不要输出多余文字或 Markdown 代码块。"
-_EXHAUSTED_LABELS = {"timeout": "达到总时长上限", "max_rounds": "达到最大轮数", "max_tool_calls": "达到工具调用上限"}
+_EXHAUSTED_LABELS = {
+    "timeout": "达到总时长上限",
+    "max_rounds": "达到最大轮数",
+    "max_tool_calls": "达到工具调用上限",
+}
 
 
 def _error(code, message, retryable=False):
@@ -155,14 +162,18 @@ def _arguments(name, arguments):
                 return None, _error("invalid_arguments", "参数 %s 必须是整数" % key)
             low, high = _INT_BOUNDS[key]
             if not low <= value <= high:
-                return None, _error("invalid_arguments", "参数 %s 超出范围 %d-%d" % (key, low, high))
+                return None, _error(
+                    "invalid_arguments", "参数 %s 超出范围 %d-%d" % (key, low, high)
+                )
         else:
             if not isinstance(value, str):
                 return None, _error("invalid_arguments", "参数 %s 必须是字符串" % key)
             value = value.strip()
             low, high = _STR_LIMIT[key]
             if not low <= len(value) <= high:
-                return None, _error("invalid_arguments", "参数 %s 长度需在 %d-%d 之间" % (key, low, high))
+                return None, _error(
+                    "invalid_arguments", "参数 %s 长度需在 %d-%d 之间" % (key, low, high)
+                )
             if key == "doc_type" and value not in _DOC_TYPES:
                 return None, _error("invalid_arguments", "参数 doc_type 无效")
         args[key] = value
@@ -185,7 +196,12 @@ def _classify(exc):
         or "已隔离" in message
     ):
         code = "permission_denied"
-    elif "暂时不可用" in message or "未配置" in message or "返回无效" in message or isinstance(exc, OSError):
+    elif (
+        "暂时不可用" in message
+        or "未配置" in message
+        or "返回无效" in message
+        or isinstance(exc, OSError)
+    ):
         code = "unavailable"
     elif isinstance(exc, (ValueError, KeyError, TypeError)):
         code = "invalid_arguments"
@@ -201,13 +217,17 @@ def _shape(name, result, limit):
     if name == "kb_read":
         content = result.get("content")
         if isinstance(content, str) and len(content) > limit - 1500:
-            result = dict(result, content=content[: limit - 1500] + "\n…[因长度截断]", truncated=True)
+            result = dict(
+                result, content=content[: limit - 1500] + "\n…[因长度截断]", truncated=True
+            )
     elif name == "kb_search":
         matches = result.get("matches")
         if isinstance(matches, list):
             clipped = [
                 dict(m, excerpt=m["excerpt"][:800] + "…")
-                if isinstance(m, dict) and isinstance(m.get("excerpt"), str) and len(m["excerpt"]) > 800
+                if isinstance(m, dict)
+                and isinstance(m.get("excerpt"), str)
+                and len(m["excerpt"]) > 800
                 else m
                 for m in matches
             ]
@@ -338,7 +358,9 @@ class _Evidence:
         """Return (block, excerpt) if [start..end] is fully covered by a returned block."""
         for block in self.blocks:
             if block["path"] == path and block["start_line"] <= start and end <= block["end_line"]:
-                piece = "\n".join(block["lines"][start - block["start_line"] : end - block["start_line"] + 1])
+                piece = "\n".join(
+                    block["lines"][start - block["start_line"] : end - block["start_line"] + 1]
+                )
                 return block, piece
         return None, None
 
@@ -416,7 +438,10 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
         }
     ]
     evidence = _Evidence()
-    timeline, usage = [], {"turns": 0, "known": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    timeline, usage = (
+        [],
+        {"turns": 0, "known": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+    )
     rounds = calls = seq = corrections = 0
     finalized = False
     deadline = time.monotonic() + budget["timeout_s"]
@@ -469,7 +494,11 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
                 "role": "assistant",
                 "content": turn.get("content"),
                 "tool_calls": [
-                    {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
+                    {
+                        "id": c["id"],
+                        "type": "function",
+                        "function": {"name": c["name"], "arguments": c["arguments"]},
+                    }
                     for c in tool_calls
                 ],
             }
@@ -482,14 +511,18 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
                     {
                         "role": "tool",
                         "tool_call_id": call["id"],
-                        "content": json.dumps(_error("budget", "工具调用预算已用完，未执行"), ensure_ascii=False),
+                        "content": json.dumps(
+                            _error("budget", "工具调用预算已用完，未执行"), ensure_ascii=False
+                        ),
                     }
                 )
                 continue
             seq += 1
             calls += 1
             started = time.monotonic()
-            payload, status, args, code = tools.dispatch(call["name"], call["arguments"], budget["tool_result_chars"])
+            payload, status, args, code = tools.dispatch(
+                call["name"], call["arguments"], budget["tool_result_chars"]
+            )
             entry = {
                 "seq": seq,
                 "round": rounds,
@@ -512,14 +545,20 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
             if status == "ok":
                 evidence.register(call["name"], args, payload)
             messages.append(
-                {"role": "tool", "tool_call_id": call["id"], "content": json.dumps(payload, ensure_ascii=False)}
+                {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": json.dumps(payload, ensure_ascii=False),
+                }
             )
         for call in tool_calls[budget["max_calls_per_turn"] :]:
             messages.append(
                 {
                     "role": "tool",
                     "tool_call_id": call["id"],
-                    "content": json.dumps(_error("budget", "单轮工具调用超出上限，未执行"), ensure_ascii=False),
+                    "content": json.dumps(
+                        _error("budget", "单轮工具调用超出上限，未执行"), ensure_ascii=False
+                    ),
                 }
             )
     if answer is None:
@@ -544,7 +583,9 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
         raise ValueError("模型来源格式无效")
     citations = list(citations)
     # 正文中的 [路径:起-止] 引用同样纳入校验，不能只写在 JSON 字段里。
-    for path, start, end in re.findall(r"\[([^\]\n]{1,300}?):(\d{1,6})(?:[-–—~](\d{1,6}))?\]", markdown):
+    for path, start, end in re.findall(
+        r"\[([^\]\n]{1,300}?):(\d{1,6})(?:[-–—~](\d{1,6}))?\]", markdown
+    ):
         item = {"path": path.strip(), "start_line": int(start), "end_line": int(end or start)}
         if item not in citations:
             citations.append(item)
@@ -585,13 +626,17 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
             and type(citation.get("end_line")) is int
             and citation["start_line"] <= citation["end_line"]
         ):
-            block, piece = evidence.excerpt(citation["path"], citation["start_line"], citation["end_line"])
+            block, piece = evidence.excerpt(
+                citation["path"], citation["start_line"], citation["end_line"]
+            )
             if block is not None:
                 piece = piece[: min(1000, excerpt_budget)]
                 excerpt_budget -= len(piece)
                 verified.append(
                     {
-                        "source_id": unique[(block["path"], block["sha256"], block["start_line"], block["end_line"])],
+                        "source_id": unique[
+                            (block["path"], block["sha256"], block["start_line"], block["end_line"])
+                        ],
                         "path": citation["path"],
                         "sha256": block["sha256"],
                         "start_line": citation["start_line"],
@@ -602,12 +647,15 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
                 continue
         rejected += 1
     if sources_overflow:
-        missing = ["证据来源过多，仅保留前 60 段（另 %d 段未列出）" % sources_overflow] + missing[:29]
+        missing = ["证据来源过多，仅保留前 60 段（另 %d 段未列出）" % sources_overflow] + missing[
+            :29
+        ]
     if rejected:
         missing = ["%d 处引用无法对应已读取的原文，已忽略" % rejected] + missing[:29]
     if stop_reason != "completed":
         missing = [
-            "工具预算已耗尽（%s），以下为已取得证据下的回答" % _EXHAUSTED_LABELS.get(stop_reason, stop_reason)
+            "工具预算已耗尽（%s），以下为已取得证据下的回答"
+            % _EXHAUSTED_LABELS.get(stop_reason, stop_reason)
         ] + missing[:29]
     failed_calls = sum(1 for s in timeline if s["status"] != "ok")
     if failed_calls:
@@ -618,7 +666,10 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
     from devpilot.ai.evidence import apply_partial_unanswerable_backstop, confidence
 
     answerability = apply_partial_unanswerable_backstop(
-        answerability, evidence.top1_score, job_id=job.get("id") or "", score_kind=evidence.top1_score_kind
+        answerability,
+        evidence.top1_score,
+        job_id=job.get("id") or "",
+        score_kind=evidence.top1_score_kind,
     )
     if not verified:
         markdown = "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
@@ -633,7 +684,9 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
     else:
         evidence_status = "cited_sources"
     if usage["known"]:
-        usage_out = {k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens", "turns")}
+        usage_out = {
+            k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens", "turns")
+        }
     else:
         usage_out = None
     emit("agent_done", {"stop_reason": stop_reason, "rounds": rounds, "tool_calls": calls})

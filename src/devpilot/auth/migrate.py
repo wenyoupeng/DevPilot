@@ -25,7 +25,9 @@ def connect(path):
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 def content_paths(paths):
@@ -47,7 +49,14 @@ def inventory(paths, inbox=None):
             db.row_factory = sqlite3.Row
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             required = {
-                "auth": {"users", "companies", "company_members", "api_keys", "sessions", "legacy_state"},
+                "auth": {
+                    "users",
+                    "companies",
+                    "company_members",
+                    "api_keys",
+                    "sessions",
+                    "legacy_state",
+                },
                 "jobs": {"jobs", "conversations"},
                 "skills": {"entries", "reviews", "releases", "skill_mutations"},
                 "employees": {"tasks", "configs"},
@@ -71,7 +80,8 @@ def inventory(paths, inbox=None):
                     item["companies"] = [
                         r[0]
                         for r in db.execute(
-                            "SELECT company FROM company_members WHERE username=? ORDER BY company", (row["username"],)
+                            "SELECT company FROM company_members WHERE username=? ORDER BY company",
+                            (row["username"],),
                         )
                     ]
                     item["active_keys"] = db.execute(
@@ -81,7 +91,9 @@ def inventory(paths, inbox=None):
             if alias == "platform":
                 result["platform_todos"] = [
                     dict(r)
-                    for r in db.execute("SELECT owner,count(*) AS count FROM todos GROUP BY owner ORDER BY owner")
+                    for r in db.execute(
+                        "SELECT owner,count(*) AS count FROM todos GROUP BY owner ORDER BY owner"
+                    )
                 ]
                 result["prompt_count"] = db.execute("SELECT count(*) FROM prompts").fetchone()[0]
             for table in TABLES.get(alias, ()):
@@ -93,7 +105,10 @@ def inventory(paths, inbox=None):
             if alias in ("jobs", "employees", "outbox"):
                 table, statuses = {
                     "jobs": ("jobs", ("queued", "running")),
-                    "employees": ("tasks", ("queued", "running", "needs_login", "needs_verification")),
+                    "employees": (
+                        "tasks",
+                        ("queued", "running", "needs_login", "needs_verification"),
+                    ),
                     "outbox": ("publications", ("queued", "syncing")),
                 }[alias]
                 if table in tables:
@@ -133,7 +148,9 @@ def restore_journals(actual):
                 os.chown(journal, info.st_uid, info.st_gid)
             journal.chmod(info.st_mode & 0o777)
             if os.name == "posix" and "system.posix_acl_access" in os.listxattr(path):
-                os.setxattr(journal, "system.posix_acl_access", os.getxattr(path, "system.posix_acl_access"))
+                os.setxattr(
+                    journal, "system.posix_acl_access", os.getxattr(path, "system.posix_acl_access")
+                )
 
 
 def apply(paths, mapping, backup, passwords=None, inbox=None):
@@ -148,7 +165,9 @@ def apply(paths, mapping, backup, passwords=None, inbox=None):
         raise ValueError("存在在途生成、员工或发布任务，请先处理后重新生成清单")
     accounts = mapping.get("accounts", [])
     names = [a["username"] for a in accounts]
-    if len(names) != len(set(names)) or not all(re.fullmatch("[a-z0-9_.-]{3,48}", n) for n in names):
+    if len(names) != len(set(names)) or not all(
+        re.fullmatch("[a-z0-9_.-]{3,48}", n) for n in names
+    ):
         raise ValueError("迁移账号名称重复或无效")
     targets = {a["username"]: a for a in accounts}
     old = {a["username"]: a for a in before["accounts"]}
@@ -163,21 +182,31 @@ def apply(paths, mapping, backup, passwords=None, inbox=None):
         role, company = account.get("role"), account.get("company")
         if type(account.get("enabled", True)) is not bool:
             raise ValueError("启用状态必须是布尔值")
-        if name in old and "enabled" in account and account["enabled"] != bool(old[name]["enabled"]):
+        if (
+            name in old
+            and "enabled" in account
+            and account["enabled"] != bool(old[name]["enabled"])
+        ):
             raise ValueError("迁移不得顺便改变已有账号启用状态")
-        if not ((role == "admin" and company is None) or (role in ("owner", "viewer") and company in companies)):
+        if not (
+            (role == "admin" and company is None)
+            or (role in ("owner", "viewer") and company in companies)
+        ):
             raise ValueError("无效的账号类型或公司绑定")
         if name in old and old[name]["role"] == "admin" and role != "admin":
             raise ValueError("旧管理员须保留平台身份，业务迁至独立公司账号")
         if name in old and old[name]["role"] != "admin" and company not in old[name]["companies"]:
             raise ValueError("旧公司账号只能保留原有公司之一")
     if not any(
-        a["role"] == "admin" and old.get(n, {}).get("enabled", a.get("enabled", True)) for n, a in targets.items()
+        a["role"] == "admin" and old.get(n, {}).get("enabled", a.get("enabled", True))
+        for n, a in targets.items()
     ):
         raise ValueError("至少保留一个启用的平台管理员")
     for company in companies:
         if not any(
-            a["role"] == "owner" and a["company"] == company and old.get(n, {}).get("enabled", a.get("enabled", True))
+            a["role"] == "owner"
+            and a["company"] == company
+            and old.get(n, {}).get("enabled", a.get("enabled", True))
             for n, a in targets.items()
         ):
             raise ValueError("每家公司必须明确指定至少一个启用的负责人：" + company)
@@ -240,14 +269,18 @@ def apply(paths, mapping, backup, passwords=None, inbox=None):
                     ),
                 )
         db.execute("DELETE FROM company_members")
-        db.execute("INSERT INTO company_members SELECT username,company FROM users WHERE company IS NOT NULL")
+        db.execute(
+            "INSERT INTO company_members SELECT username,company FROM users WHERE company IS NOT NULL"
+        )
         for alias, tables in TABLES.items():
             if alias not in actual:
                 continue
             for table in tables:
                 # One CASE statement prevents chained transfers from moving data twice.
                 for company in companies:
-                    group = [(source, dest) for (source, c), dest in transfers.items() if c == company]
+                    group = [
+                        (source, dest) for (source, c), dest in transfers.items() if c == company
+                    ]
                     if not group:
                         continue
                     cases = " ".join("WHEN ? THEN ?" for _ in group)
@@ -297,7 +330,9 @@ def main():
         "outbox": Path(args.outbox) / "outbox.sqlite3",
     }
     if not args.mapping:
-        sys.stdout.write(json.dumps(inventory(paths, args.inbox), ensure_ascii=False, indent=2) + "\n")
+        sys.stdout.write(
+            json.dumps(inventory(paths, args.inbox), ensure_ascii=False, indent=2) + "\n"
+        )
         return
     if not args.backup:
         parser.error("迁移必须指定新的 --backup 目录")
@@ -308,7 +343,10 @@ def main():
         for a in mapping["accounts"]
         if a["username"] not in existing
     }
-    sys.stdout.write(json.dumps(apply(paths, mapping, args.backup, passwords, args.inbox), ensure_ascii=False) + "\n")
+    sys.stdout.write(
+        json.dumps(apply(paths, mapping, args.backup, passwords, args.inbox), ensure_ascii=False)
+        + "\n"
+    )
 
 
 if __name__ == "__main__":

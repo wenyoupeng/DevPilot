@@ -19,7 +19,10 @@ class ExecutionIdentity:
     def __post_init__(self):
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.sha):
             raise ValueError("代码提交 SHA 无效")
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_digest) or not self.cli_version.strip():
+        if (
+            not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_digest)
+            or not self.cli_version.strip()
+        ):
             raise ValueError("需要实际镜像 digest 和执行器版本")
 
 
@@ -35,7 +38,9 @@ class CheckEvidence:
 
 
 def checks_hash(commands: tuple[str, ...]) -> str:
-    if not commands or not all(isinstance(command, str) and command.strip() for command in commands):
+    if not commands or not all(
+        isinstance(command, str) and command.strip() for command in commands
+    ):
         raise ValueError("项目固定检查命令尚未配置")
     return hashlib.sha256(json.dumps(commands, ensure_ascii=False).encode("utf-8")).hexdigest()
 
@@ -79,6 +84,7 @@ def deliver_task_branch(
     authorize,
     read_ref=None,
     create_ref=None,
+    requirement_id=None,
 ) -> DeliveryResult:
     """Apply policy, then verify before and after an idempotent create-only remote operation.
 
@@ -101,7 +107,13 @@ def deliver_task_branch(
         return DeliveryResult("blocked", "缺少当前提交、当前镜像与当前检查标准的验收证据")
     if push_enabled is not True or read_ref is None or create_ref is None:
         return DeliveryResult("not_pushed", "真实推送未授权或执行能力未配置")
-    ref = "refs/heads/rd/" + task_id
+    if requirement_id is not None and not re.fullmatch(r"[0-9a-f]{32}", requirement_id):
+        raise ValueError("需求编号无效")
+    ref = (
+        "refs/heads/rd/" + task_id
+        if requirement_id is None
+        else "refs/heads/rd/requirement/" + requirement_id
+    )
     authorize()
     try:
         remote = read_ref(ref)
@@ -129,9 +141,14 @@ def deliver_task_branch(
     return DeliveryResult("unknown", "远端未确认目标提交，等待核对", remote)
 
 
-def knowledge_candidate(task_id, delivery: DeliveryResult, evidence: CheckEvidence, report_id: str) -> dict:
+def knowledge_candidate(
+    task_id, delivery: DeliveryResult, evidence: CheckEvidence, report_id: str
+) -> dict:
     """Prepare a summary record while retaining the existing knowledge governance gate."""
-    if delivery.status not in {"pushed", "already_present"} or delivery.remote_sha != evidence.identity.sha:
+    if (
+        delivery.status not in {"pushed", "already_present"}
+        or delivery.remote_sha != evidence.identity.sha
+    ):
         raise ConflictError("代码交付结果尚未核对，知识沉淀等待交付")
     if (
         not evidence.passed

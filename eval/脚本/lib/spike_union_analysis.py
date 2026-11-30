@@ -62,7 +62,9 @@ def main():
         return round(sum(1 for r in rows if 0 < r[key] <= k) / len(rows), 3)
 
     def union_recall(k):
-        return round(sum(1 for r in rows if (0 < r["dense"] <= k) or (0 < r["bm25"] <= k)) / len(rows), 3)
+        return round(
+            sum(1 for r in rows if (0 < r["dense"] <= k) or (0 < r["bm25"] <= k)) / len(rows), 3
+        )
 
     comp = {"both_hit": 0, "dense_only": 0, "bm25_only": 0, "neither": 0}
     for r in rows:
@@ -73,7 +75,9 @@ def main():
     for qt in sorted({r["qtype"] for r in rows}):
         sub = [r for r in rows if r["qtype"] == qt]
         u1 = round(sum(1 for r in sub if r["dense"] == 1 or r["bm25"] == 1) / len(sub), 3)
-        u3 = round(sum(1 for r in sub if (0 < r["dense"] <= 3) or (0 < r["bm25"] <= 3)) / len(sub), 3)
+        u3 = round(
+            sum(1 for r in sub if (0 < r["dense"] <= 3) or (0 < r["bm25"] <= 3)) / len(sub), 3
+        )
         by_qt[qt] = {"n": len(sub), "union_r@1": u1, "union_r@3": u3}
 
     out = {
@@ -96,7 +100,9 @@ def main():
         "rows": rows,
     }
     print(json.dumps(out, ensure_ascii=False, indent=1))
-    Path(str(args.dense) + ".union.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    Path(str(args.dense) + ".union.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

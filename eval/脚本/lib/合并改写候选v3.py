@@ -17,7 +17,9 @@ EVAL_ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_jsonl(path):
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def main():
@@ -69,8 +71,15 @@ def main():
         merged += 1
 
     args.baseline.write_text(json.dumps(baseline, ensure_ascii=False, indent=1), encoding="utf-8")
-    args.candidates.write_text("\n".join(json.dumps(c, ensure_ascii=False) for c in cands) + "\n", encoding="utf-8")
-    print(json.dumps({"merged": merged, "skipped_dup": skipped, "baseline_total": len(baseline)}, ensure_ascii=False))
+    args.candidates.write_text(
+        "\n".join(json.dumps(c, ensure_ascii=False) for c in cands) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps(
+            {"merged": merged, "skipped_dup": skipped, "baseline_total": len(baseline)},
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":

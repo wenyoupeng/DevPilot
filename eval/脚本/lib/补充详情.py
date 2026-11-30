@@ -16,7 +16,9 @@ def prepare(run_dir, out_dir, original_manifest=None):
     company = company_of(manifest)
     if not company:
         raise ValueError("原始清单没有明确公司，不能补充")
-    data = export_cases(json.loads((run_dir / "result.json").read_text(encoding="utf-8-sig")), run_dir.name, company)
+    data = export_cases(
+        json.loads((run_dir / "result.json").read_text(encoding="utf-8-sig")), run_dir.name, company
+    )
     data["source_manifest_sha256"] = hashlib.sha256(raw).hexdigest()
     validate_cases(data, run_dir.name, company)
     out_dir.mkdir(parents=True, exist_ok=True)

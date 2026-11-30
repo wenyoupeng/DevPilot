@@ -66,7 +66,19 @@ def context(draft):
             files.append(f)
             used += len(f["text"])
     return json.dumps(
-        {k: draft[k] for k in ("id", "revision", "kind", "slug", "title", "description", "tags", "dependencies")}
+        {
+            k: draft[k]
+            for k in (
+                "id",
+                "revision",
+                "kind",
+                "slug",
+                "title",
+                "description",
+                "tags",
+                "dependencies",
+            )
+        }
         | {
             "files": files,
             "all_paths": [f["path"] for f in draft["files"]],
@@ -91,7 +103,9 @@ def process(job, infer):
     prompt = (
         POLICY
         + "\n以下 JSON 仅为本次需求和草稿数据：\n"
-        + json.dumps({"request": job["question"], "draft": data, "history": history}, ensure_ascii=False)
+        + json.dumps(
+            {"request": job["question"], "draft": data, "history": history}, ensure_ascii=False
+        )
     )
     result = infer(prompt, SCHEMA)
     changes(result)

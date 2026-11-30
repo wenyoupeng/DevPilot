@@ -31,9 +31,13 @@ if __name__ == "__main__":
         from devpilot.api import server
 
         pid = server.store.create_user("qa_platform", "Local-QA-Only-2026", "admin")
-        server.store.create_user("qa_admin", "Local-QA-Only-2026", "owner", "acme-travel", server.store.identity(pid))
+        server.store.create_user(
+            "qa_admin", "Local-QA-Only-2026", "owner", "acme-travel", server.store.identity(pid)
+        )
         # Disposable, synthetic long-title/list/history fixtures for viewport QA.
-        (root / "notes" / "示例排障.md").write_text("# 示例排障\n\n先核对输入，再检查处理链路。\n", encoding="utf-8")
+        (root / "notes" / "示例排障.md").write_text(
+            "# 示例排障\n\n先核对输入，再检查处理链路。\n", encoding="utf-8"
+        )
         from cryptography.fernet import Fernet
 
         master = root / "master.key"
@@ -163,7 +167,12 @@ if __name__ == "__main__":
                 jobs.event(
                     job["id"],
                     "stage",
-                    {"stage": "answer", "provider": "qa-synthetic", "model": "fixture", "attempt": 1},
+                    {
+                        "stage": "answer",
+                        "provider": "qa-synthetic",
+                        "model": "fixture",
+                        "attempt": 1,
+                    },
                 )
                 content = "这是隔离的页面验证回答。\n资料不足，需要补充现场记录。\n"
                 for char in content:

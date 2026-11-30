@@ -112,7 +112,9 @@ def _apply_meta_v1(db):
         "CREATE TABLE IF NOT EXISTS skipped_sha(company TEXT,path TEXT,doc_sha TEXT,PRIMARY KEY(company,path))",
     ):
         db.execute(ddl)
-    has_chunks = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks'").fetchone()
+    has_chunks = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks'"
+    ).fetchone()
     if not has_chunks:
         db.execute(
             "CREATE TABLE chunks(chunk_id TEXT,company TEXT,path TEXT,"
@@ -120,7 +122,12 @@ def _apply_meta_v1(db):
             "PRIMARY KEY(company,chunk_id))"
         )
     else:
-        pk = [r[0] for r in db.execute("SELECT name FROM pragma_table_info('chunks') WHERE pk>0 ORDER BY pk")]
+        pk = [
+            r[0]
+            for r in db.execute(
+                "SELECT name FROM pragma_table_info('chunks') WHERE pk>0 ORDER BY pk"
+            )
+        ]
         if pk != ["company", "chunk_id"]:
             db.execute(
                 "CREATE TABLE chunks_v2(chunk_id TEXT,company TEXT,path TEXT,"
@@ -198,7 +205,12 @@ def embed_texts(key, texts, timeout=3.0):
 
     out = []
     for i in range(0, len(texts), 10):
-        payload = {"model": EMBED_MODEL, "input": texts[i : i + 10], "dimensions": DIM, "encoding_format": "float"}
+        payload = {
+            "model": EMBED_MODEL,
+            "input": texts[i : i + 10],
+            "dimensions": DIM,
+            "encoding_format": "float",
+        }
         for attempt in (1, 2):
             try:
                 data = _post(EMBED_URL, payload, key, timeout)
@@ -316,7 +328,9 @@ class VectorStore:
         from pymilvus import DataType, Function, FunctionType
 
         schema = client.create_schema(auto_id=False, enable_dynamic_field=False)
-        schema.add_field(field_name="chunk_id", datatype=DataType.VARCHAR, is_primary=True, max_length=64)
+        schema.add_field(
+            field_name="chunk_id", datatype=DataType.VARCHAR, is_primary=True, max_length=64
+        )
         schema.add_field(
             field_name="text",
             datatype=DataType.VARCHAR,
@@ -399,7 +413,9 @@ class VectorStore:
                 client.drop_collection(old)
 
     def delete_path(self, path, collection=None):
-        self.client().delete(collection or self.name, filter="path == " + json.dumps(path, ensure_ascii=False))
+        self.client().delete(
+            collection or self.name, filter="path == " + json.dumps(path, ensure_ascii=False)
+        )
 
     def insert(self, rows, collection=None):
         if not rows:
@@ -419,7 +435,16 @@ class VectorStore:
             search_params={"metric_type": metric},
             limit=limit,
             filter=expr or "",
-            output_fields=["chunk_id", "path", "doc_sha", "start_line", "end_line", "heading", "text", "status"],
+            output_fields=[
+                "chunk_id",
+                "path",
+                "doc_sha",
+                "start_line",
+                "end_line",
+                "heading",
+                "text",
+                "status",
+            ],
         )
         out = []
         for h in hits[0] if hits else []:
@@ -441,7 +466,9 @@ class VectorStore:
     def chunk_ids(self, collection=None):
         client = self.client()
         ids = set()
-        for row in client.query(collection or self.name, filter="", output_fields=["chunk_id"], limit=16384):
+        for row in client.query(
+            collection or self.name, filter="", output_fields=["chunk_id"], limit=16384
+        ):
             ids.add(row.get("chunk_id") or row.get("id"))
         return ids
 
@@ -474,7 +501,9 @@ def _path_rows(store, path, collection=None):
 def ledger_doc_sha(company, path):
     db = _meta_db()
     try:
-        row = db.execute("SELECT doc_sha FROM docs WHERE company=? AND path=?", (company, path)).fetchone()
+        row = db.execute(
+            "SELECT doc_sha FROM docs WHERE company=? AND path=?", (company, path)
+        ).fetchone()
         return row[0] if row else ""
     finally:
         db.close()
@@ -545,7 +574,7 @@ def build_rows(path, doc_sha, keep, embed, status=""):
     vecs = embed(texts)
     if len(vecs) != len(rows):
         raise RetryableIndexError("embedding 返回数量不符")
-    for row, vec in zip(rows, vecs):
+    for row, vec in zip(rows, vecs, strict=False):
         if len(vec) != DIM or not all(map(math.isfinite, vec)):
             raise ValueError("embedding 维度或数值非法")
         row["dense"] = vec
@@ -566,7 +595,9 @@ def publish_document(store, path, doc_sha, entries, rows, skipped_reason="", col
     store.insert([r for r in rows if r["chunk_id"] not in existing], target)
     present = set(_path_rows(store, path, target))
     if not target_ids <= present:
-        raise RetryableIndexError("新切片复核不完整 path=%s 缺=%d" % (path, len(target_ids - present)))
+        raise RetryableIndexError(
+            "新切片复核不完整 path=%s 缺=%d" % (path, len(target_ids - present))
+        )
     db = _meta_db()
     try:
         now = time.time()
@@ -574,12 +605,19 @@ def publish_document(store, path, doc_sha, entries, rows, skipped_reason="", col
         if skipped_reason:
             db.execute("DELETE FROM docs WHERE company=? AND path=?", (store.company, path))
             db.execute("DELETE FROM chunks WHERE company=? AND path=?", (store.company, path))
-            db.execute("INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)", (store.company, path, skipped_reason, now))
-            db.execute("INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)", (store.company, path, doc_sha))
+            db.execute(
+                "INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)",
+                (store.company, path, skipped_reason, now),
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)", (store.company, path, doc_sha)
+            )
         else:
             db.execute("DELETE FROM skipped WHERE company=? AND path=?", (store.company, path))
             db.execute("DELETE FROM skipped_sha WHERE company=? AND path=?", (store.company, path))
-            db.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?,?)", (store.company, path, doc_sha, now))
+            db.execute(
+                "INSERT OR REPLACE INTO docs VALUES(?,?,?,?)", (store.company, path, doc_sha, now)
+            )
             db.execute("DELETE FROM chunks WHERE company=? AND path=?", (store.company, path))
             db.executemany(
                 "INSERT INTO chunks VALUES(?,?,?,?,?,?)",
@@ -594,7 +632,11 @@ def publish_document(store, path, doc_sha, entries, rows, skipped_reason="", col
     stale = [cid for cid in present if cid not in target_ids]
     for i in range(0, len(stale), 100):
         client.delete(target, filter="chunk_id in " + json.dumps(stale[i : i + 100]))
-    return {"published_chunks": len(target_ids), "removed_stale": len(stale), "skipped": skipped_reason}
+    return {
+        "published_chunks": len(target_ids),
+        "removed_stale": len(stale),
+        "skipped": skipped_reason,
+    }
 
 
 def build_index(kb, company, cfg, rebuild=False):
@@ -615,7 +657,10 @@ def build_index(kb, company, cfg, rebuild=False):
             stats = index_pass(kb, company, embedder, collection=target)
             store.finish_rebuild(target)
             db = _meta_db()
-            db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", ("index_version:" + company, str(INDEX_VERSION)))
+            db.execute(
+                "INSERT OR REPLACE INTO meta VALUES(?,?)",
+                ("index_version:" + company, str(INDEX_VERSION)),
+            )
             db.commit()
             db.close()
             store.last_result = stats
@@ -641,12 +686,21 @@ def build_status(company):
     }
     try:
         with _meta_db() as db:
-            result["docs"] = db.execute("SELECT COUNT(*) FROM docs WHERE company=?", (company,)).fetchone()[0]
-            result["chunks"] = db.execute("SELECT COUNT(*) FROM chunks WHERE company=?", (company,)).fetchone()[0]
+            result["docs"] = db.execute(
+                "SELECT COUNT(*) FROM docs WHERE company=?", (company,)
+            ).fetchone()[0]
+            result["chunks"] = db.execute(
+                "SELECT COUNT(*) FROM chunks WHERE company=?", (company,)
+            ).fetchone()[0]
             result["skipped"] = [
-                r[0] for r in db.execute("SELECT path FROM skipped WHERE company=?", (company,)).fetchall()
+                r[0]
+                for r in db.execute(
+                    "SELECT path FROM skipped WHERE company=?", (company,)
+                ).fetchall()
             ]
-            row = db.execute("SELECT value FROM meta WHERE key=?", ("index_version:" + company,)).fetchone()
+            row = db.execute(
+                "SELECT value FROM meta WHERE key=?", ("index_version:" + company,)
+            ).fetchone()
             result["index_version"] = int(row[0]) if row else 0
     except (OSError, sqlite3.Error):
         pass
@@ -657,7 +711,10 @@ def fresh_doc_shas(company):
     """path -> freshest indexed doc_sha; ledger failure raises so callers degrade."""
     db = _meta_db()
     try:
-        return {r[0]: r[1] for r in db.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,))}
+        return {
+            r[0]: r[1]
+            for r in db.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,))
+        }
     finally:
         db.close()
 
@@ -674,7 +731,8 @@ def published_chunks(company, paths):
         out = {}
         marks = ",".join("?" * len(paths))
         for r in db.execute(
-            f"SELECT path,chunk_id FROM chunks WHERE company=? AND path IN ({marks})", (company, *paths)
+            f"SELECT path,chunk_id FROM chunks WHERE company=? AND path IN ({marks})",
+            (company, *paths),
         ):
             out.setdefault(r[0], set()).add(r[1])
         return out
@@ -688,7 +746,10 @@ def reconcile(company):
     with store.write_lock:
         try:
             with _meta_db() as db:
-                meta = {r[0] for r in db.execute("SELECT chunk_id FROM chunks WHERE company=?", (company,))}
+                meta = {
+                    r[0]
+                    for r in db.execute("SELECT chunk_id FROM chunks WHERE company=?", (company,))
+                }
         except (OSError, sqlite3.Error):
             return {"ok": False}
         milvus = store.chunk_ids()
@@ -710,9 +771,13 @@ def filter_expr(kb, project, doc_type):
     elif doc_type == "shared":
         conds.append('doc_type == "shared"')
     if project:
-        conds.append("(project == " + json.dumps(project, ensure_ascii=False) + ' or doc_type == "shared")')
+        conds.append(
+            "(project == " + json.dumps(project, ensure_ascii=False) + ' or doc_type == "shared")'
+        )
     elif kb.allowed_projects is not None:
-        scope = ["project == " + json.dumps(p, ensure_ascii=False) for p in sorted(kb.allowed_projects)]
+        scope = [
+            "project == " + json.dumps(p, ensure_ascii=False) for p in sorted(kb.allowed_projects)
+        ]
         if kb.shared_read:
             scope.append('doc_type == "shared"')
         conds.append("(" + " or ".join(scope) + ")" if scope else 'doc_type == "none"')
@@ -739,7 +804,10 @@ def index_pass(kb, company, embedder, progress=None, collection=None):
     store.ensure_collection()
     db = _meta_db()
     try:
-        known = {r[0]: r[1] for r in db.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,))}
+        known = {
+            r[0]: r[1]
+            for r in db.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,))
+        }
         seen, stats = set(), {"indexed": 0, "skipped": 0, "unchanged": 0, "chunks": 0}
         for name in kb._notes():
             try:
@@ -756,14 +824,22 @@ def index_pass(kb, company, embedder, progress=None, collection=None):
                 now = time.time()
                 if why:
                     stats["skipped"] += 1
-                    db.execute("INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)", (company, name, why, now))
-                    db.execute("INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)", (company, name, digest))
+                    db.execute(
+                        "INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)", (company, name, why, now)
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)", (company, name, digest)
+                    )
                     db.execute("DELETE FROM docs WHERE company=? AND path=?", (company, name))
                     db.execute("DELETE FROM chunks WHERE company=? AND path=?", (company, name))
                 else:
                     db.execute("DELETE FROM skipped WHERE company=? AND path=?", (company, name))
-                    db.execute("DELETE FROM skipped_sha WHERE company=? AND path=?", (company, name))
-                    db.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?,?)", (company, name, digest, now))
+                    db.execute(
+                        "DELETE FROM skipped_sha WHERE company=? AND path=?", (company, name)
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO docs VALUES(?,?,?,?)", (company, name, digest, now)
+                    )
                     db.execute("DELETE FROM chunks WHERE company=? AND path=?", (company, name))
                     db.executemany(
                         "INSERT INTO chunks VALUES(?,?,?,?,?,?)",

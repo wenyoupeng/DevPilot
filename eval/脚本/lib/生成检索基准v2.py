@@ -20,7 +20,9 @@ def main():
     args = parser.parse_args()
     random.seed(42)
     root = Path(args.kb)
-    docs = sorted(p for p in root.rglob("*.md") if "MCP收件箱" not in p.parts and p.name != "00-知识库首页.md")
+    docs = sorted(
+        p for p in root.rglob("*.md") if "MCP收件箱" not in p.parts and p.name != "00-知识库首页.md"
+    )
     identifier = re.compile(r"[A-Za-z][A-Za-z0-9_.]{4,}")
     chinese = re.compile(r"[一-鿿]")
     out = []
@@ -53,7 +55,9 @@ def main():
             if not x.startswith(("http", "www")) and len(x) >= 5
         ]
         if common:
-            context = next((line for line in lines if common[0] in line and 10 <= len(line) <= 80), "")
+            context = next(
+                (line for line in lines if common[0] in line and 10 <= len(line) <= 80), ""
+            )
             query = (common[0] + " " + context[:24]).strip() if context else common[0]
             out.append(
                 {

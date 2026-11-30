@@ -54,7 +54,9 @@ def test_pinned_queue_requires_root_fixed_regular_files(tmp_path, monkeypatch):
 def knowledge(tmp_path, monkeypatch):
     notes = tmp_path / "notes"
     notes.mkdir()
-    (notes / "数据库连接.md").write_text("# 数据库连接\n检查连接池是否耗尽。\n不要盲目扩大池大小。\n", encoding="utf-8")
+    (notes / "数据库连接.md").write_text(
+        "# 数据库连接\n检查连接池是否耗尽。\n不要盲目扩大池大小。\n", encoding="utf-8"
+    )
     (notes / "对账.md").write_text("# 对账\n逐笔核对原始账单。\n", encoding="utf-8")
     kb = Knowledge(notes, tmp_path / "state")
     from devpilot.knowledge import bridge
@@ -62,14 +64,24 @@ def knowledge(tmp_path, monkeypatch):
     from devpilot.knowledge.retrieval import RETRIEVAL_DEFAULTS
 
     monkeypatch.setattr(
-        bridge, "request_context", lambda job, query: retrieve_context(kb, query, dict(RETRIEVAL_DEFAULTS))
+        bridge,
+        "request_context",
+        lambda job, query: retrieve_context(kb, query, dict(RETRIEVAL_DEFAULTS)),
     )
-    monkeypatch.setattr(bridge, "request_versions", lambda job, sources: source_versions(kb, sources))
+    monkeypatch.setattr(
+        bridge, "request_versions", lambda job, sources: source_versions(kb, sources)
+    )
     return kb
 
 
 def base_job(kind="ask"):
-    return {"kind": kind, "question": "连接池", "start_date": "2026-10-20", "end_date": "2026-10-20", "work_notes": ""}
+    return {
+        "kind": kind,
+        "question": "连接池",
+        "start_date": "2026-10-20",
+        "end_date": "2026-10-20",
+        "work_notes": "",
+    }
 
 
 def test_unified_retrieval_and_grounded_sources(knowledge, tmp_path):
@@ -115,7 +127,12 @@ def test_markdown_citation_cannot_bypass_structured_validation(knowledge, tmp_pa
     def fake(prompt, *args):
         if "document_index" in prompt:
             return {"files": [0], "reason": "x"}
-        return {"markdown": "伪造来源 [99:1-2]", "citations": [], "missing_information": [], "answerability": "能答"}
+        return {
+            "markdown": "伪造来源 [99:1-2]",
+            "citations": [],
+            "missing_information": [],
+            "answerability": "能答",
+        }
 
     with pytest.raises(ValueError, match="未提供"):
         process_job(base_job(), infer=fake)
@@ -169,7 +186,12 @@ def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge, tmp
         seen.append(prompt)
         if "只输出query" in prompt:
             return {"query": "连接池"}
-        return {"markdown": "核对连接池 [0:2-2]", "citations": [], "missing_information": [], "answerability": "能答"}
+        return {
+            "markdown": "核对连接池 [0:2-2]",
+            "citations": [],
+            "missing_information": [],
+            "answerability": "能答",
+        }
 
     job = dict(
         base_job(),
@@ -179,7 +201,10 @@ def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge, tmp
     result = process_job(job, infer=fake)
     assert len(seen) == 2 and result["retrieval"]["rewritten"]
     assert result["retrieval"]["original_question"] == "那该怎么查？"
-    assert result["retrieval"]["query"] == "连接池" and result["citations"][0]["path"] == "数据库连接.md"
+    assert (
+        result["retrieval"]["query"] == "连接池"
+        and result["citations"][0]["path"] == "数据库连接.md"
+    )
 
 
 @pytest.mark.asyncio
@@ -190,9 +215,15 @@ async def test_ai_http_accounts_and_csrf(accounts):
         r = await login(c, "qa_viewer")
         h = {"Origin": ORIGIN, "X-CSRF-Token": r.json()["csrf"]}
         assert (
-            await c.post("/api/admin/ai/jobs", headers={"Origin": ORIGIN}, json={"kind": "ask", "question": "x"})
+            await c.post(
+                "/api/admin/ai/jobs",
+                headers={"Origin": ORIGIN},
+                json={"kind": "ask", "question": "x"},
+            )
         ).status_code == 403
-        r = await c.post("/api/admin/ai/jobs", headers=h, json={"kind": "ask", "question": "查对账排障"})
+        r = await c.post(
+            "/api/admin/ai/jobs", headers=h, json={"kind": "ask", "question": "查对账排障"}
+        )
         assert r.status_code == 200
         job_id = r.json()["job_id"]
         assert (await c.get("/api/admin/ai/result?id=" + job_id)).json()["owner"] == "qa_viewer"
@@ -208,23 +239,37 @@ async def test_platform_admin_runs_company_scoped_chat(accounts):
     s, a, b = accounts
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
         signed = await login(c, "qa_platform")
-        h = {"Origin": ORIGIN, "X-CSRF-Token": signed.json()["csrf"], "X-Knowledge-Path": "acme-travel"}
-        r = await c.post("/api/admin/ai/jobs", headers=h, json={"kind": "ask", "question": "查对账排障"})
+        h = {
+            "Origin": ORIGIN,
+            "X-CSRF-Token": signed.json()["csrf"],
+            "X-Knowledge-Path": "acme-travel",
+        }
+        r = await c.post(
+            "/api/admin/ai/jobs", headers=h, json={"kind": "ask", "question": "查对账排障"}
+        )
         assert r.status_code == 200, r.text
         job_id = r.json()["job_id"]
         listed = (await c.get("/api/admin/ai/jobs", headers=h)).json()
         assert listed["jobs"] and listed["jobs"][0]["owner"] == "qa_platform"
         assert (await c.get("/api/admin/ai/result?id=" + job_id, headers=h)).status_code == 200
-        assert (await c.get("/api/admin/ai/history?id=" + r.json()["conversation_id"], headers=h)).status_code == 200
+        assert (
+            await c.get("/api/admin/ai/history?id=" + r.json()["conversation_id"], headers=h)
+        ).status_code == 200
         assert (await c.get("/api/admin/ai/conversations", headers=h)).status_code == 200
         bare = {"Origin": ORIGIN, "X-CSRF-Token": signed.json()["csrf"]}
         assert (
             await c.post("/api/admin/ai/jobs", headers=bare, json={"kind": "ask", "question": "x"})
         ).status_code == 400
-        unknown = dict(bare, **{"X-Knowledge-Path": "%E4%B8%8D%E5%AD%98%E5%9C%A8%E5%85%AC%E5%8F%B8"})
+        unknown = dict(
+            bare, **{"X-Knowledge-Path": "%E4%B8%8D%E5%AD%98%E5%9C%A8%E5%85%AC%E5%8F%B8"}
+        )
         assert (await c.get("/api/admin/ai/jobs", headers=unknown)).status_code == 400
         assert (
-            await c.post("/api/admin/ai/jobs", headers=h, json={"kind": "ask", "question": "x", "source": "eval"})
+            await c.post(
+                "/api/admin/ai/jobs",
+                headers=h,
+                json={"kind": "ask", "question": "x", "source": "eval"},
+            )
         ).status_code == 403
         assert (
             await c.post("/api/admin/tool", headers=h, json={"name": "kb_list", "arguments": {}})
@@ -232,12 +277,21 @@ async def test_platform_admin_runs_company_scoped_chat(accounts):
         assert (await c.get("/api/admin/keys", headers=h)).status_code == 403
         viewer = await login(c, "qa_viewer")
         vh = {"Origin": ORIGIN, "X-CSRF-Token": viewer.json()["csrf"]}
-        own = await c.post("/api/admin/ai/jobs", headers=vh, json={"kind": "ask", "question": "成员自己的问题"})
+        own = await c.post(
+            "/api/admin/ai/jobs", headers=vh, json={"kind": "ask", "question": "成员自己的问题"}
+        )
         assert own.status_code == 200
         signed = await login(c, "qa_platform")
         h["X-CSRF-Token"] = signed.json()["csrf"]
-        assert (await c.get("/api/admin/ai/result?id=" + own.json()["job_id"], headers=h)).status_code == 400
-        ids = {row["id"] for row in (await c.get("/api/admin/ai/conversations", headers=h)).json()["conversations"]}
+        assert (
+            await c.get("/api/admin/ai/result?id=" + own.json()["job_id"], headers=h)
+        ).status_code == 400
+        ids = {
+            row["id"]
+            for row in (await c.get("/api/admin/ai/conversations", headers=h)).json()[
+                "conversations"
+            ]
+        }
         assert r.json()["conversation_id"] in ids and own.json()["conversation_id"] not in ids
 
 
@@ -247,8 +301,14 @@ async def test_mcp_ai_uses_authenticated_principal(accounts):
 
     s, a, b = accounts
     async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
-            h = headers(s.store.create_key({"id": b, "username": "qa_viewer", "role": "viewer"}, "test")["token"])
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+        ) as c:
+            h = headers(
+                s.store.create_key({"id": b, "username": "qa_viewer", "role": "viewer"}, "test")[
+                    "token"
+                ]
+            )
             r = await c.post(
                 "/mcp",
                 headers=h,
@@ -267,11 +327,19 @@ def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
     # 不能答一律低置信，部分能答为中，能答要再看检索第一名分数。
     assert confidence([], [], [], False, answerability="不能答")["level"] == "low"
     assert confidence([], [{}], [], False, answerability="部分能答")["level"] == "medium"
-    high = confidence([], [{}], [], False, answerability="能答", top1_score=0.76, top1_score_kind="rerank")
+    high = confidence(
+        [], [{}], [], False, answerability="能答", top1_score=0.76, top1_score_kind="rerank"
+    )
     assert high["level"] == "high" and high["label"] == "高" and not high["conflict"]
     assert (
         confidence(
-            [], [{}], [], False, answerability="能答", top1_score=HIGH_RETRIEVAL_SCORE, top1_score_kind="rerank"
+            [],
+            [{}],
+            [],
+            False,
+            answerability="能答",
+            top1_score=HIGH_RETRIEVAL_SCORE,
+            top1_score_kind="rerank",
         )["level"]
         == "high"
     )
@@ -298,7 +366,14 @@ def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
     # 部分能答但检索分低于兜底阈值，按不能答处理为低置信。
     with caplog.at_level(logging.WARNING, logger="devpilot.ai.evidence"):
         backed = confidence(
-            [], [{}], [], False, answerability="部分能答", top1_score=0.31, job_id="job-2", top1_score_kind="rerank"
+            [],
+            [{}],
+            [],
+            False,
+            answerability="部分能答",
+            top1_score=0.31,
+            job_id="job-2",
+            top1_score_kind="rerank",
         )
     assert backed["level"] == "low" and "低于不能答兜底阈值" in backed["reasons"][0]
     assert "partial_unanswerable_backstop" in caplog.text
@@ -316,7 +391,9 @@ def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):
         == "medium"
     )
     assert (
-        confidence([], [{}], [], False, answerability="部分能答", top1_score=0.42, top1_score_kind="rerank")["level"]
+        confidence(
+            [], [{}], [], False, answerability="部分能答", top1_score=0.42, top1_score_kind="rerank"
+        )["level"]
         == "medium"
     )
     assert confidence([], [{}], [], False, answerability="部分能答")["level"] == "medium"
@@ -345,7 +422,12 @@ def test_unanswerable_label_with_citations_keeps_content_as_low(knowledge):
 def test_unanswerable_without_citations_uses_refusal_fallback(knowledge):
     # 没有任何有效引用时仍走拒答文案。
     def fake(prompt, *args):
-        return {"markdown": "我猜是连接池耗尽", "citations": [], "missing_information": [], "answerability": "不能答"}
+        return {
+            "markdown": "我猜是连接池耗尽",
+            "citations": [],
+            "missing_information": [],
+            "answerability": "不能答",
+        }
 
     result = process_job(base_job(), infer=fake)
     assert result["confidence"]["level"] == "low"
@@ -454,11 +536,16 @@ def test_rrf_scale_skips_backstop_and_high_threshold(caplog):
     assert "answerability_conflict" not in caplog.text
     # 即使 RRF 分很高（不可能达到但做防御），也不给高置信。
     assert (
-        confidence([], [{}], [], False, answerability="能答", top1_score=0.9, top1_score_kind="rrf")["level"]
+        confidence(
+            [], [{}], [], False, answerability="能答", top1_score=0.9, top1_score_kind="rrf"
+        )["level"]
         == "medium"
     )
     # 缺少量纲信息时按不可比处理。
-    assert confidence([], [{}], [], False, answerability="部分能答", top1_score=0.1)["level"] == "medium"
+    assert (
+        confidence([], [{}], [], False, answerability="部分能答", top1_score=0.1)["level"]
+        == "medium"
+    )
 
 
 def test_rerank_scale_keeps_threshold_behaviour():
@@ -472,7 +559,10 @@ def test_rerank_scale_keeps_threshold_behaviour():
         }
 
     result = process_job(
-        base_job(), infer=answerable, retrieve=lambda *_: _evidence_with_score(0.76), validate=lambda *_: [False]
+        base_job(),
+        infer=answerable,
+        retrieve=lambda *_: _evidence_with_score(0.76),
+        validate=lambda *_: [False],
     )
     assert result["confidence"]["level"] == "high"
 
@@ -487,7 +577,10 @@ def test_partial_high_retrieval_is_not_forced_unanswerable():
         }
 
     result = process_job(
-        base_job(), infer=fake, retrieve=lambda *_: _evidence_with_score(0.42), validate=lambda *_: [False]
+        base_job(),
+        infer=fake,
+        retrieve=lambda *_: _evidence_with_score(0.42),
+        validate=lambda *_: [False],
     )
     assert result["answerability"] == "部分能答"
     assert result["confidence"]["level"] == "medium"
@@ -517,18 +610,29 @@ def test_retrieve_context_reports_top1_score_kind():
         def raw(self, path):
             return raw
 
-    hit = {"path": "a.md", "sha256": hashlib.sha256(raw).hexdigest(), "start_line": 1, "end_line": 2, "score": 0.03}
+    hit = {
+        "path": "a.md",
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "start_line": 1,
+        "end_line": 2,
+        "score": 0.03,
+    }
     cfg = {"qa_evidence_chunks": 8}
     assert (
-        retrieve_context(FakeKb("hybrid", dict(hit, score_kind="rrf")), "q", cfg)["retrieval"]["top1_score_kind"]
+        retrieve_context(FakeKb("hybrid", dict(hit, score_kind="rrf")), "q", cfg)["retrieval"][
+            "top1_score_kind"
+        ]
         == "rrf"
     )
     assert (
-        retrieve_context(FakeKb("hybrid_rerank", dict(hit, score_kind="rerank")), "q", cfg)["retrieval"][
-            "top1_score_kind"
-        ]
+        retrieve_context(FakeKb("hybrid_rerank", dict(hit, score_kind="rerank")), "q", cfg)[
+            "retrieval"
+        ]["top1_score_kind"]
         == "rerank"
     )
-    assert retrieve_context(FakeKb("lexical", hit), "q", cfg)["retrieval"]["top1_score_kind"] == "lexical"
+    assert (
+        retrieve_context(FakeKb("lexical", hit), "q", cfg)["retrieval"]["top1_score_kind"]
+        == "lexical"
+    )
     empty = retrieve_context(FakeKb("hybrid", None), "q", cfg)["retrieval"]
     assert empty["top1_score"] is None and empty["top1_score_kind"] is None

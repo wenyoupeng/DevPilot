@@ -29,26 +29,44 @@ def snapshot(company, destination, repository=repo, schedule="03:00"):
             "changed_entries": len(
                 [
                     s
-                    for s in git("status", "--porcelain=v1", "-z", "--", company, repository=repository).split(b"\0")
+                    for s in git(
+                        "status", "--porcelain=v1", "-z", "--", company, repository=repository
+                    ).split(b"\0")
                     if s
                 ]
             ),
             "unmerged_entries": len(
-                [s for s in git("ls-files", "-u", "-z", "--", company, repository=repository).split(b"\0") if s]
+                [
+                    s
+                    for s in git(
+                        "ls-files", "-u", "-z", "--", company, repository=repository
+                    ).split(b"\0")
+                    if s
+                ]
             ),
             "sync_schedule": "server daily "
             + schedule
             + " Asia/Shanghai; snapshot is local status, not remote freshness",
         }
     except (OSError, subprocess.SubprocessError):
-        data = {"observed_at": time.time(), "knowledge_path": company, "state": "Git status unavailable"}
+        data = {
+            "observed_at": time.time(),
+            "knowledge_path": company,
+            "state": "Git status unavailable",
+        }
     if company == personal_company():
         import hashlib
 
-        report = Path("/var/lib/devpilot/export-" + hashlib.sha256(company.encode()).hexdigest()[:16]) / "git-sync.json"
+        suffix = hashlib.sha256(company.encode()).hexdigest()[:16]
+        report = (
+            Path(setting("PERSONAL_EXPORT_STATE", "/var/lib/devpilot/export-" + suffix))
+            / "git-sync.json"
+        )
         if report.exists() and not report.is_symlink() and report.stat().st_size <= 8192:
             recorded = json.loads(report.read_text())
-            data["git_sync"] = {k: recorded[k] for k in ("status", "observed_at", "commit") if k in recorded}
+            data["git_sync"] = {
+                k: recorded[k] for k in ("status", "observed_at", "commit") if k in recorded
+            }
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp = destination.with_suffix(".tmp")
     temp.write_text(json.dumps(data))
@@ -59,7 +77,7 @@ def snapshot(company, destination, repository=repo, schedule="03:00"):
 from devpilot.knowledge.storage import repositories
 
 registry = repositories()
-roster = Path("/var/lib/devpilot/inbox/.companies.json")
+roster = Path(setting("INBOX", "/var/lib/devpilot/inbox")) / ".companies.json"
 if roster.exists() and not roster.is_symlink() and roster.stat().st_size <= 65536:
     import hashlib
 
@@ -73,6 +91,10 @@ if roster.exists() and not roster.is_symlink() and roster.stat().st_size <= 6553
         output = (
             target
             if name == legacy_company()
-            else target.with_name("sync-" + hashlib.sha256(name.encode()).hexdigest()[:16] + ".json")
+            else target.with_name(
+                "sync-" + hashlib.sha256(name.encode()).hexdigest()[:16] + ".json"
+            )
         )
-        snapshot(name, output, registry[name]["repo"], registry[name].get("schedule", "not configured"))
+        snapshot(
+            name, output, registry[name]["repo"], registry[name].get("schedule", "not configured")
+        )

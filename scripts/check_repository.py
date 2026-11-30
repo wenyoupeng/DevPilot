@@ -5,7 +5,13 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DENIED = {"auth.json", "credentials.toml", "initial-admin.json", "client-secrets.json", "root-command.txt"}
+DENIED = {
+    "auth.json",
+    "credentials.toml",
+    "initial-admin.json",
+    "client-secrets.json",
+    "root-command.txt",
+}
 PATTERNS = [
     rb"-----BEGIN (?:OPENSSH|RSA|EC|DSA|PRIVATE|ENCRYPTED)[^\r\n]*PRIVATE KEY-----",
     rb"\bkbm_[A-Za-z0-9_-]{8,}",
@@ -62,7 +68,10 @@ def check():
         path = Path(name)
         if (
             path.name in DENIED
-            or any(x in path.parts for x in [".release", "runtime", "integration-fixtures", "__pycache__"])
+            or any(
+                x in path.parts
+                for x in [".release", "runtime", "integration-fixtures", "__pycache__"]
+            )
             or path.suffix in {".pem", ".key", ".sqlite3", ".log"}
         ):
             failures.append((name, "prohibited file"))
@@ -79,13 +88,17 @@ def check():
         if len(raw) > 2 * 1024 * 1024:
             failures.append((name, "oversized source"))
             continue
-        if any(re.search(pattern, raw, re.I) for pattern in PATTERNS) or any(item in raw for item in PRIVATE_LITERALS):
+        if any(re.search(pattern, raw, re.I) for pattern in PATTERNS) or any(
+            item in raw for item in PRIVATE_LITERALS
+        ):
             failures.append((name, "possible credential or private identifier"))
     for name, reason in failures:
         print(reason + ": " + name)
     if failures:
         raise SystemExit("Repository check failed; no credential values printed.")
-    print(f"Repository check passed: {len(tracked_files())} tracked source files; no credential values printed.")
+    print(
+        f"Repository check passed: {len(tracked_files())} tracked source files; no credential values printed."
+    )
 
 
 if __name__ == "__main__":

@@ -81,15 +81,19 @@ def _finish_success(store: RdStore, task_id: str) -> dict:
     return current
 
 
-def _raw_artifact_path(artifacts: ArtifactStore, store: RdStore, task_id: str, artifact_id: str) -> Path:
+def _raw_artifact_path(
+    artifacts: ArtifactStore, store: RdStore, task_id: str, artifact_id: str
+) -> Path:
     with sqlite3.connect(store.path) as db:
-        path = db.execute("SELECT path FROM rd_artifacts WHERE id=? AND task_id=?", (artifact_id, task_id)).fetchone()[
-            0
-        ]
+        path = db.execute(
+            "SELECT path FROM rd_artifacts WHERE id=? AND task_id=?", (artifact_id, task_id)
+        ).fetchone()[0]
     return artifacts.root / Path(path)
 
 
-def _lease(store: RdStore, task_id: str, *, token: int = 1, status: str = "active", exit_confirmed: int = 0) -> None:
+def _lease(
+    store: RdStore, task_id: str, *, token: int = 1, status: str = "active", exit_confirmed: int = 0
+) -> None:
     now = time.time()
     with sqlite3.connect(store.path) as db:
         db.execute(
@@ -99,7 +103,21 @@ def _lease(store: RdStore, task_id: str, *, token: int = 1, status: str = "activ
                                   exit_confirmed,released_at,created_at)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
-            (task_id, "runner", token, now, now, status, now + 600, now + 1200, None, 0, exit_confirmed, None, now),
+            (
+                task_id,
+                "runner",
+                token,
+                now,
+                now,
+                status,
+                now + 600,
+                now + 1200,
+                None,
+                0,
+                exit_confirmed,
+                None,
+                now,
+            ),
         )
 
 
@@ -122,7 +140,10 @@ def test_publish_checksum_metadata_and_scoped_public_open(tmp_path):
 
     with pytest.raises(ArtifactForbidden):
         artifacts.open(
-            COMPANY, task["id"], artifacts.publish_bytes(COMPANY, task["id"], "session", b"secret")["id"], public=True
+            COMPANY,
+            task["id"],
+            artifacts.publish_bytes(COMPANY, task["id"], "session", b"secret")["id"],
+            public=True,
         )
     with artifacts.open(COMPANY, task["id"], record["id"], public=False) as stream:
         assert stream.read() == data
@@ -163,13 +184,17 @@ def test_publish_requires_current_worker_fence_and_does_not_append_stale_event(t
 
     record = artifacts.publish_bytes(COMPANY, task["id"], "report", b"accepted", lease_token=1)
     with sqlite3.connect(store.path) as db:
-        before = db.execute("SELECT COUNT(*) FROM rd_events WHERE task_id=?", (task["id"],)).fetchone()[0]
+        before = db.execute(
+            "SELECT COUNT(*) FROM rd_events WHERE task_id=?", (task["id"],)
+        ).fetchone()[0]
         db.execute("UPDATE rd_leases SET fencing_token=? WHERE task_id=?", (2, task["id"]))
     with pytest.raises(ArtifactConflict):
         artifacts.publish_bytes(COMPANY, task["id"], "report", b"stale", lease_token=1)
     assert len(artifacts.list(COMPANY, task["id"])) == 1
     with sqlite3.connect(store.path) as db:
-        after = db.execute("SELECT COUNT(*) FROM rd_events WHERE task_id=?", (task["id"],)).fetchone()[0]
+        after = db.execute(
+            "SELECT COUNT(*) FROM rd_events WHERE task_id=?", (task["id"],)
+        ).fetchone()[0]
     assert after == before
     assert record["status"] == "available"
 
@@ -247,7 +272,9 @@ def test_active_or_quarantined_runner_lease_blocks_ttl_cleanup(tmp_path):
     assert artifacts.metadata(COMPANY, task["id"], record["id"])["status"] == "available"
 
     with sqlite3.connect(store.path) as db:
-        db.execute("UPDATE rd_leases SET status='released',exit_confirmed=1 WHERE task_id=?", (task["id"],))
+        db.execute(
+            "UPDATE rd_leases SET status='released',exit_confirmed=1 WHERE task_id=?", (task["id"],)
+        )
     assert artifacts.sweep(COMPANY, now=float(terminal["updated"]) + 1)["expired"] == 1
 
 
@@ -365,7 +392,8 @@ def test_corrupt_index_path_cannot_alias_another_artifact(tmp_path):
     second_path = _raw_artifact_path(artifacts, store, task["id"], second["id"])
     with sqlite3.connect(store.path) as db:
         db.execute(
-            "UPDATE rd_artifacts SET path=? WHERE id=?", (str(second_path.relative_to(artifacts.root)), first["id"])
+            "UPDATE rd_artifacts SET path=? WHERE id=?",
+            (str(second_path.relative_to(artifacts.root)), first["id"]),
         )
     with pytest.raises(ArtifactPathError):
         artifacts.acquire_download(COMPANY, task["id"], first["id"])

@@ -26,9 +26,7 @@ except ImportError:
     fcntl = None
 
 ZONE = dt.timezone(dt.timedelta(hours=8))
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-)
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 ARGS = ["--disable-blink-features=AutomationControlled", "--window-size=1400,850"]
 PROBE_AFTER = 1800
 CHECK_AFTER = 30
@@ -55,7 +53,9 @@ async def launch(pw, profile):
         args=ARGS,
     )
     try:
-        context = await pw.chromium.launch_persistent_context(str(profile), channel="chromium", **options)
+        context = await pw.chromium.launch_persistent_context(
+            str(profile), channel="chromium", **options
+        )
     except Exception:
         context = await pw.chromium.launch_persistent_context(str(profile), **options)
     await apply_session(context, profile)
@@ -95,7 +95,9 @@ async def run(tasks, row):
         from playwright.async_api import async_playwright
 
         profile = profile_for(
-            data_path("EMPLOYEE_RUN", "/var/lib/devpilot/employee-run", "/var/lib/kb-employee-run"), company, owner
+            data_path("EMPLOYEE_RUN", "/var/lib/devpilot/employee-run", "/var/lib/kb-employee-run"),
+            company,
+            owner,
         )
         async with async_playwright() as pw:
             context = await launch(pw, profile)
@@ -107,7 +109,9 @@ async def run(tasks, row):
                 await context.close()
         if not rows:
             raise RuntimeError("未获取符合条件的有效职位详情；未生成成功报告")
-        result = queue_judgements(tasks, row, build(rows, params, tasks.previous(row), complete=complete))
+        result = queue_judgements(
+            tasks, row, build(rows, params, tasks.previous(row), complete=complete)
+        )
         tasks.update(
             ident,
             "completed" if complete else "partial",
@@ -127,7 +131,9 @@ async def run(tasks, row):
             str(exc),
             result=build(rows, params, tasks.previous(row), False) if rows else None,
         )
-        tasks.set_state(company, owner, employee, login_state="verification", login_checked=time.time())
+        tasks.set_state(
+            company, owner, employee, login_state="verification", login_checked=time.time()
+        )
     except LoginExpired as exc:
         tasks.update(ident, "failed", str(exc))
         tasks.set_state(company, owner, employee, login_state="expired", login_checked=time.time())
@@ -160,7 +166,13 @@ def queue_judgements(tasks, row, result, inbox=None):
     submitted = 0
     for job in result["jobs"]:
         try:
-            inbox.submit(employee, f"{row['id']}:{job['case_id']}", row["company"], build_prompt(job, profile), SCHEMA)
+            inbox.submit(
+                employee,
+                f"{row['id']}:{job['case_id']}",
+                row["company"],
+                build_prompt(job, profile),
+                SCHEMA,
+            )
             submitted += 1
         except ValueError:
             break  # 队列满或今日预算用完：剩下的职位保持“未判断”，不影响采集结果
@@ -229,7 +241,9 @@ async def probe(tasks, now):
             continue
         try:
             profile = profile_for(
-                data_path("EMPLOYEE_RUN", "/var/lib/devpilot/employee-run", "/var/lib/kb-employee-run"),
+                data_path(
+                    "EMPLOYEE_RUN", "/var/lib/devpilot/employee-run", "/var/lib/kb-employee-run"
+                ),
                 record["company"],
                 record["owner"],
             )
@@ -246,7 +260,11 @@ async def probe(tasks, now):
         except Exception:
             state = "unknown"
         tasks.set_state(
-            record["company"], record["owner"], record["employee"], login_state=state, login_checked=time.time()
+            record["company"],
+            record["owner"],
+            record["employee"],
+            login_state=state,
+            login_checked=time.time(),
         )
 
 

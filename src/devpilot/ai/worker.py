@@ -68,7 +68,11 @@ def process_job(job, infer, retrieve=None, validate=None):
     kind = job["kind"]
     if kind not in {"ask", "daily", "weekly"} or not isinstance(job.get("question"), str):
         raise ValueError("无效任务")
-    if len(job["question"]) > 2000 or not isinstance(job.get("work_notes"), str) or len(job["work_notes"]) > 12000:
+    if (
+        len(job["question"]) > 2000
+        or not isinstance(job.get("work_notes"), str)
+        or len(job["work_notes"]) > 12000
+    ):
         raise ValueError("任务内容超过限制")
     if not isinstance(job.get("context", "[]"), str) or len(job.get("context", "[]")) > 32000:
         raise ValueError("会话上下文超过限制")
@@ -89,7 +93,9 @@ def process_job(job, infer, retrieve=None, validate=None):
             raise ValueError("无效报告日期")
     query = job["question"].strip()
     if kind != "ask":
-        query = " ".join(x for x in (query, job["work_notes"], job["start_date"], job["end_date"]) if x)
+        query = " ".join(
+            x for x in (query, job["work_notes"], job["start_date"], job["end_date"]) if x
+        )
     rewritten = bool(purpose["conversation_history_untrusted"]) or len(query) > 500
     if rewritten:
         rewrite = infer(
@@ -115,7 +121,8 @@ def process_job(job, infer, retrieve=None, validate=None):
         "Git提交时间、文件修改时间、历史排障文档不能证明本期完成。没有事实则明确“缺少本期工作记录”，不能填造。"
     )
     answer = infer(
-        instructions + "\n按 evidence 是否直接写出答案，填写 answerability（能答/部分能答/不能答）。"
+        instructions
+        + "\n按 evidence 是否直接写出答案，填写 answerability（能答/部分能答/不能答）。"
         "基于事实说话：证据里直接写明答案标能答；证据只覆盖问题的一部分，或只能给出相关情况、不能下结论，标部分能答；"
         "证据完全不涉及这个问题才标不能答。"
         "\n引用格式为 [来源编号:行号范围]。只能引用以下 evidence 中实际提供的行号，"
@@ -130,7 +137,11 @@ def process_job(job, infer, retrieve=None, validate=None):
         ),
         ANSWER_SCHEMA,
     )
-    if not isinstance(answer.get("markdown"), str) or not answer["markdown"].strip() or len(answer["markdown"]) > 32000:
+    if (
+        not isinstance(answer.get("markdown"), str)
+        or not answer["markdown"].strip()
+        or len(answer["markdown"]) > 32000
+    ):
         raise ValueError("模型正文格式或长度无效")
     if (
         not isinstance(answer.get("missing_information"), list)
@@ -166,7 +177,9 @@ def process_job(job, infer, retrieve=None, validate=None):
         first = source.get("start_line", 1)
         if not first <= start <= end <= source.get("end_line", source["included_lines"]):
             raise ValueError("模型引用了未提供的来源或行号")
-        excerpt = "\n".join(source["text"].splitlines()[start - first : end - first + 1])[: min(1000, excerpt_budget)]
+        excerpt = "\n".join(source["text"].splitlines()[start - first : end - first + 1])[
+            : min(1000, excerpt_budget)
+        ]
         excerpt_budget -= len(excerpt)
         verified.append(
             {
@@ -192,7 +205,9 @@ def process_job(job, infer, retrieve=None, validate=None):
         for source, is_changed in zip(sources, changed, strict=True):
             source["changed_since_read"] = is_changed
     if any(s["changed_since_read"] for s in sources):
-        answer["missing_information"].append("部分来源在生成期间已变化，引用对应读取时版本，请重新核对")
+        answer["missing_information"].append(
+            "部分来源在生成期间已变化，引用对应读取时版本，请重新核对"
+        )
     if evidence.get("skipped_sources"):
         answer["missing_information"].append("部分检索来源已变化或不可读，本轮未使用，请重新查询")
     retrieval_meta = evidence.get("retrieval") or {}
@@ -208,14 +223,20 @@ def process_job(job, infer, retrieve=None, validate=None):
         )
     # 问答题：只有没有任何有效引用时，才把正文换成拒答文案。
     if kind == "ask" and not verified:
-        answer["markdown"] = "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
-        answer["missing_information"] = ["需要能够支持回答的知识库原文与有效引用"] + answer["missing_information"][:29]
+        answer["markdown"] = (
+            "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
+        )
+        answer["missing_information"] = ["需要能够支持回答的知识库原文与有效引用"] + answer[
+            "missing_information"
+        ][:29]
         evidence_status = "missing"
     elif kind == "ask" and answerability == "不能答":
         # 判定不能答但有已校验的引用：模型常常是老实写了「无法确定，但资料显示……」，
         # 整段换掉会丢掉有用的相关信息。保留正文，置信度由 confidence() 定为低，并在开头提示。
         answer["markdown"] = ANSWERABILITY_NOTE + "\n\n" + answer["markdown"]
-        answer["missing_information"] = ["资料没有直接回答这个问题"] + answer["missing_information"][:29]
+        answer["missing_information"] = ["资料没有直接回答这个问题"] + answer[
+            "missing_information"
+        ][:29]
     elif kind != "ask" and evidence_status == "missing":
         answer["markdown"] = (
             "# "
@@ -226,9 +247,9 @@ def process_job(job, infer, retrieve=None, validate=None):
             + job["end_date"]
             + "\n\n缺少本期工作记录及可引用的原文依据，暂不生成事实性工作总结。\n\n## 待补充\n- 本期实际完成事项与处理结果\n- 问题与风险\n- 下一步计划\n"
         )
-        answer["missing_information"] = ["需要本期实际工作记录或可引用的本期原文资料"] + answer["missing_information"][
-            :29
-        ]
+        answer["missing_information"] = ["需要本期实际工作记录或可引用的本期原文资料"] + answer[
+            "missing_information"
+        ][:29]
     from devpilot.ai.evidence import confidence
 
     conf_kw = {}
@@ -242,7 +263,12 @@ def process_job(job, infer, retrieve=None, validate=None):
         }
     return {
         "confidence": confidence(
-            sources, verified, answer["missing_information"], bounded, bool(job["work_notes"]), **conf_kw
+            sources,
+            verified,
+            answer["missing_information"],
+            bounded,
+            bool(job["work_notes"]),
+            **conf_kw,
         ),
         "answerability": answerability,
         "model": MODEL,
@@ -256,7 +282,10 @@ def process_job(job, infer, retrieve=None, validate=None):
         "catalog_notes": evidence["scanned_notes"],
         "retrieval_mode": evidence["retrieval_mode"],
         "retrieval": dict(
-            evidence["retrieval"], query=query.strip(), rewritten=rewritten, original_question=job["question"]
+            evidence["retrieval"],
+            query=query.strip(),
+            rewritten=rewritten,
+            original_question=job["question"],
         ),
         "catalog_bounded": bounded,
         "draft": kind != "ask",
@@ -269,16 +298,26 @@ def process_agent_job(job, router):
     """ask_agent 任务：模型用原生工具调用驱动 kb_search/kb_read 的限界循环。"""
     if job["kind"] != "ask_agent" or not isinstance(job.get("question"), str):
         raise ValueError("无效任务")
-    if len(job["question"]) > 2000 or not isinstance(job.get("work_notes"), str) or len(job["work_notes"]) > 12000:
+    if (
+        len(job["question"]) > 2000
+        or not isinstance(job.get("work_notes"), str)
+        or len(job["work_notes"]) > 12000
+    ):
         raise ValueError("任务内容超过限制")
     if not isinstance(job.get("context", "[]"), str) or len(job.get("context", "[]")) > 32000:
         raise ValueError("会话上下文超过限制")
     from devpilot.ai.agent import ToolExecutor, run_agent
     from devpilot.knowledge.bridge import request_read, request_search
 
-    tools = ToolExecutor(search=lambda **kw: request_search(job, **kw), read=lambda **kw: request_read(job, **kw))
+    tools = ToolExecutor(
+        search=lambda **kw: request_search(job, **kw), read=lambda **kw: request_read(job, **kw)
+    )
     return run_agent(
-        job, lambda m, t, f, s: router.turn(m, t, f, stage=s), tools, emit=router.emit, cancelled=router.cancelled
+        job,
+        lambda m, t, f, s: router.turn(m, t, f, stage=s),
+        tools,
+        emit=router.emit,
+        cancelled=router.cancelled,
     )
 
 
@@ -291,7 +330,11 @@ def usage_total(attempts):
             seen = True
             for key in total:
                 total[key] += usage.get(key) or 0
-    return dict(total, turns=sum(1 for a in attempts if isinstance(a.get("usage"), dict))) if seen else None
+    return (
+        dict(total, turns=sum(1 for a in attempts if isinstance(a.get("usage"), dict)))
+        if seen
+        else None
+    )
 
 
 INFERENCE_POLICY = """你是数字员工的推理组件，只分析本次提供的数据。
@@ -330,8 +373,14 @@ def process_inbox(inbox, jobs, companies, call=None):
         config.pop("magpie_models", None)
         if config["provider"] in ("deepseek", "zhipu", "custom", "magpie"):
             config["credential_revision"] = public["credential_revision"]
-        job = {"id": "inbox-" + request["id"], "company": request["company"], "config": json.dumps(config)}
-        router = Router(InboxJobs(jobs), job, getattr(jobs, "directory", None), INFERENCE_POLICY, call=call)
+        job = {
+            "id": "inbox-" + request["id"],
+            "company": request["company"],
+            "config": json.dumps(config),
+        }
+        router = Router(
+            InboxJobs(jobs), job, getattr(jobs, "directory", None), INFERENCE_POLICY, call=call
+        )
         inbox.finish(request["id"], result=router(request["prompt"], request["schema"]))
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as error:
         inbox.finish(request["id"], error=redact(str(error)))
@@ -370,7 +419,11 @@ def main():
 
     threading.Thread(target=heartbeat, daemon=True).start()
     inbox = open_inbox()
-    companies = {c.strip() for c in os.environ.get("KB_INFERENCE_COMPANIES", "personal").split(",") if c.strip()}
+    companies = {
+        c.strip()
+        for c in os.environ.get("KB_INFERENCE_COMPANIES", "personal").split(",")
+        if c.strip()
+    }
     try:
         while True:
             job = jobs.claim()
@@ -434,7 +487,11 @@ def main():
                     else {"code": "validation_or_runtime", "message": redact(str(error))}
                 )
                 detail.update(job_id=job["id"], attempts=router.attempts if router else [])
-                jobs.finish(job["id"], error=json.dumps(detail, ensure_ascii=False), claim_token=job["claim_token"])
+                jobs.finish(
+                    job["id"],
+                    error=json.dumps(detail, ensure_ascii=False),
+                    claim_token=job["claim_token"],
+                )
     finally:
         stop.set()
 

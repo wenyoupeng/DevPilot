@@ -6,4 +6,4 @@
 from .queue import LeaseQueue, Queue, RdQueue
 from .storage import ConflictError, RdStore
 
-__all__ = ["ConflictError", "RdStore", "LeaseQueue", "RdQueue", "Queue"]
+__all__ = ["ConflictError", "LeaseQueue", "Queue", "RdQueue", "RdStore"]

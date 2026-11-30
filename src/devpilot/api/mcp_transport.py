@@ -19,9 +19,15 @@ class MCPTransportRouter:
         if scope["type"] != "http":
             return await self.legacy(scope, receive, send)
         headers = scope.get("headers", [])
-        sessions = [v.decode("ascii", errors="replace") for k, v in headers if k.lower() == b"mcp-session-id"]
+        sessions = [
+            v.decode("ascii", errors="replace")
+            for k, v in headers
+            if k.lower() == b"mcp-session-id"
+        ]
         if len(sessions) > 1:
-            return await JSONResponse({"error": "Invalid session header"}, 400)(scope, receive, send)
+            return await JSONResponse({"error": "Invalid session header"}, 400)(
+                scope, receive, send
+            )
         session = sessions[0] if sessions else None
         now = time.monotonic()
         self.bindings = {
@@ -35,9 +41,13 @@ class MCPTransportRouter:
         if session:
             bound = self.bindings.get(session)
             if not bound:
-                return await JSONResponse({"error": "Session expired; initialize again"}, 404)(scope, receive, send)
+                return await JSONResponse({"error": "Session expired; initialize again"}, 404)(
+                    scope, receive, send
+                )
             if not identity or bound[0] != identity:
-                return await JSONResponse({"error": "Session belongs to another credential"}, 403)(scope, receive, send)
+                return await JSONResponse({"error": "Session belongs to another credential"}, 403)(
+                    scope, receive, send
+                )
             self.bindings[session] = (identity, now)
         elif method != "initialize":
             return await self.legacy(scope, receive, send)
@@ -55,7 +65,11 @@ class MCPTransportRouter:
             nonlocal active_session, status
             if message["type"] == "http.response.start":
                 status = message["status"]
-            if message["type"] == "http.response.start" and message["status"] == 200 and method == "initialize":
+            if (
+                message["type"] == "http.response.start"
+                and message["status"] == 200
+                and method == "initialize"
+            ):
                 for key, value in message.get("headers", []):
                     if key.lower() == b"mcp-session-id":
                         active_session = value.decode("ascii")
@@ -70,5 +84,5 @@ class MCPTransportRouter:
                 self.active[active_session] = max(0, self.active.get(active_session, 1) - 1)
                 if active_session in self.bindings:
                     self.bindings[active_session] = (identity, time.monotonic())
-                if status == 404 or scope.get("method") == "DELETE" and status in (200, 202, 204):
+                if status == 404 or (scope.get("method") == "DELETE" and status in (200, 202, 204)):
                     self.bindings.pop(active_session, None)

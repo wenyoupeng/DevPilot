@@ -134,9 +134,15 @@ def make_zip(entries):
 
 
 def test_zip_import_preserves_binary_and_rejects_links_duplicates_bombs():
-    files = packages.import_zip(make_zip([("example/SKILL.md", b"hello"), ("example/assets/data.bin", b"\x00\xff")]))
+    files = packages.import_zip(
+        make_zip([("example/SKILL.md", b"hello"), ("example/assets/data.bin", b"\x00\xff")])
+    )
     assert packages.raw_files(files) == {"SKILL.md": b"hello", "assets/data.bin": b"\x00\xff"}
-    for entries in [[("../x", b"x")], [("A.md", b"x"), ("a.md", b"y")], [("a", b"x"), ("a/b", b"y")]]:
+    for entries in [
+        [("../x", b"x")],
+        [("A.md", b"x"), ("a.md", b"y")],
+        [("a", b"x"), ("a/b", b"y")],
+    ]:
         with pytest.raises(ValueError):
             packages.import_zip(make_zip(entries))
     info = zipfile.ZipInfo("link")
@@ -158,7 +164,9 @@ def test_format_validation_yaml_and_workflow():
     assert packages.download(s) == packages.download(s)
     with zipfile.ZipFile(io.BytesIO(packages.download(s))) as archive:
         for f in packages.manifest(s)["files"]:
-            assert hashlib.sha256(archive.read(s["slug"] + "/" + f["path"])).hexdigest() == f["sha256"]
+            assert (
+                hashlib.sha256(archive.read(s["slug"] + "/" + f["path"])).hexdigest() == f["sha256"]
+            )
     for text in [
         "---\nname: sample-skill\nname: other\ndescription: x\n---\nx",
         "---\nname: &x sample-skill\ndescription: *x\n---\nx",
@@ -188,7 +196,12 @@ def test_factory_proposals_require_explicit_apply_and_preserve_concurrent_draft(
     }
     called = []
     output = process(
-        {"kind": "skill_factory", "source": "skill_factory", "question": "补齐资料", "work_notes": context(draft)},
+        {
+            "kind": "skill_factory",
+            "source": "skill_factory",
+            "question": "补齐资料",
+            "work_notes": context(draft),
+        },
         lambda prompt, schema: called.append(prompt) or result,
     )
     assert called and output["base_revision"] == 1
@@ -196,7 +209,9 @@ def test_factory_proposals_require_explicit_apply_and_preserve_concurrent_draft(
     with pytest.raises(ValueError):
         skills.apply_factory("甲公司", "bob", job_id, output)
     with pytest.raises(ValueError, match="快照不匹配"):
-        skills.apply_factory("甲公司", "alice", job_id, dict(output, draft_id=secrets.token_hex(16)))
+        skills.apply_factory(
+            "甲公司", "alice", job_id, dict(output, draft_id=secrets.token_hex(16))
+        )
     applied = skills.apply_factory("甲公司", "alice", job_id, output)
     assert applied["revision"] == 2
     assert skills.apply_factory("甲公司", "alice", job_id, output)["already_applied"]
@@ -224,12 +239,14 @@ def test_release_two_versions_and_remote_changes_do_not_overwrite(skills, tmp_pa
     assert process_one(skills.outbox, p)
     pub2 = skills.published("甲公司", draft["id"], 2)
     assert pub1["git_commit"] != pub2["git_commit"]
-    assert packages.download(skills.published("甲公司", draft["id"], 1)["snapshot"]) == packages.download(
-        pub1["snapshot"]
-    )
+    assert packages.download(
+        skills.published("甲公司", draft["id"], 1)["snapshot"]
+    ) == packages.download(pub1["snapshot"])
     with skills.db() as db:
         payload = json.loads(
-            db.execute("SELECT payload FROM releases WHERE id=?", (second["publish_id"],)).fetchone()[0]
+            db.execute(
+                "SELECT payload FROM releases WHERE id=?", (second["publish_id"],)
+            ).fetchone()[0]
         )
     assert p.publish(payload) == pub2["git_commit"]
     stale = dict(payload, publish_id=secrets.token_hex(16), version=3, base_files=[])
@@ -255,7 +272,9 @@ def test_failures_retries_and_enqueue_recovery(skills, tmp_path, monkeypatch):
     p = publisher(tmp_path)
     draft = skills.create("甲公司", "alice", content())
     original = skills.outbox.enqueue
-    monkeypatch.setattr(skills.outbox, "enqueue", lambda _: (_ for _ in ()).throw(OSError("interrupted")))
+    monkeypatch.setattr(
+        skills.outbox, "enqueue", lambda _: (_ for _ in ()).throw(OSError("interrupted"))
+    )
     with pytest.raises(OSError):
         approve(skills, draft)
     monkeypatch.setattr(skills.outbox, "enqueue", original)
@@ -299,7 +318,9 @@ def test_git_denies_non_fast_forward_or_auth_without_publication(skills, tmp_pat
 
 def test_large_resources_have_bounded_previews_and_are_preserved_on_save(skills):
     value = content()
-    value["files"].append({"path": "references/large.md", "data": base64.b64encode(b"large\n" * 100000).decode()})
+    value["files"].append(
+        {"path": "references/large.md", "data": base64.b64encode(b"large\n" * 100000).decode()}
+    )
     draft = skills.create("甲公司", "alice", value)
     resource = next(f for f in draft["files"] if f["path"] == "references/large.md")
     assert resource["preserve"] and "data" not in resource and "text" not in resource
@@ -346,28 +367,43 @@ def test_client_rejects_zip_symlink_before_saving(tmp_path, monkeypatch):
         "files": [{"path": "link", "size": 6, "sha256": hashlib.sha256(b"target").hexdigest()}],
     }
     monkeypatch.setattr(
-        install, "skills_request", lambda path, *_: raw if path.endswith("/download") else json.dumps(manifest).encode()
+        install,
+        "skills_request",
+        lambda path, *_: raw if path.endswith("/download") else json.dumps(manifest).encode(),
     )
     target = tmp_path / "download.zip"
     with pytest.raises(ValueError, match="链接或特殊"):
         install.skills(
-            Namespace(skill_action="download", url=None, id="a" * 32, version=1, company="甲公司", output=str(target))
+            Namespace(
+                skill_action="download",
+                url=None,
+                id="a" * 32,
+                version=1,
+                company="甲公司",
+                output=str(target),
+            )
         )
     assert not target.exists()
 
 
 def test_large_preview_uses_cached_hash_without_decoding_payload(monkeypatch):
-    files = packages.normalize_files([{"path": "assets/large.bin", "data": base64.b64encode(b"x" * 400000).decode()}])
+    files = packages.normalize_files(
+        [{"path": "assets/large.bin", "data": base64.b64encode(b"x" * 400000).decode()}]
+    )
     monkeypatch.setattr(
         packages.base64,
         "b64decode",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("Large preview decoded payload")),
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("Large preview decoded payload")
+        ),
     )
     preview = packages.previews(files, lambda path: "/file/" + path)
     assert preview[0]["preserve"] and preview[0]["size"] == 400000
 
 
-def test_review_history_counts_against_its_author_and_can_be_archived(skills, tmp_path, monkeypatch):
+def test_review_history_counts_against_its_author_and_can_be_archived(
+    skills, tmp_path, monkeypatch
+):
     import time
 
     from devpilot.skills import maintenance, store
@@ -377,7 +413,9 @@ def test_review_history_counts_against_its_author_and_can_be_archived(skills, tm
     review = skills.review("甲公司", rid, True)
     skills.decide("甲公司", "admin", rid, "reject", review["sha256"], admin=True)
     with skills.db() as db:
-        size = db.execute("SELECT length(CAST(snapshot AS BLOB)) FROM entries WHERE id=?", (draft["id"],)).fetchone()[0]
+        size = db.execute(
+            "SELECT length(CAST(snapshot AS BLOB)) FROM entries WHERE id=?", (draft["id"],)
+        ).fetchone()[0]
     monkeypatch.setattr(store, "MAX_OWNER_BYTES", size * 2 + 100)
     with pytest.raises(ValueError, match="额度"):
         skills.submit("甲公司", "alice", draft["id"], 1)
@@ -412,14 +450,18 @@ def test_shared_remote_force_rewind_is_detected(skills, tmp_path):
     process_one(skills.outbox, p)
     # An independent administrator changes the remote; using this publisher's
     # git push would also update its own tracking ref and invalidate the test.
-    subprocess.run(["git", "--git-dir=" + p.remote, "update-ref", "refs/heads/main", first_commit], check=True)
+    subprocess.run(
+        ["git", "--git-dir=" + p.remote, "update-ref", "refs/heads/main", first_commit], check=True
+    )
     with pytest.raises(SyncError, match="回退或重写"):
         p.fetch()
 
 
 def test_draft_name_can_be_saved_repaired_without_losing_body(skills):
     value = content()
-    value["files"][0]["text"] = value["files"][0]["text"].replace("name: sample-skill", "name: My Invalid Skill")
+    value["files"][0]["text"] = value["files"][0]["text"].replace(
+        "name: sample-skill", "name: My Invalid Skill"
+    )
     original_body = packages.frontmatter(value["files"][0]["text"])[1]
     draft = skills.create("甲公司", "alice", value)
     assert not draft["validation"]["valid"]

@@ -47,9 +47,15 @@ def refresh_models(jobs, company="acme-travel"):
                 source = "official_api"
                 config = jobs.settings(company=company)
                 if not config[provider + "_key_configured"]:
-                    jobs.save_models(provider, {"models": [], "error": "请先保存 API Key，再刷新模型目录"}, company)
+                    jobs.save_models(
+                        provider,
+                        {"models": [], "error": "请先保存 API Key，再刷新模型目录"},
+                        company,
+                    )
                     continue
-                key = jobs.api_key(config[provider + "_credential_revision"], company, provider=provider)
+                key = jobs.api_key(
+                    config[provider + "_credential_revision"], company, provider=provider
+                )
                 if provider == "deepseek":
                     url = "https://api.deepseek.com/models"
                     pattern = "[a-z0-9][a-z0-9._-]{0,79}"

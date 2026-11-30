@@ -11,10 +11,18 @@ from devpilot.config import data_path
 
 def cipher():
     path = Path(
-        data_path("AI_KEY_FILE", "/var/lib/devpilot/ai-secrets/master.key", "/var/lib/kb-ai-secrets/master.key")
+        data_path(
+            "AI_KEY_FILE",
+            "/var/lib/devpilot/ai-secrets/master.key",
+            "/var/lib/kb-ai-secrets/master.key",
+        )
     )
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_size != 44 or (os.name == "posix" and info.st_mode & 0o027):
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_size != 44
+        or (os.name == "posix" and info.st_mode & 0o027)
+    ):
         raise ValueError("AI 凭据主密钥权限或格式无效")
     if os.environ.get("KB_AI_REQUIRE_PINNED") == "1" and info.st_uid != 0:
         raise ValueError("AI 凭据主密钥必须由管理员管理")

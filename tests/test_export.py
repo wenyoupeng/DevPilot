@@ -2,7 +2,9 @@ from devpilot.knowledge.export import run
 
 
 def test_export_excludes_private_data_and_never_replaces_source(tmp_path):
-    source, library, inbox, state, statusdir = [tmp_path / p for p in ["source", "library", "inbox", "state", "status"]]
+    source, library, inbox, state, statusdir = [
+        tmp_path / p for p in ["source", "library", "inbox", "state", "status"]
+    ]
     for p in [source, library, inbox, state, statusdir]:
         p.mkdir()
     (source / "original.md").write_text("external writer content")
@@ -29,7 +31,9 @@ def test_export_excludes_private_data_and_never_replaces_source(tmp_path):
 
 
 def test_invalid_queue_items_are_quarantined_without_starving_valid_notes(tmp_path):
-    source, library, inbox, state, statusdir = [tmp_path / p for p in ["source", "library", "inbox", "state", "status"]]
+    source, library, inbox, state, statusdir = [
+        tmp_path / p for p in ["source", "library", "inbox", "state", "status"]
+    ]
     for p in [source, library, inbox, state, statusdir]:
         p.mkdir()
     for i in range(135):
@@ -49,7 +53,9 @@ def test_invalid_queue_items_are_quarantined_without_starving_valid_notes(tmp_pa
 def test_read_error_keeps_prior_mirror_and_marks_incomplete(tmp_path, monkeypatch):
     from devpilot.knowledge.core import Knowledge
 
-    source, library, inbox, state, statusdir = [tmp_path / p for p in ["source", "library", "inbox", "state", "status"]]
+    source, library, inbox, state, statusdir = [
+        tmp_path / p for p in ["source", "library", "inbox", "state", "status"]
+    ]
     for p in [source, library, inbox, state, statusdir]:
         p.mkdir()
     (source / "old.md").write_text("source")
@@ -73,7 +79,9 @@ def test_export_enqueues_index_tasks_for_visible_notes(tmp_path, monkeypatch):
 
     task_db = tmp_path / "tasks.sqlite3"
     monkeypatch.setenv("KB_INDEX_TASK_DB", str(task_db))
-    source, library, inbox, state, statusdir = [tmp_path / p for p in ["source", "library", "inbox", "state", "status"]]
+    source, library, inbox, state, statusdir = [
+        tmp_path / p for p in ["source", "library", "inbox", "state", "status"]
+    ]
     for p in [source, library, inbox, state, statusdir]:
         p.mkdir()
     (source / "00-知识库首页.md").write_text("# home")
@@ -98,7 +106,9 @@ def test_export_enqueue_failure_marks_status_and_raises(tmp_path, monkeypatch):
     import pytest
 
     monkeypatch.delenv("KB_INDEX_TASK_DB", raising=False)
-    source, library, inbox, state, statusdir = [tmp_path / p for p in ["source", "library", "inbox", "state", "status"]]
+    source, library, inbox, state, statusdir = [
+        tmp_path / p for p in ["source", "library", "inbox", "state", "status"]
+    ]
     for p in [source, library, inbox, state, statusdir]:
         p.mkdir()
     (source / "00-知识库首页.md").write_text("# home")

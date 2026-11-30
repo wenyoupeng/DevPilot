@@ -14,7 +14,9 @@ def tokens(text):
             out.extend(chunk[i : i + 2] for i in range(len(chunk) - 1))
         else:
             out.append(chunk.casefold())
-            out.extend(x.casefold() for x in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|\d+", chunk))
+            out.extend(
+                x.casefold() for x in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|\b)|\d+", chunk)
+            )
     return list(dict.fromkeys(out))
 
 
@@ -33,7 +35,9 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
         raise ValueError("无效文档类型")
     scope = None if kb.allowed_projects is None else [sorted(kb.allowed_projects), kb.shared_read]
     path = kb.state / (
-        "search-" + hashlib.sha256(json.dumps([str(kb.root), scope]).encode()).hexdigest()[:16] + ".sqlite3"
+        "search-"
+        + hashlib.sha256(json.dumps([str(kb.root), scope]).encode()).hexdigest()[:16]
+        + ".sqlite3"
     )
     db = sqlite3.connect(path, timeout=5)
     try:
@@ -64,7 +68,10 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
                 title = name + " " + "\n".join(re.findall(r"^#{1,3} .+", text, re.M))
                 db.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?)", (name, digest, text))
                 db.execute("DELETE FROM terms WHERE path=?", (name,))
-                db.execute("INSERT INTO terms VALUES(?,?,?)", (name, " ".join(tokens(title)), " ".join(tokens(text))))
+                db.execute(
+                    "INSERT INTO terms VALUES(?,?,?)",
+                    (name, " ".join(tokens(title)), " ".join(tokens(text))),
+                )
             incomplete = incomplete or bool(scan.get("incomplete"))
             if not incomplete:
                 for (old,) in db.execute("SELECT path FROM docs").fetchall():
@@ -73,7 +80,12 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
                         db.execute("DELETE FROM terms WHERE path=?", (old,))
         terms = tokens(query)[:40]
         if not terms:
-            return {"matches": [], "scanned_notes": len(seen), "bounded_search": True, "incomplete": incomplete}
+            return {
+                "matches": [],
+                "scanned_notes": len(seen),
+                "bounded_search": True,
+                "incomplete": incomplete,
+            }
         # Single characters match almost everything; rank on meaningful terms and
         # drop candidates sharing too few of them (see coverage floor below).
         content_terms = [t for t in terms if len(t) >= 2]
@@ -139,9 +151,15 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
             verified = bool(status and status[1].strip() in {"已解决", "resolved", "verified"})
             title_hit = query.casefold() in name.casefold()
             haystack = (name + " " + text).casefold()
-            coverage = sum(1 for t in content_terms if t in haystack) / len(content_terms) if content_terms else 1.0
+            coverage = (
+                sum(1 for t in content_terms if t in haystack) / len(content_terms)
+                if content_terms
+                else 1.0
+            )
             ident_hits = sum(
-                1 for t in content_terms if not re.match("[\u3400-\u9fff]", t) and len(t) >= 3 and t in name.casefold()
+                1
+                for t in content_terms
+                if not re.match("[\u3400-\u9fff]", t) and len(t) >= 3 and t in name.casefold()
             )
             score = (
                 -rank

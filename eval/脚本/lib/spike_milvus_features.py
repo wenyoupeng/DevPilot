@@ -95,7 +95,9 @@ def main():
     client = MilvusClient(str(args.db))
 
     schema = MilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
-    schema.add_field(field_name="chunk_id", datatype=DataType.VARCHAR, is_primary=True, max_length=64)
+    schema.add_field(
+        field_name="chunk_id", datatype=DataType.VARCHAR, is_primary=True, max_length=64
+    )
     schema.add_field(
         field_name="text",
         datatype=DataType.VARCHAR,
@@ -195,13 +197,25 @@ def main():
     try:
         qv = rand_vec(random.Random(1))
         reqs = [
-            AnnSearchRequest(data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=20),
-            AnnSearchRequest(data=[sample_q[0]], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=20),
             AnnSearchRequest(
-                data=["invoice order"], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=20
+                data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=20
+            ),
+            AnnSearchRequest(
+                data=[sample_q[0]],
+                anns_field="sparse_text",
+                param={"metric_type": "BM25"},
+                limit=20,
+            ),
+            AnnSearchRequest(
+                data=["invoice order"],
+                anns_field="sparse_ident",
+                param={"metric_type": "BM25"},
+                limit=20,
             ),
         ]
-        h = client.hybrid_search("chunks", reqs=reqs, ranker=RRFRanker(60), limit=10, output_fields=["path"])
+        h = client.hybrid_search(
+            "chunks", reqs=reqs, ranker=RRFRanker(60), limit=10, output_fields=["path"]
+        )
         check(results, "hybrid_search_rrf", bool(h and h[0]), f"{len(h[0]) if h else 0} 条")
     except Exception as exc:
         check(results, "hybrid_search_rrf", False, repr(exc)[:300])
@@ -267,7 +281,12 @@ def main():
         client.drop_alias("chunks_alias")
         client.drop_collection("chunks_v2")
         ok = bool(a and a[0]) and len(b[0] if b else []) <= 1
-        check(results, "alias_switch", ok, f"切换前 {len(a[0]) if a else 0} 条 → 切换后 {len(b[0]) if b else 0} 条")
+        check(
+            results,
+            "alias_switch",
+            ok,
+            f"切换前 {len(a[0]) if a else 0} 条 → 切换后 {len(b[0]) if b else 0} 条",
+        )
     except Exception as exc:
         check(results, "alias_switch", False, repr(exc)[:300])
 
@@ -300,9 +319,15 @@ def main():
             client.hybrid_search(
                 "chunks",
                 reqs=[
-                    AnnSearchRequest(data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=50),
-                    AnnSearchRequest(data=[q], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=50),
-                    AnnSearchRequest(data=[q], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=50),
+                    AnnSearchRequest(
+                        data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=50
+                    ),
+                    AnnSearchRequest(
+                        data=[q], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=50
+                    ),
+                    AnnSearchRequest(
+                        data=[q], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=50
+                    ),
                 ],
                 ranker=RRFRanker(60),
                 limit=10,
@@ -333,7 +358,9 @@ def main():
     # 7) 文件锁：第二个进程开同一数据目录
     try:
         code = f"from pymilvus import MilvusClient;c=MilvusClient(r'{args.db}');c.list_collections();print('OPENED')"
-        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+        )
         if "OPENED" in proc.stdout:
             check(results, "file_lock", False, "第二进程成功打开同一数据目录（与单进程假设不符）")
         else:
@@ -408,11 +435,17 @@ def main():
             "by_qtype": by_qt,
             "latency_ms": {"p50": pct(lex_lat, 0.5), "p95": pct(lex_lat, 0.95)},
         }
-        print("BM25 路评测:", json.dumps(results["bm25_eval"], ensure_ascii=False, indent=1), flush=True)
+        print(
+            "BM25 路评测:",
+            json.dumps(results["bm25_eval"], ensure_ascii=False, indent=1),
+            flush=True,
+        )
 
     out = {"checks": results, "notes": notes}
     print("汇总:", json.dumps(out, ensure_ascii=False, indent=1), flush=True)
-    Path(str(args.db) + ".features.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    Path(str(args.db) + ".features.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

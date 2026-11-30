@@ -106,14 +106,22 @@ def test_company_acl_revoke_survives_restart_and_scopes_receipts(accounts):
     (s.inbox.root / "测试公司").mkdir()
     with pytest.raises(ValueError):
         s.tenants.scope("qa_viewer", "测试公司")
-    s.store.create_user("test_company_member", "Synthetic-QA-password-2026", "viewer", "测试公司", s.store.identity(1))
+    s.store.create_user(
+        "test_company_member",
+        "Synthetic-QA-password-2026",
+        "viewer",
+        "测试公司",
+        s.store.identity(1),
+    )
     s.tenants.scope("test_company_member", "测试公司")
     path = "项目/finance/故障案例/x.md"
     p = s.tenants.preview("qa_admin", "acme-travel", path, case())
     with pytest.raises(ValueError):
         s.tenants.save("qa_admin", "测试公司", path, case(), p["preview_id"])
     s.store.set_user_enabled(
-        s.store.identity(1), next(u["id"] for u in s.store.users() if u["username"] == "qa_viewer"), False
+        s.store.identity(1),
+        next(u["id"] for u in s.store.users() if u["username"] == "qa_viewer"),
+        False,
     )
     restarted = AuthStore(s.store.path.parent, s.store.legacy_file)
     with pytest.raises(ValueError):
@@ -134,7 +142,9 @@ def test_search_cross_line_chinese_scope_rank_and_delete(tmp_path):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
     rows = kb.search("连接池 超时", project="finance")["matches"]
-    assert rows[0]["path"].startswith("项目/finance/") and not any("/other/" in r["path"] for r in rows)
+    assert rows[0]["path"].startswith("项目/finance/") and not any(
+        "/other/" in r["path"] for r in rows
+    )
     assert rows[0]["line"] and rows[0]["sha256"] and rows[0]["reason"]
     (root / "项目/finance/故障案例/连接池超时.md").unlink()
     assert not kb.search("连接池", project="finance")["matches"]
@@ -142,7 +152,9 @@ def test_search_cross_line_chinese_scope_rank_and_delete(tmp_path):
 
 def test_shared_catalog_and_managed_rules_preserve_custom():
     data = catalog(ORIGIN, "acme-travel", {"finance": "finance"})
-    assert "kb_resolve_project" in data["tools"] and all(VERSION in rule for rule in data["rules"].values())
+    assert "kb_resolve_project" in data["tools"] and all(
+        VERSION in rule for rule in data["rules"].values()
+    )
     original = "Keep existing custom rules\n"
     updated = managed(original, data["workflow"])
     assert updated.startswith(original) and managed(updated, data["workflow"]) == updated
@@ -162,7 +174,9 @@ def test_ai_company_context_cannot_cross_conversation(tmp_path):
         jobs.result("alice", first["job_id"], company="测试公司")
     assert not jobs.conversations("alice", "测试公司")
     with pytest.raises(ValueError):
-        jobs.submit("alice", "ask", "other", conversation_id=first["conversation_id"], company="测试公司")
+        jobs.submit(
+            "alice", "ask", "other", conversation_id=first["conversation_id"], company="测试公司"
+        )
 
 
 def test_importer_revalidates_queue_and_reconciles_crash_retries(accounts, tmp_path):
@@ -184,7 +198,9 @@ def test_importer_revalidates_queue_and_reconciles_crash_retries(accounts, tmp_p
     from devpilot.knowledge import reviews
 
     detail = reviews.detail(t, "qa_admin", "acme-travel", p["preview_id"])
-    reviews.decide(t, "qa_admin", "acme-travel", p["preview_id"], "approve", detail["proposal_sha256"], "")
+    reviews.decide(
+        t, "qa_admin", "acme-travel", p["preview_id"], "approve", detail["proposal_sha256"], ""
+    )
     run(source, s.kb.root, incoming, tmp_path / "bridge", tmp_path / "status.json", info)
     assert (source / path).read_text() == body
     assert not (source / "unapproved.md").exists()
@@ -207,7 +223,9 @@ def test_username_prefix_never_grants_company_permission(accounts, monkeypatch):
     s, _, _ = accounts
     monkeypatch.setenv("KB_LEGACY_BEARER", "1")
     s.store.configure_company("qa_platform", "其他公司", {})
-    s.store.create_user("legacy_evil", "Synthetic-QA-password-2026", "viewer", "其他公司", s.store.identity(1))
+    s.store.create_user(
+        "legacy_evil", "Synthetic-QA-password-2026", "viewer", "其他公司", s.store.identity(1)
+    )
     with pytest.raises(ValueError):
         s.tenants.scope("legacy_evil", "acme-travel")
 
@@ -231,9 +249,13 @@ async def test_connection_catalog_company_api_and_seven_tools(accounts):
         assert data["tools"] == TOOLS and data["version"] == VERSION
         assert (await c.get("/api/admin/connection/installer")).status_code == 200
         assert (
-            await c.post("/api/admin/companies", headers=headers, json={"name": "../bad", "projects": {}})
+            await c.post(
+                "/api/admin/companies", headers=headers, json={"name": "../bad", "projects": {}}
+            )
         ).status_code == 403
-        assert (await c.get("/api/admin/overview", headers={"X-Knowledge-Path": "unregistered"})).status_code == 403
+        assert (
+            await c.get("/api/admin/overview", headers={"X-Knowledge-Path": "unregistered"})
+        ).status_code == 403
         s.store.configure_company("qa_platform", "测试公司", {"finance": "finance"})
         assert (await c.post("/api/admin/logout", headers=headers, json={})).status_code == 200
 
@@ -325,13 +347,19 @@ def test_devin_inherited_cursor_http_gets_explicit_user_bridge(tmp_path, monkeyp
 
     def run(command, **kwargs):
         calls.append(command)
-        return subprocess.CompletedProcess(command, 0, b"Server: devpilot_kb\n URL: https://demo.example.com/mcp", b"")
+        return subprocess.CompletedProcess(
+            command, 0, b"Server: devpilot_kb\n URL: https://demo.example.com/mcp", b""
+        )
 
     monkeypatch.setattr(install.subprocess, "run", run)
     data = catalog("https://demo.example.com", "acme-travel", {"finance": "finance"})
-    install.configure(argparse.Namespace(repo=None, company="acme-travel", replace_legacy=False), data)
+    install.configure(
+        argparse.Namespace(repo=None, company="acme-travel", replace_legacy=False), data
+    )
     assert any(
-        c[1:5] == ["mcp", "add", "--scope", "user"] and c[-3:] == ["bridge", "--company", "acme-travel"] for c in calls
+        c[1:5] == ["mcp", "add", "--scope", "user"]
+        and c[-3:] == ["bridge", "--company", "acme-travel"]
+        for c in calls
     )
 
 
@@ -355,7 +383,9 @@ def test_registered_client_path_locates_profile_independently_of_appdata(tmp_pat
 
     root = tmp_path / "registered" / "DevPilot"
     root.mkdir(parents=True)
-    (root / "client.json").write_text(json.dumps({"knowledge_path": "acme-travel"}), encoding="utf-8")
+    (root / "client.json").write_text(
+        json.dumps({"knowledge_path": "acme-travel"}), encoding="utf-8"
+    )
     monkeypatch.setattr(install, "user_env", lambda name: os.environ.get(name, ""))
     monkeypatch.setenv("DEVPILOT_CLIENT", str(root / "devpilot-client.py"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "other"))
@@ -368,7 +398,9 @@ def test_legacy_registered_client_path_remains_readable(tmp_path, monkeypatch):
 
     root = tmp_path / "registered" / "WenKnowledge"
     root.mkdir(parents=True)
-    (root / "client.json").write_text(json.dumps({"knowledge_path": "acme-travel"}), encoding="utf-8")
+    (root / "client.json").write_text(
+        json.dumps({"knowledge_path": "acme-travel"}), encoding="utf-8"
+    )
     monkeypatch.setattr(install, "user_env", lambda name: os.environ.get(name, ""))
     monkeypatch.delenv("DEVPILOT_CLIENT", raising=False)
     monkeypatch.setenv("WEN_KB_CLIENT", str(root / "devpilot-client.py"))
@@ -381,7 +413,11 @@ def test_legacy_workflow_block_is_replaced_without_duplication():
     legacy = "before\n<!-- WEN_KB_WORKFLOW_BEGIN -->\nold\n<!-- WEN_KB_WORKFLOW_END -->\nafter\n"
     updated = managed(legacy, data["workflow"])
     assert updated.count(BEGIN) == updated.count(END) == 1
-    assert "WEN_KB_WORKFLOW" not in updated and updated.startswith("before\n") and updated.endswith("after\n")
+    assert (
+        "WEN_KB_WORKFLOW" not in updated
+        and updated.startswith("before\n")
+        and updated.endswith("after\n")
+    )
 
 
 def test_colocated_invalid_profile_never_falls_back_to_other_company(tmp_path, monkeypatch):
@@ -401,7 +437,9 @@ def test_colocated_invalid_profile_never_falls_back_to_other_company(tmp_path, m
         install.profile()
 
 
-@pytest.mark.parametrize("registered", ["relative/DevPilot/devpilot-client.py", "/tmp/unrelated/helper.py"])
+@pytest.mark.parametrize(
+    "registered", ["relative/DevPilot/devpilot-client.py", "/tmp/unrelated/helper.py"]
+)
 def test_invalid_registered_client_path_is_rejected(registered, monkeypatch):
     from devpilot.clients import install
 

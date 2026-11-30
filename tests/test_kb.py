@@ -50,7 +50,10 @@ def test_symlinks_and_hardlinks(store, tmp_path):
         with pytest.raises((ValueError, OSError)):
             store.save(name, "changed")
     assert other.read_text() == "private"
-    assert all(e["path"] not in {"link.md", "linked-dir", "hardlink.md"} for e in store.listing()["entries"])
+    assert all(
+        e["path"] not in {"link.md", "linked-dir", "hardlink.md"}
+        for e in store.listing()["entries"]
+    )
 
 
 def test_fifo_does_not_block(store):
@@ -62,7 +65,9 @@ def test_fifo_does_not_block(store):
 def test_search_rejects_unrelated_queries(tmp_path):
     root = tmp_path / "docs"
     root.mkdir()
-    (root / "PII.md").write_text("# PII加解密接入指南\nSensitiveEncrypt 用于乘机人姓名与证件号的加解密。\n")
+    (root / "PII.md").write_text(
+        "# PII加解密接入指南\nSensitiveEncrypt 用于乘机人姓名与证件号的加解密。\n"
+    )
     (root / "排障.md").write_text("# 生成账单排查手册\n账单生成超过30分钟时核对队列与下游超时。\n")
     store = Knowledge(root, tmp_path / "state")
     assert store.search("加解密 SensitiveEncrypt")["matches"][0]["path"] == "PII.md"
@@ -89,7 +94,9 @@ def test_retrieval_config_roundtrip_and_revision(tmp_path, monkeypatch):
     from devpilot.knowledge.retrieval import load_config, save_config
 
     current = load_config("测试公司")
-    assert current["retrieval"]["mode"] == "lexical" and current["retrieval"]["coverage_floor"] == 0.5
+    assert (
+        current["retrieval"]["mode"] == "lexical" and current["retrieval"]["coverage_floor"] == 0.5
+    )
     saved = save_config("测试公司", {"coverage_floor": 0.7, "top_k": 5}, current["revision"])
     assert saved["retrieval"]["coverage_floor"] == 0.7 and saved["retrieval"]["top_k"] == 5
     assert saved["revision"] != current["revision"]
@@ -97,7 +104,9 @@ def test_retrieval_config_roundtrip_and_revision(tmp_path, monkeypatch):
         save_config("测试公司", {"mode": "bogus"}, saved["revision"])
     with pytest.raises(ValueError):
         save_config("测试公司", {"fusion": "bogus"}, saved["revision"])
-    hybrid = save_config("测试公司", {"mode": "hybrid_rerank", "dense_min_similarity": 0.6}, saved["revision"])
+    hybrid = save_config(
+        "测试公司", {"mode": "hybrid_rerank", "dense_min_similarity": 0.6}, saved["revision"]
+    )
     assert hybrid["retrieval"]["mode"] == "hybrid_rerank"
     assert hybrid["retrieval"]["dense_min_similarity"] == 0.6
     with pytest.raises(ValueError):
@@ -135,7 +144,10 @@ def test_retrieval_config_migrates_from_jobs_store(tmp_path, monkeypatch):
 
     jobs = Jobs(tmp_path / "queue")
     with sqlite3.connect(jobs.path) as db:
-        db.execute("INSERT INTO company_retrieval VALUES('测试公司',?)", (json.dumps({"coverage_floor": 0.8}),))
+        db.execute(
+            "INSERT INTO company_retrieval VALUES('测试公司',?)",
+            (json.dumps({"coverage_floor": 0.8}),),
+        )
     from devpilot.knowledge.retrieval import load_config
 
     assert load_config("测试公司")["retrieval"]["coverage_floor"] == 0.8

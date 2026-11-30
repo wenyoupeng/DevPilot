@@ -84,12 +84,18 @@ def knowledge_remotes(repository):
         if not isinstance(data, dict):
             raise ValueError("KNOWLEDGE_REMOTES must be a JSON object")
         values = data.get(repository, [])
-        if not isinstance(values, list) or not all(isinstance(item, str) and item for item in values):
+        if not isinstance(values, list) or not all(
+            isinstance(item, str) and item for item in values
+        ):
             raise ValueError("Invalid remote allowlist for " + repository)
         return set(values)
     primary = knowledge_remote(repository)
     if primary.startswith("git@example.com:"):
-        return {primary, primary.replace("git@example.com:", "https://example.com/").replace(".git", "") + ".git"}
+        return {
+            primary,
+            primary.replace("git@example.com:", "https://example.com/").replace(".git", "")
+            + ".git",
+        }
     return {primary}
 
 

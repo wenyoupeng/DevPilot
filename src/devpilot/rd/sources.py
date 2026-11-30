@@ -36,12 +36,20 @@ def _git() -> str:
 
 
 def _run(args: list[str], timeout: int) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run([_git(), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False)
+    return subprocess.run(
+        [_git(), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=timeout,
+        check=False,
+    )
 
 
 def _redact(text: str) -> str:
     text = re.sub(r"(?i)(https?|ssh|git)://[^\s/@]+:[^\s/@]+@", r"\1://<redacted>@", text)
-    return re.sub(r"(?i)(password|token|secret|authorization)\s*[=:]\s*[^\s]+", r"\1=<redacted>", text)
+    return re.sub(
+        r"(?i)(password|token|secret|authorization)\s*[=:]\s*[^\s]+", r"\1=<redacted>", text
+    )
 
 
 def _detail(result: subprocess.CompletedProcess[bytes]) -> str:
@@ -57,19 +65,34 @@ def _failed(label: str, result: subprocess.CompletedProcess[bytes]) -> RuntimeEr
 def _valid_branch(value: object) -> bool:
     if not isinstance(value, str) or not value or len(value) > 255:
         return False
-    if value.startswith(("-", "/")) or value.endswith("/") or ".." in value or "@{" in value or "//" in value:
+    if (
+        value.startswith(("-", "/"))
+        or value.endswith("/")
+        or ".." in value
+        or "@{" in value
+        or "//" in value
+    ):
         return False
     if any(char in _BAD_REF_CHARS or ord(char) < 32 for char in value):
         return False
     if not re.fullmatch(r"[A-Za-z0-9._/-]+", value):
         return False
     parts = value.split("/")
-    return bool(parts) and not any(not part or part in {".", ".."} or part.endswith((".", ".lock")) for part in parts)
+    return bool(parts) and not any(
+        not part or part in {".", ".."} or part.endswith((".", ".lock")) for part in parts
+    )
 
 
 def _refs(path: Path, prefix: str, strip: int, timeout: int = 20) -> dict[str, str]:
     result = _run(
-        ["-C", str(path), "for-each-ref", f"--format=%(refname:strip={strip})%09%(objectname)", prefix], timeout
+        [
+            "-C",
+            str(path),
+            "for-each-ref",
+            f"--format=%(refname:strip={strip})%09%(objectname)",
+            prefix,
+        ],
+        timeout,
     )
     if result.returncode != 0:
         raise _failed("读取项目分支失败", result)
@@ -130,7 +153,9 @@ def clone_branch_info(path: Path) -> dict:
             "error": str(error)[:500],
         }
     names = sorted(set(remote) | set(local))
-    default = head if head in names else current if current in names else (names[0] if names else None)
+    default = (
+        head if head in names else current if current in names else (names[0] if names else None)
+    )
     return {
         "status": "available" if names else "empty",
         "empty": not names,
@@ -171,7 +196,9 @@ def materialize_clone_branches(path: Path, timeout: int = 60) -> dict:
             raise _failed("切换项目默认分支失败", result)
         current = default
     if previous != current and previous in remote:
-        result = _run(["-C", str(path), "update-ref", "refs/heads/" + previous, remote[previous]], timeout)
+        result = _run(
+            ["-C", str(path), "update-ref", "refs/heads/" + previous, remote[previous]], timeout
+        )
         if result.returncode != 0:
             raise _failed("写入项目分支失败", result)
     result = _run(["-C", str(path), "reset", "--hard", remote[default]], timeout)
@@ -182,13 +209,24 @@ def materialize_clone_branches(path: Path, timeout: int = 60) -> dict:
             result = _run(["-C", str(path), "update-ref", "-d", "refs/heads/" + name], timeout)
             if result.returncode != 0:
                 raise _failed("清理已删除分支失败", result)
-    _run(["-C", str(path), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + default], timeout)
+    _run(
+        [
+            "-C",
+            str(path),
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/" + default,
+        ],
+        timeout,
+    )
     info = clone_branch_info(path)
     info["default_branch"] = default
     return info
 
 
-def ensure_clone(sources_root: Path, project_id: str, url: str, remote: dict | None, timeout: int = 240) -> bool:
+def ensure_clone(
+    sources_root: Path, project_id: str, url: str, remote: dict | None, timeout: int = 240
+) -> bool:
     """Clone url into sources_root/<project_id>; return True when a clone was made."""
     if os.sep in project_id or ".." in project_id or not project_id:
         raise ValueError("项目标识无效")
@@ -230,7 +268,13 @@ def probe_remote(url: str, remote: dict | None, timeout: int = 30) -> dict:
     try:
         result = _run(command, timeout)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "empty": False, "branches": [], "default_branch": None, "error": "连接仓库超时"}
+        return {
+            "ok": False,
+            "empty": False,
+            "branches": [],
+            "default_branch": None,
+            "error": "连接仓库超时",
+        }
     if result.returncode != 0:
         return {
             "ok": False,
@@ -254,7 +298,13 @@ def probe_remote(url: str, remote: dict | None, timeout: int = 30) -> dict:
                 branches.add(branch)
     if default not in branches:
         default = default if default in branches else None
-    return {"ok": True, "empty": not branches, "branches": sorted(branches), "default_branch": default, "error": ""}
+    return {
+        "ok": True,
+        "empty": not branches,
+        "branches": sorted(branches),
+        "default_branch": default,
+        "error": "",
+    }
 
 
 def ssh_remote(candidates) -> str | None:

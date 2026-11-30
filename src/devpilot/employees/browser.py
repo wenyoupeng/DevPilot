@@ -87,7 +87,9 @@ _TAIL = re.compile(
 # Server-driven bounce: toUrl keeps pointing back at this same login URL, which reloads
 # the page every few seconds and makes the QR unscannable. Navigate only when the target
 # actually resolves to a different URL; a same-URL bounce becomes a no-op.
-_REDIRECT = re.compile(r'window\.location\.href\s*=\s*(?P<a>[$A-Za-z_][\w$]*)\.toUrl\s*\|\|\s*["\']/["\']')
+_REDIRECT = re.compile(
+    r'window\.location\.href\s*=\s*(?P<a>[$A-Za-z_][\w$]*)\.toUrl\s*\|\|\s*["\']/["\']'
+)
 # Limit-dialog onHide reloads the page; with the reload the same dialog reappears and
 # the page loops every few seconds. The dialog may still hide via its callback — keep
 # that branch, void only the reload fallback.
@@ -113,7 +115,9 @@ def login_script(source):
         return f'{f}&&"function"==typeof {f}?{f}():void 0'
 
     patched = _ONHIDE_RELOAD.sub(onhide, source)
-    return _REDIRECT.sub(safe, _TAIL.sub("void 0", _FALLBACK.sub("void 0", _DISPATCH.sub("void 0", patched))))
+    return _REDIRECT.sub(
+        safe, _TAIL.sub("void 0", _FALLBACK.sub("void 0", _DISPATCH.sub("void 0", patched)))
+    )
 
 
 # Authentication bootstrap, not a whole passport prefix. Extend only from observed official login calls.
@@ -134,7 +138,9 @@ def browser_allowed(url, method):
         valid = p.scheme == "https" and p.port in (None, 443) and not p.username and not p.password
     except ValueError:
         return False
-    if not valid or not any(host == d or host.endswith("." + d) for d in ("zhipin.com", "bosszhipin.com", "zhipin.cn")):
+    if not valid or not any(
+        host == d or host.endswith("." + d) for d in ("zhipin.com", "bosszhipin.com", "zhipin.cn")
+    ):
         return False
     if method not in ("GET", "POST", "HEAD", "OPTIONS"):
         return False
@@ -173,7 +179,9 @@ async def prepare_browser(context, boss):
                 return await r.fulfill(status=status, headers=headers, body=body)
             try:
                 response = await r.fetch(
-                    timeout=15000, max_redirects=0, headers={**request.headers, "accept-encoding": "gzip"}
+                    timeout=15000,
+                    max_redirects=0,
+                    headers={**request.headers, "accept-encoding": "gzip"},
                 )
                 body = await response.body()
                 body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
@@ -210,7 +218,9 @@ async def prepare_browser(context, boss):
                 return await r.fulfill(status=status, headers=headers, body=body)
             try:
                 response = await r.fetch(
-                    timeout=20000, max_redirects=0, headers={**request.headers, "accept-encoding": "gzip"}
+                    timeout=20000,
+                    max_redirects=0,
+                    headers={**request.headers, "accept-encoding": "gzip"},
                 )
                 body = await response.body()
                 body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
@@ -235,12 +245,16 @@ async def prepare_browser(context, boss):
         ):
             try:
                 response = await r.fetch(
-                    timeout=15000, max_redirects=0, headers={**request.headers, "accept-encoding": "gzip"}
+                    timeout=15000,
+                    max_redirects=0,
+                    headers={**request.headers, "accept-encoding": "gzip"},
                 )
                 length = response.headers.get("content-length", "0")
                 if response.status == 200 and length.isdigit() and int(length) <= 3 * 1024 * 1024:
                     body = await response.body()
-                    body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
+                    body = maybe_decode(
+                        body, (response.headers.get("content-encoding") or "").lower()
+                    )
                     if 0 < len(body) <= 3 * 1024 * 1024:
                         try:
                             text = body.decode("utf-8")
@@ -253,7 +267,9 @@ async def prepare_browser(context, boss):
                                 for k, v in response.headers.items()
                                 if k.lower() not in ("content-length", "content-encoding", "etag")
                             }
-                            return await r.fulfill(status=response.status, headers=headers, body=patched)
+                            return await r.fulfill(
+                                status=response.status, headers=headers, body=patched
+                            )
                 return await r.fulfill(response=response)
             except Exception:
                 try:

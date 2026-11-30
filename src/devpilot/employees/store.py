@@ -44,19 +44,43 @@ def parameters(body):
         "博士",
     ):
         raise ValueError("学历筛选无效")
-    if experience not in ("不限", "经验不限", "在校/应届", "1年以内", "1-3年", "3-5年", "5-10年", "10年以上"):
+    if experience not in (
+        "不限",
+        "经验不限",
+        "在校/应届",
+        "1年以内",
+        "1-3年",
+        "3-5年",
+        "5-10年",
+        "10年以上",
+    ):
         raise ValueError("经验筛选无效")
     values = {}
-    for field, default, upper in [("limit", 20, 50), ("salary_min", 0, 300), ("salary_max", 0, 300)]:
+    for field, default, upper in [
+        ("limit", 20, 50),
+        ("salary_min", 0, 300),
+        ("salary_max", 0, 300),
+    ]:
         value = body.get(field, default)
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= upper:
             raise ValueError("数量或薪资参数无效")
         values[field] = value
     if not values["limit"]:
         raise ValueError("采集数量至少1条")
-    if values["salary_min"] and values["salary_max"] and values["salary_min"] > values["salary_max"]:
+    if (
+        values["salary_min"]
+        and values["salary_max"]
+        and values["salary_min"] > values["salary_max"]
+    ):
         raise ValueError("薪资下限不能高于上限")
-    return dict(keyword=keyword, employee=employee, city=city, degree=degree, experience=experience, **values)
+    return dict(
+        keyword=keyword,
+        employee=employee,
+        city=city,
+        degree=degree,
+        experience=experience,
+        **values,
+    )
 
 
 def configuration(body):
@@ -82,12 +106,21 @@ def configuration(body):
     profile = str(body.get("profile", "")).strip()
     if len(profile) > 1000 or any(ord(c) < 32 and c not in "\n\t" for c in profile):
         raise ValueError("求职者画像限1000个普通字符")
-    return dict(checked, enabled=bool(body.get("enabled", True)), time=moment, keywords=seen, profile=profile)
+    return dict(
+        checked,
+        enabled=bool(body.get("enabled", True)),
+        time=moment,
+        keywords=seen,
+        profile=profile,
+    )
 
 
 class Tasks:
     def __init__(self, root=None):
-        self.root = Path(root or data_path("EMPLOYEE_QUEUE", "/var/lib/devpilot/employees", "/var/lib/kb-employees"))
+        self.root = Path(
+            root
+            or data_path("EMPLOYEE_QUEUE", "/var/lib/devpilot/employees", "/var/lib/kb-employees")
+        )
         if self.root.is_symlink():
             raise ValueError("Invalid employee queue")
         self.root.mkdir(mode=0o2770, parents=True, exist_ok=True)
@@ -124,7 +157,19 @@ class Tasks:
 
     @staticmethod
     def public(row):
-        out = {k: row[k] for k in ("id", "company", "owner", "status", "created", "updated", "message", "progress")}
+        out = {
+            k: row[k]
+            for k in (
+                "id",
+                "company",
+                "owner",
+                "status",
+                "created",
+                "updated",
+                "message",
+                "progress",
+            )
+        }
         out["parameters"] = json.loads(row["parameters"])
         out["has_qr"] = bool(row["qr"])
         out["has_result"] = bool(row["result"])
@@ -141,7 +186,8 @@ class Tasks:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute(
-                "SELECT * FROM tasks WHERE company=? AND owner=? AND request_id=?", (company, owner, rid)
+                "SELECT * FROM tasks WHERE company=? AND owner=? AND request_id=?",
+                (company, owner, rid),
             ).fetchone()
             if old:
                 if json.loads(old["parameters"]) != params:
@@ -176,10 +222,14 @@ class Tasks:
     def listing(self, company, owner):
         with self.db() as db:
             rows = db.execute(
-                "SELECT * FROM tasks WHERE company=? AND owner=? ORDER BY created DESC LIMIT 50", (company, owner)
+                "SELECT * FROM tasks WHERE company=? AND owner=? ORDER BY created DESC LIMIT 50",
+                (company, owner),
             ).fetchall()
             beat = db.execute("SELECT observed FROM heartbeat WHERE id=1").fetchone()
-        return {"tasks": [self.public(r) for r in rows], "worker_online": bool(beat and time.time() - beat[0] < 90)}
+        return {
+            "tasks": [self.public(r) for r in rows],
+            "worker_online": bool(beat and time.time() - beat[0] < 90),
+        }
 
     def row(self, ident, company=None, owner=None):
         if not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{24}", ident):
@@ -205,7 +255,10 @@ class Tasks:
                     (time.time(), ident, company, owner),
                 )
             elif command == "check" and row["status"] == "needs_login":
-                db.execute("UPDATE tasks SET check_login=check_login+1 WHERE id=? AND status='needs_login'", (ident,))
+                db.execute(
+                    "UPDATE tasks SET check_login=check_login+1 WHERE id=? AND status='needs_login'",
+                    (ident,),
+                )
             else:
                 raise ValueError("当前状态不能执行此操作")
         return self.public(self.row(ident))
@@ -215,7 +268,8 @@ class Tasks:
             raise ValueError("员工不存在")
         with self.db() as db:
             row = db.execute(
-                "SELECT payload FROM configs WHERE company=? AND owner=? AND employee=?", (company, owner, employee)
+                "SELECT payload FROM configs WHERE company=? AND owner=? AND employee=?",
+                (company, owner, employee),
             ).fetchone()
         saved = json.loads(row["payload"]) if row else {}
         merged = configuration(saved)
@@ -228,7 +282,10 @@ class Tasks:
         employee = body.get("employee", "boss_jobs") if isinstance(body, dict) else "boss_jobs"
         if employee not in EMPLOYEES:
             raise ValueError("员工不存在")
-        merged = {**self.config(company, owner, employee), **configuration(dict(body, employee=employee))}
+        merged = {
+            **self.config(company, owner, employee),
+            **configuration(dict(body, employee=employee)),
+        }
         with self.db() as db:
             db.execute(
                 "INSERT OR REPLACE INTO configs(company,owner,employee,payload) VALUES(?,?,?,?)",
@@ -242,7 +299,8 @@ class Tasks:
             return
         with self.db() as db:
             row = db.execute(
-                "SELECT payload FROM configs WHERE company=? AND owner=? AND employee=?", (company, owner, employee)
+                "SELECT payload FROM configs WHERE company=? AND owner=? AND employee=?",
+                (company, owner, employee),
             ).fetchone()
             payload = json.loads(row["payload"]) if row else configuration({})
             payload.update(allowed)
@@ -260,7 +318,11 @@ class Tasks:
                 p = json.loads(row["payload"])
             except ValueError:
                 continue
-            if p.get("enabled") and p.get("time", "99:99") <= hour_minute and p.get("last_run") != today:
+            if (
+                p.get("enabled")
+                and p.get("time", "99:99") <= hour_minute
+                and p.get("last_run") != today
+            ):
                 out.append((row["company"], row["owner"], row["employee"], p))
         return out
 
@@ -278,7 +340,9 @@ class Tasks:
     def take(self):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM tasks WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT * FROM tasks WHERE status='queued' ORDER BY created LIMIT 1"
+            ).fetchone()
             if row:
                 db.execute(
                     "UPDATE tasks SET status='running',message='检查站点访问规则',updated=? WHERE id=?",
@@ -343,6 +407,9 @@ class Tasks:
             p = json.loads(prior["parameters"])
             p.pop("limit", None)
             p.pop("employee", None)
-            if p == params and dt.datetime.fromtimestamp(prior["created"], zone).date() == yesterday:
+            if (
+                p == params
+                and dt.datetime.fromtimestamp(prior["created"], zone).date() == yesterday
+            ):
                 return json.loads(prior["result"])["jobs"]
         return None

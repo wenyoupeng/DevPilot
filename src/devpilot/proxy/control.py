@@ -22,7 +22,9 @@ import yaml
 from devpilot.config import setting
 
 CONFIG_DIR = Path(
-    os.environ.get("DEVPILOT_PROXY_DIR", os.environ.get("WEN_PROXY_DIR", str(Path.home() / ".config/mihomo")))
+    os.environ.get(
+        "DEVPILOT_PROXY_DIR", os.environ.get("WEN_PROXY_DIR", str(Path.home() / ".config/mihomo"))
+    )
 )
 CONFIG = CONFIG_DIR / "config.yaml"
 EXTRA = CONFIG_DIR / "devpilot-extra-proxies.yaml"
@@ -54,11 +56,19 @@ def _controller(method, path, body=None, timeout=10):
     config = _read_config()
     host = config.get("external-controller", "")
     secret = config.get("secret", "")
-    if not isinstance(host, str) or not host.startswith("127.0.0.1:") or not isinstance(secret, str) or not secret:
+    if (
+        not isinstance(host, str)
+        or not host.startswith("127.0.0.1:")
+        or not isinstance(secret, str)
+        or not secret
+    ):
         raise ValueError("代理控制服务不可用")
     with httpx.Client(trust_env=False, follow_redirects=False, timeout=timeout) as client:
         response = client.request(
-            method, "http://" + host + path, headers={"Authorization": "Bearer " + secret}, json=body
+            method,
+            "http://" + host + path,
+            headers={"Authorization": "Bearer " + secret},
+            json=body,
         )
         response.raise_for_status()
         return response.json() if response.content else {}
@@ -69,7 +79,13 @@ def _fetch(url):
         raise ValueError("订阅地址格式无效")
     try:
         u = urlsplit(url)
-        if u.scheme != "https" or not u.hostname or u.username is not None or u.password is not None or u.fragment:
+        if (
+            u.scheme != "https"
+            or not u.hostname
+            or u.username is not None
+            or u.password is not None
+            or u.fragment
+        ):
             raise ValueError()
         host = u.hostname.encode("idna").decode("ascii")
         port = u.port or 443
@@ -78,10 +94,14 @@ def _fetch(url):
         if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
             raise ValueError()
         ip = sorted(ips, key=lambda x: (x.version, str(x)))[0]
-        netloc = ("[" + str(ip) + "]" if ip.version == 6 else str(ip)) + ((":" + str(port)) if port != 443 else "")
+        netloc = ("[" + str(ip) + "]" if ip.version == 6 else str(ip)) + (
+            (":" + str(port)) if port != 443 else ""
+        )
         target = urlunsplit(("https", netloc, u.path or "/", u.query, ""))
         authority = host + ((":" + str(port)) if port != 443 else "")
-        with httpx.Client(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(20, connect=10)) as client:
+        with httpx.Client(
+            trust_env=False, follow_redirects=False, timeout=httpx.Timeout(20, connect=10)
+        ) as client:
             with client.stream(
                 "GET",
                 target,
@@ -111,7 +131,15 @@ def _fetch(url):
                 raise ValueError()
             names.add(node["name"])
         return bytes(raw), len(nodes)
-    except (ValueError, UnicodeError, TypeError, KeyError, socket.gaierror, httpx.HTTPError, yaml.YAMLError):
+    except (
+        ValueError,
+        UnicodeError,
+        TypeError,
+        KeyError,
+        socket.gaierror,
+        httpx.HTTPError,
+        yaml.YAMLError,
+    ):
         raise ValueError("订阅读取失败，请检查地址、网络和订阅格式") from None
 
 
@@ -174,7 +202,9 @@ def recover_pending():
         extra, urlfile = _legacy_extra(), _legacy_urlfile()
     else:
         return
-    if MARKER.is_symlink() or any(p.is_symlink() for p in (BACKUP_CONFIG, BACKUP_EXTRA, BACKUP_URL)):
+    if MARKER.is_symlink() or any(
+        p.is_symlink() for p in (BACKUP_CONFIG, BACKUP_EXTRA, BACKUP_URL)
+    ):
         raise ValueError("代理恢复文件无效")
     try:
         record = json.loads(MARKER.read_text(encoding="utf-8"))
@@ -207,7 +237,11 @@ def install_subscription(url=None):
         config = _read_config()
         providers = config.setdefault("proxy-providers", {})
         groups = config.setdefault("proxy-groups", [])
-        if not isinstance(providers, dict) or not isinstance(groups, list) or "subscription" not in providers:
+        if (
+            not isinstance(providers, dict)
+            or not isinstance(groups, list)
+            or "subscription" not in providers
+        ):
             raise ValueError("现有代理配置不兼容")
         configured = URLFILE.exists() or legacy_urlfile.exists()
         if PROVIDER in providers and not configured:
@@ -219,17 +253,37 @@ def install_subscription(url=None):
             "type": "file",
             "path": str(EXTRA),
             "override": {"additional-prefix": PREFIX},
-            "health-check": {"enable": True, "url": TEST_URL, "interval": 300, "timeout": 5000, "lazy": False},
+            "health-check": {
+                "enable": True,
+                "url": TEST_URL,
+                "interval": 300,
+                "timeout": 5000,
+                "lazy": False,
+            },
         }
-        groups[:] = [g for g in groups if not isinstance(g, dict) or g.get("name") not in {GROUP, LEGACY_GROUP}]
-        groups.insert(0, {"name": GROUP, "type": "select", "proxies": ["PREFERRED"], "use": ["subscription", PROVIDER]})
+        groups[:] = [
+            g
+            for g in groups
+            if not isinstance(g, dict) or g.get("name") not in {GROUP, LEGACY_GROUP}
+        ]
+        groups.insert(
+            0,
+            {
+                "name": GROUP,
+                "type": "select",
+                "proxies": ["PREFERRED"],
+                "use": ["subscription", PROVIDER],
+            },
+        )
         rules = config.get("rules")
         if not isinstance(rules, list) or not any(
             x in ("MATCH,PREFERRED", "MATCH," + GROUP, "MATCH," + LEGACY_GROUP) for x in rules
         ):
             raise ValueError("现有代理规则不兼容")
         config["rules"] = [
-            "MATCH," + GROUP if x in ("MATCH,PREFERRED", "MATCH," + GROUP, "MATCH," + LEGACY_GROUP) else x
+            "MATCH," + GROUP
+            if x in ("MATCH,PREFERRED", "MATCH," + GROUP, "MATCH," + LEGACY_GROUP)
+            else x
             for x in rules
         ]
         config.setdefault("profile", {})["store-selected"] = True
@@ -247,11 +301,20 @@ def install_subscription(url=None):
             candidate_provider.chmod(0o600)
             config["proxy-providers"][PROVIDER]["path"] = str(candidate_provider)
             candidate = Path(folder) / "config.yaml"
-            candidate.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            candidate.write_text(
+                yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
+            )
             candidate.chmod(0o600)
             try:
                 check = subprocess.run(
-                    [str(Path.home() / ".local/bin/mihomo"), "-t", "-d", str(CONFIG_DIR), "-f", str(candidate)],
+                    [
+                        str(Path.home() / ".local/bin/mihomo"),
+                        "-t",
+                        "-d",
+                        str(CONFIG_DIR),
+                        "-f",
+                        str(candidate),
+                    ],
                     capture_output=True,
                     timeout=30,
                 )
@@ -264,7 +327,10 @@ def install_subscription(url=None):
             _write(BACKUP_EXTRA, old_extra)
         if old_url is not None:
             _write(BACKUP_URL, old_url)
-        _write(MARKER, json.dumps({"extra": old_extra is not None, "url": old_url is not None}).encode())
+        _write(
+            MARKER,
+            json.dumps({"extra": old_extra is not None, "url": old_url is not None}).encode(),
+        )
         try:
             _write(EXTRA, raw)
             _write(CONFIG, data)
@@ -289,7 +355,11 @@ def status():
         providers = _controller("GET", "/providers/proxies").get("providers", {})
         proxies = _controller("GET", "/proxies").get("proxies", {})
         result = []
-        extra_provider = PROVIDER if PROVIDER in providers or LEGACY_PROVIDER not in providers else LEGACY_PROVIDER
+        extra_provider = (
+            PROVIDER
+            if PROVIDER in providers or LEGACY_PROVIDER not in providers
+            else LEGACY_PROVIDER
+        )
         for provider, label in [("subscription", "原订阅"), (extra_provider, "新订阅")]:
             for node in (providers.get(provider, {}) or {}).get("proxies", []):
                 name = node.get("name")
@@ -355,7 +425,11 @@ def measure():
                 measurement["total"] = len(nodes)
 
             providers = _controller("GET", "/providers/proxies").get("providers", {})
-            extra_provider = PROVIDER if PROVIDER in providers or LEGACY_PROVIDER not in providers else LEGACY_PROVIDER
+            extra_provider = (
+                PROVIDER
+                if PROVIDER in providers or LEGACY_PROVIDER not in providers
+                else LEGACY_PROVIDER
+            )
 
             def one(node):
                 provider = "subscription" if node["source"] == "原订阅" else extra_provider
@@ -393,7 +467,9 @@ def measure():
 def peer_allowed(conn):
     import pwd
 
-    _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
+    _, uid, _ = struct.unpack(
+        "3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+    )
     return uid in (0, pwd.getpwnam(setting("SERVICE_USER", "devpilot")).pw_uid)
 
 

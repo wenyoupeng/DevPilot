@@ -96,7 +96,10 @@ def compare(prev_rows, rows):
         "paired": len(pairs),
         "rank_improved": sum(1 for a, b in hit_pairs if improved(a, b)),
         "rank_regressed": sum(1 for a, b in hit_pairs if regressed(a, b)),
-        "recall@1_diff_ci95": [round(diffs[int(0.025 * len(diffs))], 3), round(diffs[int(0.975 * len(diffs))], 3)],
+        "recall@1_diff_ci95": [
+            round(diffs[int(0.025 * len(diffs))], 3),
+            round(diffs[int(0.975 * len(diffs))], 3),
+        ],
     }
 
 
@@ -110,10 +113,13 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--compare", help="上一次 --out 结果文件，输出配对对比")
     parser.add_argument(
-        "--build-index", action="store_true", help="先在临时 KB_STATE 下给知识库副本建向量索引（混合检索首次运行需要）"
+        "--build-index",
+        action="store_true",
+        help="先在临时 KB_STATE 下给知识库副本建向量索引（混合检索首次运行需要）",
     )
     parser.add_argument(
-        "--config", help='检索配置 JSON 文件，如 {"mode": "hybrid", "rrf_k": 10}；不传则用代码默认值（lexical）'
+        "--config",
+        help='检索配置 JSON 文件，如 {"mode": "hybrid", "rrf_k": 10}；不传则用代码默认值（lexical）',
     )
     args = parser.parse_args()
     sys.path.insert(0, args.src)
@@ -138,7 +144,9 @@ def main():
             continue
         started = time.perf_counter()
         try:
-            result = kb.search(case["query"], args.limit, case.get("project", ""), case.get("doc_type", ""), config)
+            result = kb.search(
+                case["query"], args.limit, case.get("project", ""), case.get("doc_type", ""), config
+            )
             error = ""
         except ValueError as exc:
             result, error = None, str(exc)
@@ -177,7 +185,8 @@ def main():
 
     summary["config"] = config
     summary["modes"] = {
-        k: sum(1 for r in rows if r.get("mode") == k) for k in sorted({r.get("mode", "") for r in rows})
+        k: sum(1 for r in rows if r.get("mode") == k)
+        for k in sorted({r.get("mode", "") for r in rows})
     }
     m = summary
     print(
@@ -187,7 +196,9 @@ def main():
         + json.dumps(m["modes"], ensure_ascii=False)
     )
     if m["modes"].get("fallback_lexical"):
-        print("警告：有题目混合检索失败、降级成了纯关键词检索，这组结果不能代表配置效果，先检查向量索引和百炼 Key。")
+        print(
+            "警告：有题目混合检索失败、降级成了纯关键词检索，这组结果不能代表配置效果，先检查向量索引和百炼 Key。"
+        )
     print(
         f"命中题 {m['n_hits']}：R@1={m['recall@1']:.3f} R@3={m['recall@3']:.3f} "
         f"R@5={m['recall@5']:.3f} MRR={m['mrr']:.3f} nDCG@5={m['ndcg@5']:.3f} "
@@ -214,10 +225,13 @@ def main():
     misses = [r for r in hits if r["rank"] == 0 or r["rank"] > 3]
     print(f"排名>3或未命中：{len(misses)}")
     for r in misses:
-        print(f"  {r['id']} {r['qtype']} rank={r['rank']} | {r['query'][:50]} | top1={(r['top3'] or [''])[0]}")
+        print(
+            f"  {r['id']} {r['qtype']} rank={r['rank']} | {r['query'][:50]} | top1={(r['top3'] or [''])[0]}"
+        )
     if args.out:
         Path(args.out).write_text(
-            json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8"
+            json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=1),
+            encoding="utf-8",
         )
 
 

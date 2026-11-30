@@ -15,12 +15,19 @@ os.environ["KB_STATE"] = f"{ROOT}/state"
 os.environ["KB_AI_QUEUE"] = f"{ROOT}/queue"
 if "KB_EVAL_BAILIAN_KEY" not in os.environ:  # 只读入环境变量，不打印
     os.environ["KB_EVAL_BAILIAN_KEY"] = (
-        open("/var/lib/kb-eval/work/.env").read().split("DASHSCOPE_API_KEY=")[1].split("\n")[0].strip()
+        open("/var/lib/kb-eval/work/.env")
+        .read()
+        .split("DASHSCOPE_API_KEY=")[1]
+        .split("\n")[0]
+        .strip()
     )
 sys.path.insert(0, f"{ROOT}/src_e2e/src")
 logging.disable(logging.WARNING)
 
-RUNS = {"base": f"{ROOT}/results/qa_e2e_base.json", "fullans": f"{ROOT}/results/qa_e2e_fullans.json"}
+RUNS = {
+    "base": f"{ROOT}/results/qa_e2e_base.json",
+    "fullans": f"{ROOT}/results/qa_e2e_fullans.json",
+}
 CFG = {
     "mode": "hybrid_rerank",
     "rrf_k": 60,
@@ -53,7 +60,9 @@ PHRASES = [
 LV = ["high", "medium", "low"]
 
 # ---------- 1. 检索信号（只跑检索，结果缓存） ----------
-items = {it["id"]: it for it in json.load(open(f"{ROOT}/问答题集-v1.json", encoding="utf-8"))["items"]}
+items = {
+    it["id"]: it for it in json.load(open(f"{ROOT}/问答题集-v1.json", encoding="utf-8"))["items"]
+}
 if os.path.exists(CACHE):
     ret = json.load(open(CACHE, encoding="utf-8"))
 else:
@@ -66,7 +75,8 @@ else:
         ret[qid] = {
             "mode": r["retrieval_mode"],
             "matches": [
-                {k: m.get(k) for k in ("path", "score", "similarity", "coverage", "legs")} for m in r["matches"]
+                {k: m.get(k) for k in ("path", "score", "similarity", "coverage", "legs")}
+                for m in r["matches"]
             ],
         }
     json.dump(ret, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -111,7 +121,9 @@ def rows_of(run):
 
 
 rows = rows_of("base") + rows_of("fullans")
-print(f"重跑检索与评测时来源列表完全一致：{sum(r['same_sources'] for r in rows) // 2}/30（不一致说明检索端有波动）")
+print(
+    f"重跑检索与评测时来源列表完全一致：{sum(r['same_sources'] for r in rows) // 2}/30（不一致说明检索端有波动）"
+)
 
 
 def auc(pos, neg):  # 概率 P(pos > neg)，平局记 0.5
@@ -146,7 +158,10 @@ for run in RUNS:
     notfull = [r for r in R if r["label"] == "answerable" and (r["coverage"] or 0) < 1]
     print(f"  [{run}] 信号: 能答+部分 vs 不能答 | 能答题全中 vs 未全中")
     for k in sig:
-        a1, a2 = auc([r[k] for r in ans], [r[k] for r in un]), auc([r[k] for r in full], [r[k] for r in notfull])
+        a1, a2 = (
+            auc([r[k] for r in ans], [r[k] for r in un]),
+            auc([r[k] for r in full], [r[k] for r in notfull]),
+        )
         print(f"    {k:<12} {a1:.2f} | {a2:.2f}" if a2 is not None else f"    {k:<12} {a1:.2f} | -")
 
 
@@ -171,9 +186,13 @@ Ts = sorted({round(r["top1"], 4) for r in rows}) + [0.0]
 best = None
 for T, M, P in itertools.product(Ts, range(0, 4), range(1, 8)):
     pred = [rule(r, T, M, P) for r in rows]
-    acc = sum(p == target(r) for p, r in zip(pred, rows))
-    un_low = sum(p == "low" for p, r in zip(pred, rows) if r["label"] == "unanswerable")
-    ans_low = sum(p == "low" for p, r in zip(pred, rows) if r["label"] != "unanswerable")
+    acc = sum(p == target(r) for p, r in zip(pred, rows, strict=False))
+    un_low = sum(
+        p == "low" for p, r in zip(pred, rows, strict=False) if r["label"] == "unanswerable"
+    )
+    ans_low = sum(
+        p == "low" for p, r in zip(pred, rows, strict=False) if r["label"] != "unanswerable"
+    )
     key = (un_low - ans_low, acc, -T)  # 先保证不能答落 low、能答不误落 low，再看总体吻合
     if best is None or key > best[0]:
         best = (key, T, M, P)
@@ -194,7 +213,10 @@ for run in RUNS:
     )
     print("   标签          high medium low")
     for line in ("answerable", "partial", "unanswerable"):
-        print(f"   {line:<13}" + "".join(f"{sum(r['new'] == v for r in R if r['label'] == line):>5}" for v in LV))
+        print(
+            f"   {line:<13}"
+            + "".join(f"{sum(r['new'] == v for r in R if r['label'] == line):>5}" for v in LV)
+        )
     print(
         "   各级平均要点覆盖（能答+部分）："
         + "，".join(
@@ -219,4 +241,9 @@ for run in RUNS:
         )
     )
 
-json.dump(rows, open(f"{ROOT}/results/conf_eval_rows.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+json.dump(
+    rows,
+    open(f"{ROOT}/results/conf_eval_rows.json", "w", encoding="utf-8"),
+    ensure_ascii=False,
+    indent=1,
+)

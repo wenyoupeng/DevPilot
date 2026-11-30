@@ -7,7 +7,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-posix = pytest.mark.skipif(os.name != "posix", reason="server runtime requires POSIX filesystem APIs")
+posix = pytest.mark.skipif(
+    os.name != "posix", reason="server runtime requires POSIX filesystem APIs"
+)
 
 from devpilot.employees.boss import Boss, EndpointPolicy, SitePolicy, Verification
 from devpilot.employees.report import build, clean_row, matches, salary
@@ -154,7 +156,9 @@ async def test_complete_collection_uses_fresh_list_credentials_and_deduplicates(
     from devpilot.employees.boss import DETAIL, LIST
 
     tasks = Tasks(tmp_path / "queue")
-    tasks.submit("personal", "alice", {"keyword": "Agent", "request_id": "synthetic-1234", "limit": 2})
+    tasks.submit(
+        "personal", "alice", {"keyword": "Agent", "request_id": "synthetic-1234", "limit": 2}
+    )
     row = tasks.take()
     job = {
         "jobName": "Agent开发",
@@ -182,9 +186,13 @@ async def test_complete_collection_uses_fresh_list_credentials_and_deduplicates(
         async def fetch(self, url, **kwargs):
             requests.append((kwargs["method"], url))
             if url == LIST:
-                return Response({"code": 0, "zpData": {"jobList": [job, job, second], "hasMore": False}})
+                return Response(
+                    {"code": 0, "zpData": {"jobList": [job, job, second], "hasMore": False}}
+                )
             assert url.startswith(DETAIL + "?") and "fresh" in url
-            return Response({"code": 0, "zpData": {"jobInfo": {"postDescription": "开发。测试。验证。"}}})
+            return Response(
+                {"code": 0, "zpData": {"jobInfo": {"postDescription": "开发。测试。验证。"}}}
+            )
 
     boss = Boss(SimpleNamespace(request=Request()), tasks, row, EndpointPolicy())
 
@@ -204,17 +212,27 @@ async def test_complete_collection_uses_fresh_list_credentials_and_deduplicates(
 async def test_boss_employee_routes_are_retired(accounts):
     server, _, _ = accounts
     server.store.configure_company("qa_platform", "personal", {})
-    server.store.create_user("qa_personal", "Synthetic-QA-password-2026", "owner", "personal", server.store.identity(1))
+    server.store.create_user(
+        "qa_personal", "Synthetic-QA-password-2026", "owner", "personal", server.store.identity(1)
+    )
     from urllib.parse import quote
 
     company = {"X-Knowledge-Path": quote("personal")}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as browser:
-        assert (await browser.get("/api/admin/employees/catalog", headers=company)).status_code == 401
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as browser:
+        assert (
+            await browser.get("/api/admin/employees/catalog", headers=company)
+        ).status_code == 401
         response = await login(browser, "qa_personal")
         csrf = {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf"], **company}
-        assert (await browser.get("/api/admin/employees/catalog", headers=company)).status_code == 410
+        assert (
+            await browser.get("/api/admin/employees/catalog", headers=company)
+        ).status_code == 410
         for action in ("run", "config", "tasks", "session"):
-            assert (await browser.post("/api/admin/employees/" + action, headers=csrf, json={})).status_code == 410
+            assert (
+                await browser.post("/api/admin/employees/" + action, headers=csrf, json={})
+            ).status_code == 410
         assert (await browser.get("/admin/employees.js")).status_code == 404
 
 
@@ -247,7 +265,10 @@ def test_clean_release_includes_verified_employee_installation(tmp_path):
     ):
         assert manifest[name] == hashlib.sha256((module.OUT / name).read_bytes()).hexdigest()
     loader = (module.OUT / "upgrade-verified.py").read_text()
-    assert "if True:subprocess.run(['/bin/bash',str(snapshot/'install-boss-employee.sh'),'enable']" in loader
+    assert (
+        "if True:subprocess.run(['/bin/bash',str(snapshot/'install-boss-employee.sh'),'enable']"
+        in loader
+    )
     assert "Release hash mismatch" in loader
 
 
@@ -278,7 +299,9 @@ async def test_worker_runs_collection_without_robots_gate(tmp_path, monkeypatch)
 
     monkeypatch.setenv("KB_EMPLOYEE_RUN", str(tmp_path / "browser"))
     t = Tasks(tmp_path / "queue")
-    r = t.submit("personal", "alice", {"keyword": "actual-user-query", "request_id": "synthetic-1234"})
+    r = t.submit(
+        "personal", "alice", {"keyword": "actual-user-query", "request_id": "synthetic-1234"}
+    )
     row = t.take()
     calls = []
 
@@ -294,7 +317,10 @@ async def test_worker_runs_collection_without_robots_gate(tmp_path, monkeypatch)
 
     class Chromium:
         async def launch_persistent_context(self, *args, **kwargs):
-            assert kwargs["chromium_sandbox"] and kwargs["viewport"] == {"width": 1400, "height": 850}
+            assert kwargs["chromium_sandbox"] and kwargs["viewport"] == {
+                "width": 1400,
+                "height": 850,
+            }
             return Context()
 
     @asynccontextmanager
@@ -302,7 +328,9 @@ async def test_worker_runs_collection_without_robots_gate(tmp_path, monkeypatch)
         yield SimpleNamespace(chromium=Chromium())
 
     monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
-    monkeypatch.setitem(sys.modules, "playwright.async_api", SimpleNamespace(async_playwright=playwright))
+    monkeypatch.setitem(
+        sys.modules, "playwright.async_api", SimpleNamespace(async_playwright=playwright)
+    )
 
     class Adapter:
         def __init__(self, context, tasks, row, rules):
@@ -310,7 +338,13 @@ async def test_worker_runs_collection_without_robots_gate(tmp_path, monkeypatch)
 
         async def collect(self, rows):
             calls.append("collect")
-            rows.append(clean_row({"jobName": "Synthetic", "brandName": "Fixture", "salaryDesc": "10-20K"}, "原文", 1))
+            rows.append(
+                clean_row(
+                    {"jobName": "Synthetic", "brandName": "Fixture", "salaryDesc": "10-20K"},
+                    "原文",
+                    1,
+                )
+            )
             return True
 
     monkeypatch.setattr(worker, "Boss", Adapter)
@@ -348,20 +382,42 @@ def test_employee_config_defaults_save_and_due(tmp_path):
     saved = t.save_config(
         "personal",
         "alice",
-        {"employee": "boss_jobs", "time": "09:30", "keywords": [".NET", ".NET", "AI Agent"], "enabled": False},
+        {
+            "employee": "boss_jobs",
+            "time": "09:30",
+            "keywords": [".NET", ".NET", "AI Agent"],
+            "enabled": False,
+        },
     )
-    assert saved["time"] == "09:30" and saved["keywords"] == [".NET", "AI Agent"] and not saved["enabled"]
+    assert (
+        saved["time"] == "09:30"
+        and saved["keywords"] == [".NET", "AI Agent"]
+        and not saved["enabled"]
+    )
     assert not t.due_configs("17:00", "2026-10-24")
     t.save_config(
-        "personal", "alice", {"employee": "boss_jobs", "time": "17:00", "keywords": ["AI Agent"], "enabled": True}
+        "personal",
+        "alice",
+        {"employee": "boss_jobs", "time": "17:00", "keywords": ["AI Agent"], "enabled": True},
     )
     assert not t.due_configs("16:59", "2026-10-24")
     due = t.due_configs("17:30", "2026-10-24")
     assert len(due) == 1 and due[0][0] == "personal" and due[0][1] == "alice"
-    t.set_state("personal", "alice", "boss_jobs", last_run="2026-10-24", login_state="valid", login_checked=7)
+    t.set_state(
+        "personal",
+        "alice",
+        "boss_jobs",
+        last_run="2026-10-24",
+        login_state="valid",
+        login_checked=7,
+    )
     assert not t.due_configs("18:00", "2026-10-24")
     merged = t.config("personal", "alice", "boss_jobs")
-    assert merged["login_state"] == "valid" and merged["login_checked"] == 7 and merged["time"] == "17:00"
+    assert (
+        merged["login_state"] == "valid"
+        and merged["login_checked"] == 7
+        and merged["time"] == "17:00"
+    )
     for invalid in (
         {"employee": "ghost", "keywords": ["x"]},
         {"employee": "boss_jobs", "keywords": []},
@@ -380,7 +436,11 @@ def test_schedule_enqueues_each_keyword_once_per_day(tmp_path):
     import devpilot.employees.worker as worker
 
     t = Tasks(tmp_path / "queue")
-    t.save_config("personal", "alice", {"employee": "boss_jobs", "keywords": ["AI Agent", ".NET"], "time": "17:00"})
+    t.save_config(
+        "personal",
+        "alice",
+        {"employee": "boss_jobs", "keywords": ["AI Agent", ".NET"], "time": "17:00"},
+    )
     now = dt.datetime(2026, 10, 24, 17, 0, tzinfo=worker.ZONE)
     worker.schedule(t, now)
     rows = t.listing("personal", "alice")["tasks"]
@@ -397,7 +457,9 @@ async def test_token_expiry_refreshes_but_human_verification_pauses(tmp_path):
     from devpilot.employees.boss import LIST
 
     tasks = Tasks(tmp_path / "queue")
-    tasks.submit("personal", "alice", {"keyword": "Agent", "request_id": "synthetic-1234", "limit": 1})
+    tasks.submit(
+        "personal", "alice", {"keyword": "Agent", "request_id": "synthetic-1234", "limit": 1}
+    )
     row = tasks.take()
     job = {
         "jobName": "Agent开发",
@@ -460,7 +522,9 @@ async def test_human_verification_codes_still_pause_without_refresh(tmp_path):
     from devpilot.employees.boss import LIST
 
     tasks = Tasks(tmp_path / "queue")
-    tasks.submit("personal", "alice", {"keyword": "Agent", "request_id": "synthetic-1234", "limit": 1})
+    tasks.submit(
+        "personal", "alice", {"keyword": "Agent", "request_id": "synthetic-1234", "limit": 1}
+    )
     row = tasks.take()
     job = {
         "jobName": "Agent开发",
@@ -549,7 +613,9 @@ def test_apply_session_imports_cookies_once(tmp_path, monkeypatch):
     profile = tmp_path / "abc123"
     profile.mkdir()
     (folder / "abc123.json").write_text(
-        _json.dumps({"cookies": [{"name": "sid", "value": "x", "domain": ".zhipin.com", "path": "/"}]})
+        _json.dumps(
+            {"cookies": [{"name": "sid", "value": "x", "domain": ".zhipin.com", "path": "/"}]}
+        )
     )
     monkeypatch.setenv("KB_EMPLOYEE_QUEUE", str(queue))
 

@@ -66,14 +66,16 @@ class ImageInputs:
                     payload_digest = hashlib.file_digest(stream, "sha256").digest()
             else:
                 raise ValueError("镜像输入必须是常规文件或目录")
-            key = f"{role}\0{name}".encode("utf-8")
+            key = f"{role}\0{name}".encode()
             digest.update(len(key).to_bytes(8, "big"))
             digest.update(key)
             digest.update(payload_digest)
         return digest.hexdigest()
 
     @staticmethod
-    def _walk(directory: Path, prefix: PurePosixPath, entries: list[tuple[bytes, bytes, bytes]]) -> None:
+    def _walk(
+        directory: Path, prefix: PurePosixPath, entries: list[tuple[bytes, bytes, bytes]]
+    ) -> None:
         """Record a dependency tree deterministically; symlinks are hashed by target, never followed."""
         with os.scandir(directory) as children:
             ordered = sorted(children, key=lambda item: os.fsencode(item.name))
@@ -123,7 +125,9 @@ class TaskContainer:
             or self.network in {"host", "default"}
         ):
             raise ValueError("需要显式批准的容器网络，宿主网络不可用")
-        if not isinstance(self.user, str) or not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", self.user):
+        if not isinstance(self.user, str) or not re.fullmatch(
+            r"[1-9][0-9]*:[1-9][0-9]*", self.user
+        ):
             raise ValueError("需要专用非 root 容器用户和组")
         if not command or any(not isinstance(arg, str) or "\x00" in arg for arg in command):
             raise ValueError("容器执行参数无效")
@@ -150,7 +154,9 @@ class ImageCatalog:
     def __init__(self, store: RdStore):
         self.store = store
 
-    def ensure(self, company, project_id, inputs: ImageInputs, *, build, inspect, retry=False) -> BuiltImage:
+    def ensure(
+        self, company, project_id, inputs: ImageInputs, *, build, inspect, retry=False
+    ) -> BuiltImage:
         fingerprint = inputs.fingerprint()
         key = company, project_id, fingerprint
         with self.store._tx() as db:
@@ -178,7 +184,11 @@ class ImageCatalog:
             return BuiltImage(fingerprint, cached, True)
         try:
             actual = build(inputs)
-            if not isinstance(actual, str) or not _DIGEST.fullmatch(actual) or inspect(actual) != actual:
+            if (
+                not isinstance(actual, str)
+                or not _DIGEST.fullmatch(actual)
+                or inspect(actual) != actual
+            ):
                 raise ValueError("构建结果缺少可核验的镜像 digest")
             if inputs.fingerprint() != fingerprint:
                 raise ConflictError("构建期间输入变化，不能沿用该结果")
@@ -200,10 +210,14 @@ class ImageCatalog:
         """Make an orphaned build eligible for an explicit retry after host confirmation."""
         if builder_stopped is not True or not re.fullmatch(r"[0-9a-f]{64}", input_hash):
             raise ConflictError("需先确认旧构建进程退出并核对输入 hash")
-        self._finish((company, project_id, input_hash), "failed", None, "中断后已确认旧构建进程退出")
+        self._finish(
+            (company, project_id, input_hash), "failed", None, "中断后已确认旧构建进程退出"
+        )
 
 
-def checkpoint_before_switch(previous: BuiltImage, replacement: BuiltImage, *, save_and_stop) -> bool:
+def checkpoint_before_switch(
+    previous: BuiltImage, replacement: BuiltImage, *, save_and_stop
+) -> bool:
     """Return whether checks must rerun on the new environment after confirmed stop."""
     if previous.input_hash == replacement.input_hash and previous.digest == replacement.digest:
         return False

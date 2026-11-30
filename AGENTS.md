@@ -18,3 +18,9 @@
 - 严禁未经允许使用 `# noqa`、`# type: ignore` 绕过检查；确需豁免必须先征得同意并注明原因。
 - Commit 前 pre-commit hook 会自动执行 `ruff check`、`ruff format --check`、`sg scan`，被拦截时必须修复后重新提交。
 - 存量违规文件拆分提交：若任务触碰了存量违规较多的老文件，先对该文件运行 `ruff format` / `ruff check --fix` 并单独提交 `style: format <file>` 的 commit，再提交业务逻辑改动，便于 Code Review。
+
+## Code Quality Gate
+- Before finishing any task or running `git commit`, you MUST ensure all modified and created Python files pass Ruff linting and formatting:
+  `ruff check . --fix && ruff format . && ruff check . && ruff format --check .`
+- Do NOT bypass git hooks using `git commit --no-verify`.
+- Do NOT silence lint errors with `# noqa` or weaken `pyproject.toml` rules unless explicitly instructed.

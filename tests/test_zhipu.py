@@ -25,9 +25,15 @@ def queue(tmp_path, monkeypatch):
 
 
 def test_separate_provider_company_keys_snapshot_and_rotation(queue):
-    deepseek = queue.settings({"provider": "deepseek", "deepseek_api_key": "synthetic-deepseek-key"})
+    deepseek = queue.settings(
+        {"provider": "deepseek", "deepseek_api_key": "synthetic-deepseek-key"}
+    )
     config = queue.settings(
-        {"provider": "zhipu", "zhipu_model": "glm-4.7-flash", "zhipu_api_key": "synthetic-zhipu-key"}
+        {
+            "provider": "zhipu",
+            "zhipu_model": "glm-4.7-flash",
+            "zhipu_api_key": "synthetic-zhipu-key",
+        }
     )
     assert config["deepseek_key_configured"] and config["zhipu_key_configured"]
     assert config["credential_revision"] == config["zhipu_credential_revision"]
@@ -38,8 +44,14 @@ def test_separate_provider_company_keys_snapshot_and_rotation(queue):
     queued = queue.submit("alice", "ask", "test")
     job = queue.claim()
     snapshot = json.loads(job["config"])
-    assert queued["provider"] == "zhipu" and snapshot["credential_revision"] == config["credential_revision"]
-    assert b"synthetic-zhipu-key" not in queue.path.read_bytes() and "synthetic-zhipu-key" not in json.dumps(config)
+    assert (
+        queued["provider"] == "zhipu"
+        and snapshot["credential_revision"] == config["credential_revision"]
+    )
+    assert (
+        b"synthetic-zhipu-key" not in queue.path.read_bytes()
+        and "synthetic-zhipu-key" not in json.dumps(config)
+    )
     newer = queue.settings({"zhipu_api_key": "synthetic-zhipu-replacement"})
     assert newer["config_revision"] != config["config_revision"]
     with pytest.raises(ValueError, match="更换"):
@@ -48,7 +60,9 @@ def test_separate_provider_company_keys_snapshot_and_rotation(queue):
         queue.settings({"clear_zhipu_key": True})
     assert queue.settings()["zhipu_key_configured"]  # Failed clears roll back atomically.
     queue.settings({"provider": "deepseek", "clear_zhipu_key": True})
-    assert not queue.settings()["zhipu_key_configured"] and queue.settings()["deepseek_key_configured"]
+    assert (
+        not queue.settings()["zhipu_key_configured"] and queue.settings()["deepseek_key_configured"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -60,7 +74,14 @@ def test_separate_provider_company_keys_snapshot_and_rotation(queue):
     ],
 )
 def test_every_job_uses_selected_model_and_correct_secret(queue, kind, extra):
-    queue.settings({"provider": "zhipu", "zhipu_model": "glm-4.7", "zhipu_api_key": "synthetic-glm-key", "retries": 0})
+    queue.settings(
+        {
+            "provider": "zhipu",
+            "zhipu_model": "glm-4.7",
+            "zhipu_api_key": "synthetic-glm-key",
+            "retries": 0,
+        }
+    )
     queue.submit("alice", kind, "test", **extra)
     job = queue.claim()
     calls = []
@@ -77,7 +98,9 @@ def test_every_job_uses_selected_model_and_correct_secret(queue, kind, extra):
 
 
 def test_internal_inference_uses_same_company_setting_without_worker_changes(queue):
-    config = queue.settings({"provider": "zhipu", "zhipu_api_key": "synthetic-inbox-key"}, "personal")
+    config = queue.settings(
+        {"provider": "zhipu", "zhipu_api_key": "synthetic-inbox-key"}, "personal"
+    )
     with queue.db() as db:
         snapshot = Jobs._settings(db, "personal")
 
@@ -121,7 +144,9 @@ def test_official_sse_handles_split_utf8_and_schema(tmp_path):
         assert request.url == httpx.URL("https://open.bigmodel.cn/api/paas/v4/chat/completions")
         assert request.headers["authorization"] == "Bearer synthetic-live-key"
         assert "synthetic-live-key" not in request.content.decode() and "tools" not in payload
-        assert payload["response_format"] == {"type": "json_object"} and payload["thinking"] == {"type": "disabled"}
+        assert payload["response_format"] == {"type": "json_object"} and payload["thinking"] == {
+            "type": "disabled"
+        }
         return httpx.Response(200, stream=Split())
 
     result = invoke_api(
@@ -152,16 +177,27 @@ def test_official_sse_handles_split_utf8_and_schema(tmp_path):
         (503, "1200", "network", True),
     ],
 )
-def test_official_business_errors_are_classified_without_secret(tmp_path, status, business, expected, retryable):
+def test_official_business_errors_are_classified_without_secret(
+    tmp_path, status, business, expected, retryable
+):
     secret = "synthetic-private-glm-key"
     transport = httpx.MockTransport(
         lambda _: httpx.Response(
-            status, json={"error": {"code": business, "message": secret}}, headers={"retry-after": "3"}
+            status,
+            json={"error": {"code": business, "message": secret}},
+            headers={"retry-after": "3"},
         )
     )
     with pytest.raises(InferenceError) as error:
         invoke_api(
-            "zhipu", "glm-4.7-flash", "test", {}, lambda: False, lambda *_: None, api_key=secret, transport=transport
+            "zhipu",
+            "glm-4.7-flash",
+            "test",
+            {},
+            lambda: False,
+            lambda *_: None,
+            api_key=secret,
+            transport=transport,
         )
     assert error.value.code == expected and error.value.retryable == retryable
     assert error.value.provider_code == business and secret not in json.dumps(error.value.public())
@@ -178,8 +214,12 @@ def test_official_business_errors_are_classified_without_secret(tmp_path, status
         ("1113", "quota_exhausted", False),
     ],
 )
-def test_sse_business_codes_are_classified_independently_of_http_200(tmp_path, business, expected, retryable):
-    raw = ("data: " + json.dumps({"error": {"code": business, "message": "upstream failure"}}) + "\n\n").encode()
+def test_sse_business_codes_are_classified_independently_of_http_200(
+    tmp_path, business, expected, retryable
+):
+    raw = (
+        "data: " + json.dumps({"error": {"code": business, "message": "upstream failure"}}) + "\n\n"
+    ).encode()
     transport = httpx.MockTransport(lambda _: httpx.Response(200, content=raw))
     with pytest.raises(InferenceError) as error:
         invoke_api(
@@ -192,7 +232,11 @@ def test_sse_business_codes_are_classified_independently_of_http_200(tmp_path, b
             api_key="synthetic-glm-key",
             transport=transport,
         )
-    assert error.value.code == expected and error.value.retryable == retryable and error.value.provider_code == business
+    assert (
+        error.value.code == expected
+        and error.value.retryable == retryable
+        and error.value.provider_code == business
+    )
 
 
 def test_router_preserves_fair_usage_code_and_does_not_retry(queue):
@@ -206,18 +250,25 @@ def test_router_preserves_fair_usage_code_and_does_not_retry(queue):
     def call(*args, **kwargs):
         calls.append(1)
         raise response_error(
-            "zhipu", 429, json.dumps({"error": {"code": "1313", "message": "restricted"}}), "synthetic-glm-key"
+            "zhipu",
+            429,
+            json.dumps({"error": {"code": "1313", "message": "restricted"}}),
+            "synthetic-glm-key",
         )
 
     with pytest.raises(InferenceError) as error:
         Router(queue, job, queue.directory, "policy", call=call)("answer", {})
-    assert calls == [1] and error.value.code == "fair_usage_restricted" and not error.value.retryable
+    assert (
+        calls == [1] and error.value.code == "fair_usage_restricted" and not error.value.retryable
+    )
     assert error.value.provider_code == "1313"
 
 
 @pytest.mark.parametrize("finish,done", [("length", True), ("stop", False)])
 def test_truncation_is_not_accepted(tmp_path, finish, done):
-    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=response_stream("{}", finish, done)))
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, content=response_stream("{}", finish, done))
+    )
     with pytest.raises(InferenceError):
         invoke_api(
             "zhipu",
@@ -231,7 +282,9 @@ def test_truncation_is_not_accepted(tmp_path, finish, done):
         )
 
 
-def test_catalog_is_truthfully_documented_not_an_account_permission_list(queue, tmp_path, monkeypatch):
+def test_catalog_is_truthfully_documented_not_an_account_permission_list(
+    queue, tmp_path, monkeypatch
+):
     from devpilot.ai import catalog
 
     monkeypatch.setattr(catalog, "fetch_models", lambda *a, **k: [{"id": "synthetic-model"}])
@@ -240,10 +293,14 @@ def test_catalog_is_truthfully_documented_not_an_account_permission_list(queue, 
     assert result["source"] == "official_docs" and result["error"] is None
     assert any(m["id"] == "glm-4.7-flash" for m in result["models"])
     assert queue.models()["magpie"]["models"]  # magpie 目录是部署级全局配置，跨公司共享
-    assert not {k: v for k, v in queue.models().items() if k != "magpie"}  # No cross-company catalog leak.
+    assert not {
+        k: v for k, v in queue.models().items() if k != "magpie"
+    }  # No cross-company catalog leak.
 
 
-def test_deepseek_catalog_uses_deepseek_secret_while_zhipu_is_selected(queue, tmp_path, monkeypatch):
+def test_deepseek_catalog_uses_deepseek_secret_while_zhipu_is_selected(
+    queue, tmp_path, monkeypatch
+):
     from devpilot.ai import catalog
 
     queue.settings(
@@ -261,7 +318,9 @@ def test_deepseek_catalog_uses_deepseek_secret_while_zhipu_is_selected(queue, tm
         assert request.headers["authorization"] == "Bearer synthetic-ds-key"
         return httpx.Response(200, json={"data": [{"id": "deepseek-flash"}]})
 
-    monkeypatch.setattr(catalog.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond)))
+    monkeypatch.setattr(
+        catalog.httpx, "Client", lambda **kw: original(**kw, transport=httpx.MockTransport(respond))
+    )
     catalog.refresh_models(queue)
     assert queue.models()["deepseek"]["error"] is None
 
@@ -273,7 +332,9 @@ async def test_admin_can_configure_zhipu_and_clear_independently(accounts, tmp_p
     master.chmod(0o600)
     monkeypatch.setenv("KB_AI_KEY_FILE", str(master))
     server, _, _ = accounts
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         signed = await login(client, "qa_viewer")
         headers = {"Origin": ORIGIN, "X-CSRF-Token": signed.json()["csrf"]}
         assert (
@@ -289,14 +350,19 @@ async def test_admin_can_configure_zhipu_and_clear_independently(accounts, tmp_p
         }
         response = await client.post("/api/admin/ai/settings", headers=headers, json=data)
         assert response.status_code == 200, response.text
-        assert response.json()["zhipu_key_configured"] and response.json()["deepseek_key_configured"]
+        assert (
+            response.json()["zhipu_key_configured"] and response.json()["deepseek_key_configured"]
+        )
         assert (
             "synthetic-web-" not in response.text
-            and "synthetic-web-" not in (await client.get("/api/admin/ai/settings?knowledge_path=acme-travel")).text
+            and "synthetic-web-"
+            not in (await client.get("/api/admin/ai/settings?knowledge_path=acme-travel")).text
         )
         assert (
             await client.post(
-                "/api/admin/ai/settings", headers=headers, json={"provider": "deepseek", "clear_zhipu_key": True}
+                "/api/admin/ai/settings",
+                headers=headers,
+                json={"provider": "deepseek", "clear_zhipu_key": True},
             )
         ).status_code == 200
         assert not (await client.get("/api/admin/ai/settings?knowledge_path=acme-travel")).json()[

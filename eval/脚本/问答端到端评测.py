@@ -21,7 +21,11 @@ os.environ["KB_AI_QUEUE"] = f"{ROOT}/queue"
 # 百炼 key 只从服务器文件读入环境变量，不打印、不落盘
 if "KB_EVAL_BAILIAN_KEY" not in os.environ:
     os.environ["KB_EVAL_BAILIAN_KEY"] = (
-        open("/var/lib/kb-eval/work/.env").read().split("DASHSCOPE_API_KEY=")[1].split("\n")[0].strip()
+        open("/var/lib/kb-eval/work/.env")
+        .read()
+        .split("DASHSCOPE_API_KEY=")[1]
+        .split("\n")[0]
+        .strip()
     )
 sys.path.insert(0, os.environ.get("E2E_SRC", f"{ROOT}/src_e2e/src"))
 logging.disable(logging.WARNING)
@@ -55,7 +59,9 @@ def post(model, messages, json_mode=True):
     body = {"model": model, "temperature": 0, "max_tokens": 8192, "messages": messages}
     if json_mode:
         body["response_format"] = {"type": "json_object"}  # 生产 magpie 调用同样带 json_object
-    req = urllib.request.Request(LLM, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    req = urllib.request.Request(
+        LLM, json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
     out = json.load(urllib.request.urlopen(req, timeout=300))
     txt = out["choices"][0]["message"]["content"]
     txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt.strip())
@@ -119,7 +125,9 @@ def run(it):
     row = {"id": it["id"], "label": it["label"], "query": it["query"]}
     t0 = time.time()
     try:
-        res = worker.process_job(job, make_infer(stats), retrieve=retrieve, validate=lambda j, s: [False] * len(s))
+        res = worker.process_job(
+            job, make_infer(stats), retrieve=retrieve, validate=lambda j, s: [False] * len(s)
+        )
         row["status"] = "ok"
     except ValueError as e:
         res = None
@@ -187,7 +195,9 @@ def run(it):
                 break
             except Exception:
                 time.sleep(2 * (attempt + 1))
-        sc = [float(x) if x in (0, 0.5, 1, "0", "0.5", "1") else 0.0 for x in (j.get("scores") or [])][: len(kp)]
+        sc = [
+            float(x) if x in (0, 0.5, 1, "0", "0.5", "1") else 0.0 for x in (j.get("scores") or [])
+        ][: len(kp)]
         row.update(
             coverage=(sum(sc) / len(kp)) if kp else None,
             scores=sc,
@@ -206,7 +216,12 @@ print(f"端到端评测 {len(items)} 题：答题 {MODEL}，裁判 {JUDGE}，检
 with ThreadPoolExecutor(int(os.environ.get("WORKERS", "4"))) as ex:
     rows = list(ex.map(run, items))
 os.makedirs(f"{ROOT}/results", exist_ok=True)
-json.dump(rows, open(f"{ROOT}/results/qa_e2e_{TAG}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+json.dump(
+    rows,
+    open(f"{ROOT}/results/qa_e2e_{TAG}.json", "w", encoding="utf-8"),
+    ensure_ascii=False,
+    indent=1,
+)
 
 
 def by(label):
@@ -234,7 +249,9 @@ print(
 )
 # 覆盖率口径1：只算作答题；口径2：20题全算（拒答/异常记0）
 covs = [r["coverage"] for r in okA if not r.get("refused") and r.get("coverage") is not None]
-all20 = [(r.get("coverage") or 0) if (r["status"] == "ok" and not r.get("refused")) else 0 for r in A]
+all20 = [
+    (r.get("coverage") or 0) if (r["status"] == "ok" and not r.get("refused")) else 0 for r in A
+]
 if covs:
     print(
         f"作答题要点覆盖 {sum(covs) / len(covs):.2f}（{len(covs)}题），要点全中 {sum(c == 1 for c in covs)}/{len(A)}；20题全口径 {sum(all20) / len(A):.2f}"

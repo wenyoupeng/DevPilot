@@ -59,11 +59,15 @@ def test_stale_completion_and_claim_token_cannot_overwrite_terminal_result(tmp_p
     jobs = Jobs(tmp_path / "queue")
     created = task(jobs)
     claimed = jobs.claim()
-    assert not jobs.finish(created["job_id"], result={"markdown": "wrong lease"}, claim_token="wrong")
+    assert not jobs.finish(
+        created["job_id"], result={"markdown": "wrong lease"}, claim_token="wrong"
+    )
     with jobs.db() as db:
         db.execute("UPDATE jobs SET started=?", (time.time() - 1000,))
     jobs.claim()
-    assert not jobs.finish(created["job_id"], result={"markdown": "late result"}, claim_token=claimed["claim_token"])
+    assert not jobs.finish(
+        created["job_id"], result={"markdown": "late result"}, claim_token=claimed["claim_token"]
+    )
     assert jobs.result("alice", created["job_id"])["status"] == "failed"
 
 
@@ -132,19 +136,25 @@ def test_conversation_rename_is_private_and_bounded(tmp_path):
 @pytest.mark.asyncio
 async def test_rename_http_csrf_owner_and_new_asset(accounts):
     server, _, _ = accounts
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         login_response = await login(client, "qa_viewer")
         headers = {"Origin": ORIGIN, "X-CSRF-Token": login_response.json()["csrf"]}
         created = (
-            await client.post("/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "x"})
+            await client.post(
+                "/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "x"}
+            )
         ).json()
         payload = {"id": created["conversation_id"], "title": "新的会话名称"}
         assert (
-            await client.post("/api/admin/ai/conversations/title", json=payload, headers={"Origin": ORIGIN})
+            await client.post(
+                "/api/admin/ai/conversations/title", json=payload, headers={"Origin": ORIGIN}
+            )
         ).status_code == 403
-        assert (await client.post("/api/admin/ai/conversations/title", json=payload, headers=headers)).json()[
-            "title"
-        ] == "新的会话名称"
+        assert (
+            await client.post("/api/admin/ai/conversations/title", json=payload, headers=headers)
+        ).json()["title"] == "新的会话名称"
         assert (await client.get("/admin/ui.js")).status_code == 200
         await client.post("/api/admin/logout", headers=headers, json={})
         admin = await login(client)
@@ -201,7 +211,10 @@ def test_delete_schema_migration_keeps_existing_history(tmp_path):
     with jobs.db() as db:
         db.execute("ALTER TABLE conversations DROP COLUMN deleted_at")
     migrated = Jobs(tmp_path / "queue")
-    assert migrated.history("alice", created["conversation_id"])["messages"][0]["status"] == "cancelled"
+    assert (
+        migrated.history("alice", created["conversation_id"])["messages"][0]["status"]
+        == "cancelled"
+    )
     migrated.delete_conversation("alice", created["conversation_id"])
     assert migrated.conversations("alice") == []
     assert task(migrated)["conversation_id"] != created["conversation_id"]
@@ -210,19 +223,27 @@ def test_delete_schema_migration_keeps_existing_history(tmp_path):
 @pytest.mark.asyncio
 async def test_delete_http_requires_csrf_and_owner(accounts):
     server, _, _ = accounts
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         logged = await login(client, "qa_viewer")
         headers = {"Origin": ORIGIN, "X-CSRF-Token": logged.json()["csrf"]}
         created = (
-            await client.post("/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "x"})
+            await client.post(
+                "/api/admin/ai/jobs", headers=headers, json={"kind": "ask", "question": "x"}
+            )
         ).json()
         payload = {"id": created["conversation_id"]}
         for invalid in [[], {}, None, 12, "not-an-id"]:
             assert (
-                await client.post("/api/admin/ai/conversations/delete", json={"id": invalid}, headers=headers)
+                await client.post(
+                    "/api/admin/ai/conversations/delete", json={"id": invalid}, headers=headers
+                )
             ).status_code == 400
         assert (
-            await client.post("/api/admin/ai/conversations/delete", json=payload, headers={"Origin": ORIGIN})
+            await client.post(
+                "/api/admin/ai/conversations/delete", json=payload, headers={"Origin": ORIGIN}
+            )
         ).status_code == 403
         assert (
             await client.post("/api/admin/ai/conversations/delete", json=payload, headers=headers)
@@ -237,8 +258,12 @@ async def test_delete_http_requires_csrf_and_owner(accounts):
         await client.post("/api/admin/logout", headers=headers, json={})
         logged = await login(client, "qa_viewer")
         headers["X-CSRF-Token"] = logged.json()["csrf"]
-        assert (await client.post("/api/admin/ai/conversations/delete", json=payload, headers=headers)).json()["ok"]
-        assert (await client.get("/api/admin/ai/history?id=" + created["conversation_id"])).status_code == 400
+        assert (
+            await client.post("/api/admin/ai/conversations/delete", json=payload, headers=headers)
+        ).json()["ok"]
+        assert (
+            await client.get("/api/admin/ai/history?id=" + created["conversation_id"])
+        ).status_code == 400
 
 
 @pytest.mark.asyncio
@@ -274,7 +299,9 @@ def test_error_classification(message, code, retryable):
 
 
 def test_redaction_and_incremental_json():
-    text = redact("Bearer abcsecret https://host/auth?token=hidden password=secret api_key=sk-secret")
+    text = redact(
+        "Bearer abcsecret https://host/auth?token=hidden password=secret api_key=sk-secret"
+    )
     assert all(x not in text for x in ["abcsecret", "https://host", "password=secret", "sk-secret"])
     text = redact(
         '{"access_token":"raw-access-secret","refresh_token":"raw-refresh-secret","password":"raw-pw-secret"}'
@@ -304,7 +331,9 @@ def test_same_provider_retry_and_no_takeover(tmp_path):
     assert [c[0] for c in calls] == ["magpie", "magpie"]
     assert router.attempts[0]["status"] == "failed" and router.attempts[1]["status"] == "done"
     with jobs.db() as db:
-        assert not db.execute("SELECT 1 FROM events WHERE job_id=? AND kind='fallback'", (job["id"],)).fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM events WHERE job_id=? AND kind='fallback'", (job["id"],)
+        ).fetchone()
 
 
 def test_quota_error_is_terminal_without_takeover(tmp_path):
@@ -361,7 +390,9 @@ def test_configuration_validation_and_evidence():
 @pytest.mark.asyncio
 async def test_sse_auth_replay_settings_and_owner_isolation(accounts):
     server, _, _ = accounts
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+    ) as client:
         assert (await client.get("/api/admin/ai/events?id=invalid")).status_code == 401
         signed = await login(client, "qa_viewer")
         headers = {"Origin": ORIGIN, "X-CSRF-Token": signed.json()["csrf"]}
@@ -377,12 +408,18 @@ async def test_sse_auth_replay_settings_and_owner_isolation(accounts):
         queue.event(job["job_id"], "delta", {"text": "内容"})
         queue.finish(job["job_id"], result={"markdown": "最终结果"})
         streamed = await client.get("/api/admin/ai/events?id=" + job["job_id"])
-        assert streamed.status_code == 200 and "text/event-stream" in streamed.headers["content-type"]
+        assert (
+            streamed.status_code == 200 and "text/event-stream" in streamed.headers["content-type"]
+        )
         assert "event: complete" in streamed.text and "event: snapshot" in streamed.text
-        assert (await client.get("/api/admin/ai/history?id=" + job["conversation_id"])).status_code == 200
+        assert (
+            await client.get("/api/admin/ai/history?id=" + job["conversation_id"])
+        ).status_code == 200
         await client.post("/api/admin/logout", headers=headers, json={})
         await login(client)
-        assert (await client.get("/api/admin/ai/history?id=" + job["conversation_id"])).status_code == 400
+        assert (
+            await client.get("/api/admin/ai/history?id=" + job["conversation_id"])
+        ).status_code == 400
         assert (await client.get("/api/admin/ai/events?id=" + job["job_id"])).status_code == 400
 
 
@@ -393,10 +430,17 @@ async def test_legacy_revocation_is_enforced_by_mcp_gate(accounts, monkeypatch):
     server, admin_id, _ = accounts
     monkeypatch.setenv("KB_LEGACY_BEARER", "1")
     async with server.mcp.session_manager.run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
+        ) as client:
             request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-            assert (await client.post("/mcp", headers=headers("write-token"), json=request)).status_code == 200
+            assert (
+                await client.post("/mcp", headers=headers("write-token"), json=request)
+            ).status_code == 200
             server.store.revoke_key(
-                server.store.identity(admin_id), server.store.keys(admin_id, company="acme-travel")[0]["id"]
+                server.store.identity(admin_id),
+                server.store.keys(admin_id, company="acme-travel")[0]["id"],
             )
-            assert (await client.post("/mcp", headers=headers("write-token"), json=request)).status_code == 401
+            assert (
+                await client.post("/mcp", headers=headers("write-token"), json=request)
+            ).status_code == 401

@@ -167,10 +167,14 @@ def norm_query(q):
 def cmd_generate(args):
     vault = args.vault or detect_vault()
     if not vault:
-        raise SystemExit("未找到本地知识库；请用 -VaultPath 显式指定（例如 D:/Work/obsidianPath/中旅知识库）")
+        raise SystemExit(
+            "未找到本地知识库；请用 -VaultPath 显式指定（例如 D:/Work/obsidianPath/中旅知识库）"
+        )
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {"files": {}}
     existing = load_jsonl(CANDIDATES)
-    baseline = yaml.safe_load(BASELINE.read_text(encoding="utf-8")) or [] if BASELINE.exists() else []
+    baseline = (
+        yaml.safe_load(BASELINE.read_text(encoding="utf-8")) or [] if BASELINE.exists() else []
+    )
     used = {norm_query(t.get("vars", {}).get("query", "")) for t in baseline if isinstance(t, dict)}
     used |= {norm_query(c["query"]) for c in existing if c.get("status") != "rejected"}
     used_ids = {c.get("id") for c in existing}
@@ -228,10 +232,16 @@ def cmd_generate(args):
             for c in added:
                 out.write(json.dumps(c, ensure_ascii=False) + "\n")
     STATE.write_text(
-        json.dumps({"files": new_state_files, "vault": str(vault), "updated": now}, ensure_ascii=False, indent=1),
+        json.dumps(
+            {"files": new_state_files, "vault": str(vault), "updated": now},
+            ensure_ascii=False,
+            indent=1,
+        ),
         encoding="utf-8",
     )
-    log(f"候选生成完成：新增 {len(added)} 题（去重跳过 {skipped_dup}，未变更跳过 {skipped_unchanged}）→ {CANDIDATES}")
+    log(
+        f"候选生成完成：新增 {len(added)} 题（去重跳过 {skipped_dup}，未变更跳过 {skipped_unchanged}）→ {CANDIDATES}"
+    )
     log("请人工审核后将 status 改为 approved，再执行 -Merge 合并入基准集。")
 
 
@@ -261,7 +271,10 @@ def cmd_merge(args):
                 "source_candidate": c["id"],
             },
             # checkpoints 放 metadata：vars 中的数组会被 promptfoo 展开成多个测试用例
-            "metadata": {"checkpoints": c.get("checkpoints", []), "source_path": c.get("source_path", "")},
+            "metadata": {
+                "checkpoints": c.get("checkpoints", []),
+                "source_path": c.get("source_path", ""),
+            },
             "assert": [dict(a) for a in HIT_ASSERTS],
         }
         baseline.append(entry)
@@ -275,7 +288,9 @@ def cmd_merge(args):
         + yaml.safe_dump(baseline, allow_unicode=True, sort_keys=False, width=200),
         encoding="utf-8",
     )
-    CANDIDATES.write_text("\n".join(json.dumps(c, ensure_ascii=False) for c in candidates) + "\n", encoding="utf-8")
+    CANDIDATES.write_text(
+        "\n".join(json.dumps(c, ensure_ascii=False) for c in candidates) + "\n", encoding="utf-8"
+    )
     log(f"已合并 {merged} 题进入基准集（当前共 {len(baseline)} 题）→ {BASELINE}")
 
 

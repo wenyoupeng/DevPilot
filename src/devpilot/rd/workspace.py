@@ -127,7 +127,9 @@ def _split_nul(data: bytes) -> list[str]:
 
 
 def _digest(payload: Mapping[str, Any]) -> str:
-    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -196,7 +198,9 @@ class WorkspaceManager:
     @staticmethod
     def _redact(text: str) -> str:
         text = re.sub(r"(?i)(https?|ssh|git)://[^\s/@]+:[^\s/@]+@", r"\1://<redacted>@", text)
-        text = re.sub(r"(?i)(password|token|secret|authorization)\s*[=:]\s*[^\s]+", r"\1=<redacted>", text)
+        text = re.sub(
+            r"(?i)(password|token|secret|authorization)\s*[=:]\s*[^\s]+", r"\1=<redacted>", text
+        )
         return text
 
     def _run(
@@ -235,7 +239,9 @@ class WorkspaceManager:
             message = self._redact(_decode_git(completed.stderr).strip())
             if len(message) > 1200:
                 message = message[:1200] + "…"
-            raise WorkspaceError(f"Git operation failed ({completed.returncode}): {message or 'unknown error'}")
+            raise WorkspaceError(
+                f"Git operation failed ({completed.returncode}): {message or 'unknown error'}"
+            )
         return completed
 
     def _task_paths(self, task_id: str) -> tuple[Path, Path, Path]:
@@ -265,7 +271,9 @@ class WorkspaceManager:
             raise WorkspaceSecurityError("only local repository paths and file:// URLs are allowed")
         if parsed.scheme == "file":
             if parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise WorkspaceSecurityError("file:// origin contains unsafe credentials or query data")
+                raise WorkspaceSecurityError(
+                    "file:// origin contains unsafe credentials or query data"
+                )
             if parsed.netloc not in {"", "localhost"}:
                 raise WorkspaceSecurityError("remote file:// hosts are not allowed")
             raw_path = unquote(parsed.path)
@@ -278,7 +286,9 @@ class WorkspaceManager:
         current = probe_path
         while True:
             if _is_reparse_or_symlink(current):
-                raise WorkspaceSecurityError("repository origin cannot traverse a symlink or junction")
+                raise WorkspaceSecurityError(
+                    "repository origin cannot traverse a symlink or junction"
+                )
             if current == current.parent:
                 break
             current = current.parent
@@ -298,7 +308,7 @@ class WorkspaceManager:
         is_bare = _decode_git(bare_probe.stdout).strip() == "true"
         if not is_worktree and not is_bare:
             raise WorkspaceError("repository origin is not a supported Git repository")
-        return source, hashlib.sha256(f"local:{source}".encode("utf-8")).hexdigest()
+        return source, hashlib.sha256(f"local:{source}".encode()).hexdigest()
 
     @staticmethod
     def _replace_dir(source: Path, target: Path) -> None:
@@ -335,7 +345,9 @@ class WorkspaceManager:
             raise WorkspaceSecurityError("cannot remove the workspace root")
         target = str(checked)
         if os.name == "nt" and not target.startswith("\\\\?\\"):
-            target = "\\\\?\\UNC\\" + target[2:] if target.startswith("\\\\") else "\\\\?\\" + target
+            target = (
+                "\\\\?\\UNC\\" + target[2:] if target.startswith("\\\\") else "\\\\?\\" + target
+            )
 
         def retry_read_only(function, failed_path, error):
             if not isinstance(error, PermissionError):
@@ -369,7 +381,12 @@ class WorkspaceManager:
         top = _decode_git(self._run(["rev-parse", "--show-toplevel"], cwd=workspace).stdout).strip()
         if Path(top).resolve() != workspace.resolve():
             raise WorkspaceSecurityError("Git clone resolves outside its task directory")
-        if _decode_git(self._run(["rev-parse", "--is-inside-work-tree"], cwd=workspace).stdout).strip() != "true":
+        if (
+            _decode_git(
+                self._run(["rev-parse", "--is-inside-work-tree"], cwd=workspace).stdout
+            ).strip()
+            != "true"
+        ):
             raise WorkspaceSecurityError("task clone is not a work tree")
         if (workspace / ".git").is_file():
             raise WorkspaceSecurityError("Git worktrees are not allowed; use an independent clone")
@@ -386,9 +403,7 @@ class WorkspaceManager:
         object_format = match.group(1) if match else "sha1"
         if object_format not in {"sha1", "sha256"}:
             raise WorkspaceSecurityError("unsupported Git object format")
-        minimal = (
-            "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n"
-        )
+        minimal = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n"
         if object_format == "sha256":
             minimal += "[extensions]\n\tobjectFormat = sha256\n"
         config.write_text(minimal, encoding="utf-8", newline="\n")
@@ -430,12 +445,16 @@ class WorkspaceManager:
             )
             self._sanitize_clone(stage_workspace)
             baseline_sha = _decode_git(
-                self._run(["rev-parse", f"refs/heads/{baseline_branch}"], cwd=stage_workspace).stdout
+                self._run(
+                    ["rev-parse", f"refs/heads/{baseline_branch}"], cwd=stage_workspace
+                ).stdout
             ).strip()
             if not _HEX40_RE.fullmatch(baseline_sha):
                 raise WorkspaceStateError("Git returned an invalid baseline SHA")
             self._run(["switch", "--no-track", "-c", task_branch], cwd=stage_workspace)
-            head_sha = _decode_git(self._run(["rev-parse", "HEAD"], cwd=stage_workspace).stdout).strip()
+            head_sha = _decode_git(
+                self._run(["rev-parse", "HEAD"], cwd=stage_workspace).stdout
+            ).strip()
             if head_sha != baseline_sha:
                 raise WorkspaceStateError("task branch did not start at the recorded baseline SHA")
             clone_id = _token()
@@ -477,12 +496,21 @@ class WorkspaceManager:
         if record.get("workspace") not in {"repo", str(workspace)}:
             raise WorkspaceStateError("workspace record path does not match task ID")
         record["workspace"] = str(workspace)
-        for key in ("repository_id", "clone_id", "baseline_branch", "baseline_sha", "task_branch", "head_sha"):
+        for key in (
+            "repository_id",
+            "clone_id",
+            "baseline_branch",
+            "baseline_sha",
+            "task_branch",
+            "head_sha",
+        ):
             if not isinstance(record.get(key), str) or not record[key]:
                 raise WorkspaceStateError(f"workspace record is missing {key}")
         _safe_ref(record["baseline_branch"], "baseline_branch")
         _safe_ref(record["task_branch"], "task_branch")
-        if not _HEX40_RE.fullmatch(record["baseline_sha"]) or not _HEX40_RE.fullmatch(record["head_sha"]):
+        if not _HEX40_RE.fullmatch(record["baseline_sha"]) or not _HEX40_RE.fullmatch(
+            record["head_sha"]
+        ):
             raise WorkspaceStateError("workspace record contains an invalid commit SHA")
         identity = task_dir / "clone.id"
         if _is_reparse_or_symlink(identity) or not identity.is_file():
@@ -497,7 +525,9 @@ class WorkspaceManager:
         self._sanitize_clone(workspace)
 
     def _current_branch(self, workspace: Path) -> str:
-        branch = _decode_git(self._run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=workspace).stdout).strip()
+        branch = _decode_git(
+            self._run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=workspace).stdout
+        ).strip()
         return _safe_ref(branch, "current_branch")
 
     def _current_head(self, workspace: Path) -> str:
@@ -517,17 +547,29 @@ class WorkspaceManager:
         if self._current_branch(workspace) != record["task_branch"]:
             raise WorkspaceStateError("task workspace is on a different branch")
         baseline = _decode_git(
-            self._run(["rev-parse", f"refs/heads/{record['baseline_branch']}"], cwd=workspace).stdout
+            self._run(
+                ["rev-parse", f"refs/heads/{record['baseline_branch']}"], cwd=workspace
+            ).stdout
         ).strip()
         if baseline != record["baseline_sha"]:
-            raise WorkspaceStateError("recorded baseline branch moved; refusing to mix a new baseline")
+            raise WorkspaceStateError(
+                "recorded baseline branch moved; refusing to mix a new baseline"
+            )
         head = self._current_head(workspace)
         if head != record["head_sha"]:
             if not allow_forward_head:
-                raise WorkspaceStateError("workspace HEAD differs from its recorded SHA; snapshot before reopening")
-            ancestor = self._run(["merge-base", "--is-ancestor", record["head_sha"], head], cwd=workspace, check=False)
+                raise WorkspaceStateError(
+                    "workspace HEAD differs from its recorded SHA; snapshot before reopening"
+                )
+            ancestor = self._run(
+                ["merge-base", "--is-ancestor", record["head_sha"], head],
+                cwd=workspace,
+                check=False,
+            )
             if ancestor.returncode != 0:
-                raise WorkspaceStateError("workspace HEAD is not a forward continuation of the recorded SHA")
+                raise WorkspaceStateError(
+                    "workspace HEAD is not a forward continuation of the recorded SHA"
+                )
         return head
 
     def reopen(self, task_id: str, record: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -576,7 +618,9 @@ class WorkspaceManager:
                 absolute = directory / entry.name
                 info = os.lstat(absolute)
                 if bool(getattr(info, "st_file_attributes", 0) & _REPARSE_POINT):
-                    raise WorkspaceSecurityError(f"reparse point is not allowed in snapshot: {relative}")
+                    raise WorkspaceSecurityError(
+                        f"reparse point is not allowed in snapshot: {relative}"
+                    )
                 if stat.S_ISLNK(info.st_mode):
                     target = os.readlink(absolute)
                     if not isinstance(target, str):
@@ -587,14 +631,18 @@ class WorkspaceManager:
                     try:
                         candidate.relative_to(workspace.resolve())
                     except ValueError as exc:
-                        raise WorkspaceSecurityError(f"symlink escapes workspace: {relative}") from exc
+                        raise WorkspaceSecurityError(
+                            f"symlink escapes workspace: {relative}"
+                        ) from exc
                     files[relative] = ("symlink", target)
                 elif stat.S_ISDIR(info.st_mode):
                     visit(absolute, relative)
                 elif stat.S_ISREG(info.st_mode):
                     files[relative] = ("file", info)
                 else:
-                    raise WorkspaceSecurityError(f"special file is not allowed in snapshot: {relative}")
+                    raise WorkspaceSecurityError(
+                        f"special file is not allowed in snapshot: {relative}"
+                    )
 
         visit(workspace)
         return files
@@ -615,7 +663,9 @@ class WorkspaceManager:
 
     def _commit_identity(self, workspace: Path) -> dict[str, str]:
         fmt = "%H%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI"
-        output = _decode_git(self._run(["show", "-s", f"--format={fmt}", "HEAD"], cwd=workspace).stdout)
+        output = _decode_git(
+            self._run(["show", "-s", f"--format={fmt}", "HEAD"], cwd=workspace).stdout
+        )
         values = output.strip("\x00\r\n").split("\x00")
         if len(values) != 7 or not _HEX40_RE.fullmatch(values[0]):
             raise WorkspaceStateError("cannot read commit identity")
@@ -687,7 +737,9 @@ class WorkspaceManager:
         }
         return {**core, "digest": _digest(core)}
 
-    def _validate_snapshot(self, snapshot: Mapping[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
+    def _validate_snapshot(
+        self, snapshot: Mapping[str, Any], record: Mapping[str, Any]
+    ) -> dict[str, Any]:
         if not isinstance(snapshot, Mapping):
             raise WorkspaceStateError("snapshot must be an object")
         data = dict(snapshot)
@@ -698,7 +750,15 @@ class WorkspaceManager:
             raise WorkspaceStateError("snapshot digest does not match its contents")
         if data.get("snapshot_version") != SNAPSHOT_VERSION:
             raise WorkspaceStateError("unsupported snapshot version")
-        for key in ("task_id", "repository_id", "clone_id", "baseline_branch", "baseline_sha", "task_branch", "branch"):
+        for key in (
+            "task_id",
+            "repository_id",
+            "clone_id",
+            "baseline_branch",
+            "baseline_sha",
+            "task_branch",
+            "branch",
+        ):
             expected = record["task_branch"] if key == "branch" else record.get(key)
             if data.get(key) != expected:
                 raise WorkspaceConflict(f"snapshot {key} does not match the task workspace")
@@ -719,7 +779,13 @@ class WorkspaceManager:
             seen.add(path)
             if entry.get("kind") not in {"file", "symlink", "deleted"}:
                 raise WorkspaceStateError("snapshot file kind is invalid")
-            if entry.get("state") not in {"tracked", "unstaged", "staged", "staged+unstaged", "untracked"}:
+            if entry.get("state") not in {
+                "tracked",
+                "unstaged",
+                "staged",
+                "staged+unstaged",
+                "untracked",
+            }:
                 raise WorkspaceStateError("snapshot file state is invalid")
             if entry["kind"] == "file":
                 _unb64(entry.get("content_b64"), "content_b64")
@@ -735,7 +801,9 @@ class WorkspaceManager:
                     raise WorkspaceStateError("snapshot index mode is invalid")
         return data | {"digest": digest}
 
-    def snapshot(self, task_id: str, target_path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
+    def snapshot(
+        self, task_id: str, target_path: str | os.PathLike[str] | None = None
+    ) -> dict[str, Any]:
         """Capture the complete working tree and optionally write a JSON archive."""
         record, _task_dir, workspace, metadata = self._load_record(task_id)
         current_head = self._verify_record(record, workspace, allow_forward_head=True)
@@ -759,7 +827,9 @@ class WorkspaceManager:
 
     # ---------- restore ----------
 
-    def _load_snapshot_input(self, archive_path: str | os.PathLike[str] | Mapping[str, Any]) -> dict[str, Any]:
+    def _load_snapshot_input(
+        self, archive_path: str | os.PathLike[str] | Mapping[str, Any]
+    ) -> dict[str, Any]:
         if isinstance(archive_path, Mapping):
             return dict(archive_path)
         path = _as_path(archive_path, "snapshot archive").expanduser()
@@ -812,7 +882,9 @@ class WorkspaceManager:
                     candidate.relative_to(workspace.resolve())
                 except ValueError as exc:
                     raise WorkspaceSecurityError("snapshot symlink escapes workspace") from exc
-                os.symlink(target, destination, target_is_directory=(destination.parent / target).is_dir())
+                os.symlink(
+                    target, destination, target_is_directory=(destination.parent / target).is_dir()
+                )
             else:
                 destination.write_bytes(_unb64(entry["content_b64"], "content_b64"))
                 try:
@@ -832,12 +904,16 @@ class WorkspaceManager:
                 continue
             content = _unb64(index_content, "index_content_b64")
             blob = _decode_git(
-                self._run(["hash-object", "-w", "--stdin"], cwd=workspace, input_bytes=content).stdout
+                self._run(
+                    ["hash-object", "-w", "--stdin"], cwd=workspace, input_bytes=content
+                ).stdout
             ).strip()
             if not re.fullmatch(r"[0-9a-f]{40}", blob):
                 raise WorkspaceStateError("Git returned an invalid index blob SHA")
             mode = int(entry.get("index_mode", 0))
-            self._run(["update-index", "--add", "--cacheinfo", f"{mode:o},{blob},{path}"], cwd=workspace)
+            self._run(
+                ["update-index", "--add", "--cacheinfo", f"{mode:o},{blob},{path}"], cwd=workspace
+            )
 
     def restore(
         self,
@@ -873,9 +949,16 @@ class WorkspaceManager:
                 ]
             )
             self._sanitize_clone(stage_workspace)
-            self._run(["checkout", "-B", snapshot["task_branch"], snapshot["head_sha"]], cwd=stage_workspace)
             self._run(
-                ["update-ref", f"refs/heads/{snapshot['baseline_branch']}", snapshot["baseline_sha"]],
+                ["checkout", "-B", snapshot["task_branch"], snapshot["head_sha"]],
+                cwd=stage_workspace,
+            )
+            self._run(
+                [
+                    "update-ref",
+                    f"refs/heads/{snapshot['baseline_branch']}",
+                    snapshot["baseline_sha"],
+                ],
                 cwd=stage_workspace,
             )
             self._materialise_snapshot(stage_workspace, snapshot)

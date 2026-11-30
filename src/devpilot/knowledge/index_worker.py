@@ -39,7 +39,16 @@ class _LeaseLost(Exception):
 class Consumer:
     """单线程轮询消费者：回收过期租约 → 原子领取一条 → 执行 → 立即再领。"""
 
-    def __init__(self, kb_for, db_path=None, embedder_for=None, cfg_for=None, poll_s=None, lease_s=None, now=time.time):
+    def __init__(
+        self,
+        kb_for,
+        db_path=None,
+        embedder_for=None,
+        cfg_for=None,
+        poll_s=None,
+        lease_s=None,
+        now=time.time,
+    ):
         self.kb_for = kb_for
         self.db_path = db_path or index_tasks.default_path()
         self.embedder_for = embedder_for or self._default_embedder
@@ -103,7 +112,9 @@ class Consumer:
         except _Release as rel:
             try:
                 db = index_tasks.connect(self.db_path)
-                index_tasks.release(db, task["id"], task["claim_token"], self._now(), rel.next_run_at, rel.refund)
+                index_tasks.release(
+                    db, task["id"], task["claim_token"], self._now(), rel.next_run_at, rel.refund
+                )
                 db.close()
             except Exception as exc:
                 _log.warning("任务交还失败，租约回收兜底 id=%s err=%s", task["id"], exc)
@@ -116,7 +127,9 @@ class Consumer:
                 dead = index_tasks.fail_or_requeue(db, task, task["claim_token"], exc, self._now())
                 db.close()
                 if dead and task["attempts"] >= task["max_attempts"]:
-                    _log.error("索引任务进入 dead id=%s path=%s err=%s", task["id"], task["doc_path"], exc)
+                    _log.error(
+                        "索引任务进入 dead id=%s path=%s err=%s", task["id"], task["doc_path"], exc
+                    )
             except Exception as inner:
                 _log.error("任务失败回写失败 id=%s err=%s", task["id"], inner)
         try:
@@ -189,7 +202,9 @@ class Consumer:
                 self._requeue_drift(db, task, "content_drift")
                 return
             doc_sha, keep, skipped_reason, meta = vectors.scan_blocks(path, raw)
-            entries = [(vectors.chunk_id(path, doc_sha, b["start"]), b["start"], b["end"]) for b in keep]
+            entries = [
+                (vectors.chunk_id(path, doc_sha, b["start"]), b["start"], b["end"]) for b in keep
+            ]
             target_ids = {cid for cid, _, _ in entries}
             cfg = self.cfg_for(company)
             with store.write_lock:
@@ -199,7 +214,9 @@ class Consumer:
                     if not self._expected_current(db, task):
                         self._finish(db, task, "superseded")
                         return
-                    vectors.publish_document(store, path, doc_sha, [], [], skipped_reason=skipped_reason)
+                    vectors.publish_document(
+                        store, path, doc_sha, [], [], skipped_reason=skipped_reason
+                    )
                     self._finish(db, task, "skipped_" + skipped_reason)
                 return
             if vectors.ledger_doc_sha(company, path) == task["target_sha"]:

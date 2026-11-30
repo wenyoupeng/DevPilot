@@ -144,7 +144,8 @@ def apply_manifest(db, company, manifest, allow_deletes=True, now=None):
         rows = {
             r["doc_path"]: r
             for r in db.execute(
-                "SELECT doc_path,revision,target_sha,deleted FROM expected_state WHERE company=?", (company,)
+                "SELECT doc_path,revision,target_sha,deleted FROM expected_state WHERE company=?",
+                (company,),
             )
         }
         for path, sha in sorted(manifest.items()):
@@ -189,7 +190,9 @@ def apply_manifest(db, company, manifest, allow_deletes=True, now=None):
 
 
 def expected(db, company, path):
-    row = db.execute("SELECT * FROM expected_state WHERE company=? AND doc_path=?", (company, path)).fetchone()
+    row = db.execute(
+        "SELECT * FROM expected_state WHERE company=? AND doc_path=?", (company, path)
+    ).fetchone()
     return dict(row) if row else None
 
 
@@ -365,17 +368,23 @@ def seed_expected(db, ledger_ro, company, now=None):
     seeded = 0
     db.execute("BEGIN IMMEDIATE")
     try:
-        for path, sha in ledger_ro.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,)):
+        for path, sha in ledger_ro.execute(
+            "SELECT path,doc_sha FROM docs WHERE company=?", (company,)
+        ):
             seeded += db.execute(
-                "INSERT OR IGNORE INTO expected_state VALUES(?,?,?,?,0,?)", (company, path, 1, sha, now)
+                "INSERT OR IGNORE INTO expected_state VALUES(?,?,?,?,0,?)",
+                (company, path, 1, sha, now),
             ).rowcount
         try:
-            skipped = ledger_ro.execute("SELECT path,doc_sha FROM skipped_sha WHERE company=?", (company,))
+            skipped = ledger_ro.execute(
+                "SELECT path,doc_sha FROM skipped_sha WHERE company=?", (company,)
+            )
         except sqlite3.Error:
             skipped = []
         for path, sha in skipped:
             seeded += db.execute(
-                "INSERT OR IGNORE INTO expected_state VALUES(?,?,?,?,0,?)", (company, path, 1, sha or "", now)
+                "INSERT OR IGNORE INTO expected_state VALUES(?,?,?,?,0,?)",
+                (company, path, 1, sha or "", now),
             ).rowcount
         db.execute("COMMIT")
     except BaseException:
@@ -393,7 +402,9 @@ def stats(db, now=None):
     for per in counts.values():
         for k, v in per.items():
             global_counts[k] = global_counts.get(k, 0) + v
-    oldest_pending = db.execute("SELECT MIN(created_at) FROM index_tasks WHERE status='pending'").fetchone()[0]
+    oldest_pending = db.execute(
+        "SELECT MIN(created_at) FROM index_tasks WHERE status='pending'"
+    ).fetchone()[0]
     oldest_due = db.execute(
         "SELECT MIN(next_run_at) FROM index_tasks WHERE status='pending' AND next_run_at<=?", (now,)
     ).fetchone()[0]
@@ -454,7 +465,9 @@ def visible_manifest(company, roster_path, mirror_root):
     from devpilot.knowledge.core import Knowledge
 
     with tempfile.TemporaryDirectory(prefix="kb-manifest-") as state:
-        kb = Knowledge(root, Path(state), enforce_quota=False, allowed_projects=projects, shared_read=True)
+        kb = Knowledge(
+            root, Path(state), enforce_quota=False, allowed_projects=projects, shared_read=True
+        )
         manifest, incomplete = manifest_of(kb)
     return manifest, incomplete, projects
 
@@ -464,11 +477,14 @@ def diff_report(db_ro, company, manifest):
     rows = {
         r["doc_path"]: r
         for r in db_ro.execute(
-            "SELECT doc_path,revision,target_sha,deleted FROM expected_state WHERE company=?", (company,)
+            "SELECT doc_path,revision,target_sha,deleted FROM expected_state WHERE company=?",
+            (company,),
         )
     }
     missing = sorted(
-        p for p, s in manifest.items() if p not in rows or rows[p]["deleted"] or rows[p]["target_sha"] != s
+        p
+        for p, s in manifest.items()
+        if p not in rows or rows[p]["deleted"] or rows[p]["target_sha"] != s
     )
     stale = sorted(p for p, r in rows.items() if p not in manifest and not r["deleted"])
     return {
@@ -483,12 +499,20 @@ def reconcile_report(task_ro, ledger_ro, company):
     """只读三方对账：expected_state vs 向量账本（docs + skipped_sha）。不打开 Milvus。"""
     exp = {
         r["doc_path"]: r
-        for r in task_ro.execute("SELECT doc_path,target_sha,deleted FROM expected_state WHERE company=?", (company,))
+        for r in task_ro.execute(
+            "SELECT doc_path,target_sha,deleted FROM expected_state WHERE company=?", (company,)
+        )
     }
-    docs = {r[0]: r[1] for r in ledger_ro.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,))}
+    docs = {
+        r[0]: r[1]
+        for r in ledger_ro.execute("SELECT path,doc_sha FROM docs WHERE company=?", (company,))
+    }
     try:
         skipped = {
-            r[0]: r[1] for r in ledger_ro.execute("SELECT path,doc_sha FROM skipped_sha WHERE company=?", (company,))
+            r[0]: r[1]
+            for r in ledger_ro.execute(
+                "SELECT path,doc_sha FROM skipped_sha WHERE company=?", (company,)
+            )
         }
     except sqlite3.Error:
         skipped = {}
@@ -525,11 +549,15 @@ def _fmt_task_status(data):
         )
     )
     lines.append(
-        "全局: " + json.dumps(data["global"], ensure_ascii=False) + f" 期望状态 {data['expected_state_total']} 条"
+        "全局: "
+        + json.dumps(data["global"], ensure_ascii=False)
+        + f" 期望状态 {data['expected_state_total']} 条"
     )
     for company, per in sorted(data["counts"].items()):
         lines.append(f"  {company}: " + json.dumps(per, ensure_ascii=False))
-    lines.append(f"最老 pending 等待 {data['oldest_pending_wait_s']}s; 已到期最老任务等待 {data['oldest_due_wait_s']}s")
+    lines.append(
+        f"最老 pending 等待 {data['oldest_pending_wait_s']}s; 已到期最老任务等待 {data['oldest_due_wait_s']}s"
+    )
     for r in data["running"]:
         lines.append(
             "  running #%s %s/%s worker=%s 租约=%ss 心跳=%ss attempts=%s"
@@ -544,7 +572,10 @@ def _fmt_task_status(data):
             )
         )
     for r in data["recent_errors"]:
-        lines.append("  error %s/%s %s %s: %s" % (r["company"], r["doc_path"], r["op"], r["status"], r["last_error"]))
+        lines.append(
+            "  error %s/%s %s %s: %s"
+            % (r["company"], r["doc_path"], r["op"], r["status"], r["last_error"])
+        )
     return "\n".join(lines)
 
 
@@ -587,7 +618,9 @@ def main(argv=None):
         return 0
 
     def _meta_ro():
-        meta = args.meta or str(Path(os.environ.get("KB_STATE", "/var/lib/devpilot")) / "vectors-meta.sqlite3")
+        meta = args.meta or str(
+            Path(os.environ.get("KB_STATE", "/var/lib/devpilot")) / "vectors-meta.sqlite3"
+        )
         db = sqlite3.connect("file:" + meta.replace("\\", "/") + "?mode=ro", uri=True, timeout=10)
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version > 1:
@@ -617,14 +650,19 @@ def main(argv=None):
                 )
             else:
                 report = diff_report(db, args.company, manifest)
-                sys.stdout.write("dry-run 差异: " + json.dumps(report, ensure_ascii=False, indent=1) + "\n")
+                sys.stdout.write(
+                    "dry-run 差异: " + json.dumps(report, ensure_ascii=False, indent=1) + "\n"
+                )
         return 0
     if args.cmd == "reconcile":
         ledger = _meta_ro()
         try:
             with connect(path, readonly=True) as db:
                 sys.stdout.write(
-                    json.dumps(reconcile_report(db, ledger, args.company), ensure_ascii=False, indent=1) + "\n"
+                    json.dumps(
+                        reconcile_report(db, ledger, args.company), ensure_ascii=False, indent=1
+                    )
+                    + "\n"
                 )
         finally:
             ledger.close()

@@ -21,7 +21,9 @@ class FakeJobs:
         self.path = path
         with self.db() as db:
             db.execute("CREATE TABLE company_settings(company TEXT PRIMARY KEY, value TEXT)")
-            db.execute("CREATE TABLE company_secrets(company TEXT, provider TEXT, ciphertext TEXT, revision TEXT)")
+            db.execute(
+                "CREATE TABLE company_secrets(company TEXT, provider TEXT, ciphertext TEXT, revision TEXT)"
+            )
 
     @contextlib.contextmanager
     def db(self):
@@ -42,13 +44,29 @@ class FakeJobs:
 def test_submit_is_idempotent_and_bounded(tmp_path):
     inbox = Inbox(tmp_path)
     assert inbox.submit("boss_jobs", "task1:job1", "personal", "判断这条职位", SCHEMA) is True
-    assert inbox.submit("boss_jobs", "task1:job1", "personal", "判断这条职位", SCHEMA) is False  # 重复提交
-    for bad in [dict(source="Bad Source"), dict(ref="../escape"), dict(prompt=""), dict(prompt="x" * 20001)]:
-        args = dict(source="boss_jobs", ref="task1:job2", company="personal", prompt="p", schema=SCHEMA, **{})
+    assert (
+        inbox.submit("boss_jobs", "task1:job1", "personal", "判断这条职位", SCHEMA) is False
+    )  # 重复提交
+    for bad in [
+        dict(source="Bad Source"),
+        dict(ref="../escape"),
+        dict(prompt=""),
+        dict(prompt="x" * 20001),
+    ]:
+        args = dict(
+            source="boss_jobs",
+            ref="task1:job2",
+            company="personal",
+            prompt="p",
+            schema=SCHEMA,
+            **{},
+        )
         args.update(bad)
         with pytest.raises(ValueError):
             inbox.submit(**args)
-    assert inbox.results("boss_jobs", "task1:") == {"task1:job1": {"status": "queued", "result": None, "error": None}}
+    assert inbox.results("boss_jobs", "task1:") == {
+        "task1:job1": {"status": "queued", "result": None, "error": None}
+    }
 
 
 def test_ai_side_processes_request_with_platform_model_config(tmp_path):
@@ -75,7 +93,9 @@ def test_unlisted_company_and_model_failure_are_recorded(tmp_path):
     inbox, jobs = Inbox(tmp_path / "inbox"), FakeJobs(tmp_path / "jobs.sqlite3")
     inbox.submit("boss_jobs", "a:1", "别的公司", "p", SCHEMA)
     assert process_inbox(inbox, jobs, {"personal"}) is False
-    assert inbox.results("boss_jobs", "a:")["a:1"]["status"] == "failed"  # 不能冒用其他公司的模型额度
+    assert (
+        inbox.results("boss_jobs", "a:")["a:1"]["status"] == "failed"
+    )  # 不能冒用其他公司的模型额度
 
     inbox.submit("boss_jobs", "b:1", "personal", "p", SCHEMA)
 

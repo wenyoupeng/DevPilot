@@ -86,7 +86,9 @@ def retrieval_settings(value):
 
 
 def retrieval_revision(company, config):
-    return hashlib.sha256(json.dumps([company, config], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps([company, config], sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 def _merged(value):
@@ -109,11 +111,16 @@ def _connect():
 
 def _migrate_legacy(db, company):
     """One-shot import from the jobs-queue store; returns (value, revision) or None."""
-    jobs_db = Path(data_path("AI_QUEUE", "/var/lib/devpilot/ai-queue", "/var/lib/kb-ai-queue")) / "jobs.sqlite3"
+    jobs_db = (
+        Path(data_path("AI_QUEUE", "/var/lib/devpilot/ai-queue", "/var/lib/kb-ai-queue"))
+        / "jobs.sqlite3"
+    )
     try:
         old = sqlite3.connect(f"file:{jobs_db}?mode=ro", uri=True, timeout=3)
         try:
-            row = old.execute("SELECT value FROM company_retrieval WHERE company=?", (company,)).fetchone()
+            row = old.execute(
+                "SELECT value FROM company_retrieval WHERE company=?", (company,)
+            ).fetchone()
         finally:
             old.close()
     except (OSError, sqlite3.Error):
@@ -131,13 +138,17 @@ def load_config(company):
     try:
         db = _connect()
         try:
-            row = db.execute("SELECT value,revision FROM company_retrieval WHERE company=?", (company,)).fetchone()
+            row = db.execute(
+                "SELECT value,revision FROM company_retrieval WHERE company=?", (company,)
+            ).fetchone()
             if not row:
                 row = _migrate_legacy(db, company)
         finally:
             db.close()
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
-        logging.getLogger(__name__).warning("检索配置读取失败，回退默认配置 company=%s err=%s", company, exc)
+        logging.getLogger(__name__).warning(
+            "检索配置读取失败，回退默认配置 company=%s err=%s", company, exc
+        )
         return {"retrieval": dict(RETRIEVAL_DEFAULTS), "revision": ""}
     stored = json.loads(row[0]) if row else {}
     merged = _merged(stored)
@@ -150,7 +161,9 @@ def save_config(company, value, expected_revision):
     db = _connect()
     try:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT value,revision FROM company_retrieval WHERE company=?", (company,)).fetchone()
+        row = db.execute(
+            "SELECT value,revision FROM company_retrieval WHERE company=?", (company,)
+        ).fetchone()
         if not row:
             row = _migrate_legacy(db, company)
         stored = _merged(json.loads(row[0])) if row else dict(RETRIEVAL_DEFAULTS)
@@ -224,12 +237,15 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
     # 仅核对 doc_sha 不够：指纹换代后同 sha 旧块在清理完成前仍留在 Milvus；
     # 账本读取异常向上抛出走降级。
     fresh = vectors.fresh_doc_shas(company)
-    published = vectors.published_chunks(company, {h["path"] for hits in legs.values() for h in hits})
+    published = vectors.published_chunks(
+        company, {h["path"] for hits in legs.values() for h in hits}
+    )
     legs = {
         k: [
             h
             for h in hits
-            if fresh.get(h["path"]) == h["doc_sha"] and h.get("chunk_id") in published.get(h["path"], ())
+            if fresh.get(h["path"]) == h["doc_sha"]
+            and h.get("chunk_id") in published.get(h["path"], ())
         ]
         for k, hits in legs.items()
     }
@@ -241,9 +257,15 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
     scored = []
     for h, rrf, marks in fused[:200]:
         haystack = (h["path"] + " " + h.get("text", "") + " " + h.get("heading", "")).casefold()
-        coverage = sum(1 for t in content_terms if t in haystack) / len(content_terms) if content_terms else 1.0
+        coverage = (
+            sum(1 for t in content_terms if t in haystack) / len(content_terms)
+            if content_terms
+            else 1.0
+        )
         ident_hits = sum(
-            1 for t in content_terms if not re.match("[一-鿿]", t) and len(t) >= 3 and t in h["path"].casefold()
+            1
+            for t in content_terms
+            if not re.match("[一-鿿]", t) and len(t) >= 3 and t in h["path"].casefold()
         )
         only_dense = set(marks) == {"dense"}
         if only_dense and h["distance"] < dense_only_floor:
@@ -255,8 +277,16 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         score = rrf + rank_unit * (
             coverage * cfg["coverage_weight"] / 3.0
             + min(ident_hits, 3) * cfg["identifier_bonus"] / 2.0
-            + (cfg["title_bonus"] / 5.0 if qcf in h["path"].casefold() or qcf in h.get("heading", "").casefold() else 0)
-            + (cfg["resolved_bonus"] / 0.2 if h.get("status") in {"已解决", "resolved", "verified"} else 0)
+            + (
+                cfg["title_bonus"] / 5.0
+                if qcf in h["path"].casefold() or qcf in h.get("heading", "").casefold()
+                else 0
+            )
+            + (
+                cfg["resolved_bonus"] / 0.2
+                if h.get("status") in {"已解决", "resolved", "verified"}
+                else 0
+            )
         )
         scored.append(
             {
@@ -282,7 +312,7 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                 key, query, [c["hit"].get("text", "")[:2000] for c in cand], cfg["rerank_timeout_s"]
             )
             timings["rerank_ms"] = round((time.time() - t0) * 1000, 1)
-            reranked = [dict(c, rerank=s) for c, s in zip(cand, scores)]
+            reranked = [dict(c, rerank=s) for c, s in zip(cand, scores, strict=False)]
             kept = [c for c in reranked if c["rerank"] >= cfg["rerank_min_score"]]
             kept.sort(key=lambda r: (-r["rerank"], r["hit"]["path"]))
             scored = kept + scored[len(cand) :]
@@ -331,11 +361,15 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                 # 分数量纲：精排分（0~1 相关性）和 RRF 融合分（约 0.03）不能互相比较。
                 "score_kind": "rerank" if c.get("rerank") is not None else "rrf",
                 "status": status[1] if status else "未标记",
-                "matched_terms": [t for t in content_terms if t in (h["path"] + " " + h.get("text", "")).casefold()][
-                    :12
-                ],
+                "matched_terms": [
+                    t
+                    for t in content_terms
+                    if t in (h["path"] + " " + h.get("text", "")).casefold()
+                ][:12],
                 "reason": "精排命中" if c.get("rerank") is not None else "混合检索命中",
-                "verified": bool(status and status[1].strip() in {"已解决", "resolved", "verified"}),
+                "verified": bool(
+                    status and status[1].strip() in {"已解决", "resolved", "verified"}
+                ),
                 "legs": c["legs"],
                 "similarity": c["sim"],
             }
@@ -364,7 +398,9 @@ def retrieve(kb, query, limit=None, project="", doc_type="", config=None):
             result = _hybrid(kb, company, query, limit, project, doc_type, cfg)
             mode = cfg["mode"]
         except Exception as exc:
-            logging.getLogger(__name__).warning("混合检索异常，降级词法检索 company=%s err=%s", company, exc)
+            logging.getLogger(__name__).warning(
+                "混合检索异常，降级词法检索 company=%s err=%s", company, exc
+            )
             result = None
             mode = "fallback_lexical"
     if result is None:

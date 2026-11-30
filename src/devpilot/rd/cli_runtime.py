@@ -11,8 +11,9 @@ import json
 import math
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Protocol
 
 from .executors import CodexProtocol, DevinAcpProtocol, _identifier
 
@@ -72,7 +73,9 @@ def _message(line):
 
 
 def _send(transport, payload):
-    transport.write((json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+    transport.write(
+        (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    )
 
 
 def _request(transport, request_id, method, params):
@@ -92,7 +95,11 @@ def _await_reply(reader, request_id, on_event):
                 if "id" in message:
                     _send(
                         reader.transport,
-                        {"jsonrpc": "2.0", "id": message["id"], "result": {"outcome": {"outcome": "cancelled"}}},
+                        {
+                            "jsonrpc": "2.0",
+                            "id": message["id"],
+                            "result": {"outcome": {"outcome": "cancelled"}},
+                        },
                     )
                 raise CliPermissionRequired("CLI 请求人工授权")
         if message.get("id") == request_id and "method" not in message:
@@ -102,7 +109,11 @@ def _await_reply(reader, request_id, on_event):
         if "method" in message and "id" in message:
             _send(
                 reader.transport,
-                {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": "Method not supported"}},
+                {
+                    "jsonrpc": "2.0",
+                    "id": message["id"],
+                    "error": {"code": -32601, "message": "Method not supported"},
+                },
             )
 
 
@@ -143,9 +154,13 @@ class CliRuntime:
         reader = _Reader(transport, deadline, authorize)
         try:
             if provider == "codex":
-                session_id = self._codex(transport, reader, prompt, session_id, on_session, on_event)
+                session_id = self._codex(
+                    transport, reader, prompt, session_id, on_session, on_event
+                )
             else:
-                session_id = self._devin(transport, reader, prompt, session_id, on_session, on_event)
+                session_id = self._devin(
+                    transport, reader, prompt, session_id, on_session, on_event
+                )
             if provider == "devin":
                 transport.close_input()
             while True:
@@ -205,7 +220,11 @@ class CliRuntime:
             transport,
             1,
             "initialize",
-            {"protocolVersion": 1, "clientCapabilities": {}, "clientInfo": {"name": "devpilot-rd", "version": "1"}},
+            {
+                "protocolVersion": 1,
+                "clientCapabilities": {},
+                "clientInfo": {"name": "devpilot-rd", "version": "1"},
+            },
         )
         initialize = _await_reply(reader, 1, on_event)
         if initialize.get("protocolVersion") != 1:
@@ -227,7 +246,10 @@ class CliRuntime:
         _request(transport, 4, "session/set_mode", {"sessionId": session_id, "modeId": "bypass"})
         _await_reply(reader, 4, on_event)
         _request(
-            transport, 3, "session/prompt", {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]}
+            transport,
+            3,
+            "session/prompt",
+            {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
         )
         result = _await_reply(reader, 3, on_event)
         if result.get("stopReason") != "end_turn":

@@ -458,6 +458,155 @@ async function rdOpenRules(trigger,{returnTo}={}){
 
 /* ---------- 任务 ---------- */
 
+const RD_REQUIREMENT_STATUS={SPEC_APPROVED:'规格已确认',PM_ANALYZING:'产品分析中',AWAITING_HUMAN_APPROVAL:'待确认规格',
+ DEV_IN_PROGRESS:'研发中',QA_VERIFYING:'独立验收中',AWAITING_DELIVERY_APPROVAL:'待批准推送',READY_FOR_MERGE:'待人工合并',
+ ARCHIVED:'已归档',CANCELLING:'正在取消',CANCELED:'已取消',EXPIRED:'已过期',ESCALATED_TO_HUMAN:'待人工处理'};
+
+function rdRequirementCases({optional=false}={}){
+ const section=el('fieldset','rd-requirement-cases'),getters=[];
+ const add=()=>{
+  const row=el('fieldset','rd-requirement-case');row.append(el('legend','','验收断言'));
+  const type=rdControl('验收方式','requirement-type','API',{select:true,options:['API','CLI']});
+  const publicCondition=rdControl('公开验收条件','requirement-condition','',{required:true});
+  const method=rdControl('HTTP 方法','requirement-method','GET',{select:true,options:['GET','POST','PUT','PATCH','DELETE','HEAD']});
+  const path=rdControl('私有请求路径','requirement-path','',{required:true});path.control.placeholder='/health';
+  const httpCode=rdControl('期望 HTTP 状态','requirement-http','200',{type:'number',min:100,max:599,required:true});
+  const body=rdControl('请求 JSON（可选）','requirement-body','',{multiline:true,rows:2});
+  const expected=rdControl('期望 JSON（可选）','requirement-json','',{multiline:true,rows:2});
+  const args=rdControl('私有 CLI 参数，每行一项','requirement-args','',{multiline:true,rows:2});
+  const exit=rdControl('期望 CLI 退出码','requirement-exit','0',{type:'number',min:0,max:255,required:true});
+  const output=rdControl('期望输出包含（可选）','requirement-output','');
+  const apiFields=rdGroup('div','form-grid',method.wrapper,path.wrapper,httpCode.wrapper,body.wrapper,expected.wrapper);
+  const cliFields=rdGroup('div','form-grid',args.wrapper,exit.wrapper,output.wrapper);
+  const display=()=>{
+   const api=type.control.value==='API';apiFields.hidden=!api;cliFields.hidden=api;
+   for(const input of apiFields.querySelectorAll('input,select,textarea'))input.disabled=!api;
+   for(const input of cliFields.querySelectorAll('input,select,textarea'))input.disabled=api;
+  };
+  const read=()=>{
+   const shared={type:type.control.value,public_expectation:publicCondition.control.value};
+   if(shared.type==='CLI')return {...shared,args:args.control.value.split(/\r?\n/).filter(Boolean),exit_code:Number(exit.control.value),
+    ...(output.control.value?{stdout_contains:output.control.value}:{})};
+   try{return {...shared,method:method.control.value,path:path.control.value,status:Number(httpCode.control.value),
+    ...(body.control.value.trim()?{body:JSON.parse(body.control.value)}:{}),
+    ...(expected.control.value.trim()?{json_equals:JSON.parse(expected.control.value)}:{})};}
+   catch{throw Error('请求或期望内容需要有效的 JSON');}
+  };
+  const remove=button('移除断言',()=>{getters.splice(getters.indexOf(read),1);row.remove();},'secondary');remove.type='button';
+  type.control.onchange=display;getters.push(read);
+  row.append(type.wrapper,publicCondition.wrapper,apiFields,cliFields,remove);section.insertBefore(row,addButton);display();
+ };
+ const addButton=button('添加验收断言',add,'secondary');addButton.type='button';section.append(addButton);
+ if(!optional)add();
+ return {section,read:()=>getters.map(read=>read())};
+}
+
+function rdRequirementForm(onDone,fields,label,payload,endpoint){
+ const form=el('form','rd-form rd-requirement-form');const {actions,save}=rdFormActions(label);
+ form.append(...fields,actions);
+ form.onsubmit=async event=>{
+  event.preventDefault();save.disabled=true;const error=rdFormError(form);
+  try{const result=await api(endpoint,payload());await onDone(result);}
+  catch(err){error.textContent=err.message||'操作失败，请重新读取';}
+  finally{save.disabled=false;}
+ };
+ return form;
+}
+
+async function rdOpenRequirements(trigger){
+ const epoch=rdEpoch;if(!rdAlive(epoch))return;rdCloseDrawer();
+ const shell=studioDrawer('需求',{onClose:()=>{if(rdAlive(epoch)){rdState.drawer=null;rdDrawerFocus(trigger);}}});
+ const {head,actions,heading}=rdDrawerHead('需求','查看规格确认、研发交付和独立验收。');
+ const content=el('div','studio-drawer-body rd-requirements');
+ let current=null;
+ const reload=async()=>{if(current)await detail(current);else await list();};
+ actions.append(button('重新读取',reload,'secondary'),iconButton('close','关闭',()=>shell.close()));
+ shell.box.append(head,content);document.body.append(shell.scrim,shell.box);
+ rdState.drawer={...shell,kind:'requirements'};heading.focus();
+ const active=()=>rdAlive(epoch)&&rdState.drawer?.box===shell.box;
+ const fail=err=>{if(active())content.append(el('p','error',err.message||'读取需求失败'));};
+ const detail=async id=>{
+  try{
+   const {requirement:req}=await api('rd/requirements/'+encodeURIComponent(id));if(!active())return;
+   current=id;
+   const endpoint='rd/requirements/'+encodeURIComponent(id)+'/';
+   const run=(action,body={})=>async()=>{try{await api(endpoint+action,body);await detail(id);}catch(err){fail(err);}};
+   const back=button('返回需求列表',list,'secondary');
+   const title=el('h3','',req.objective);title.tabIndex=-1;
+   const parts=[back,title,badge(RD_REQUIREMENT_STATUS[req.status]||req.status,'board')];
+   if(req.reason)parts.push(el('p','guide',req.reason));
+   if(req.deadline)parts.push(el('p','muted','确认截止 '+new Date(req.deadline*1000).toLocaleString('zh-CN')));
+   if(req.spec){const spec=el('details','rd-overrides');spec.append(el('summary','','查看公开规格'),el('pre','rd-requirement-spec',req.spec));parts.push(spec);}
+   if(req.orders.length){
+    const grid=el('div','rd-requirement-orders');
+    for(const order of req.orders){
+     grid.append(rdGroup('div','rd-requirement-order',el('strong','',order.kind==='BOOTSTRAP'?'骨架':'功能'),
+      el('span','muted','规格 '+order.revision+' · '+(order.status==='VERIFIED'?'验收通过':order.status==='DEV_DELIVERED'?'待验收':order.status==='DEV_RUNNING'?'研发中':order.status==='QUEUED'?'排队中':'待处理')),
+      el('small','muted',`可自动返工 ${2-order.retry_count} 次 · 故障可重试 ${2-order.infra_retry_count} 次`),
+      order.delivered_sha?el('code','',order.delivered_sha.slice(0,12)):null));
+    }parts.push(grid);
+   }
+   if(req.reports.length){const latest=req.reports.at(-1);parts.push(el('p','muted',`验收共 ${req.reports.length} 次 · 最近${latest.status==='PASSED'?'通过':latest.status==='FAILED'?'失败':'进行中'}`));}
+   if(req.status==='AWAITING_HUMAN_APPROVAL'){
+    const questions=req.questions.map(question=>({question,option:rdControl('选择答案','option','',{select:true,options:[{value:'',label:'填写下面的答案'},
+     ...question.options.map(choice=>({value:choice.id,label:choice.label+(choice.id===question.recommended?'（推荐）':'')}))]}),
+     text:rdControl('补充答案','free-text','')}));
+    const cases=rdRequirementCases({optional:!req.skip_pm});
+    const qa=req.skip_pm?cases.section:rdGroup('details','rd-overrides',el('summary','','指定验收断言（可选）'),cases.section);
+    parts.push(rdRequirementForm(()=>detail(id),[...questions.map(item=>rdGroup('fieldset','rd-requirement-case',el('legend','',item.question.question),item.option.wrapper,item.text.wrapper)),qa],
+     '确认规格',()=>({revision:req.revision,answers:questions.map(item=>({question_id:item.question.id,selected_option_id:item.option.control.value||null,free_text:item.text.control.value})),scenarios:cases.read()}),endpoint+'approve'));
+   }
+   if(req.delivery_approval){const review=req.delivery_approval.kind==='delivery_review';
+    parts.push(button(review?'批准推送 '+req.branch:'重新核对远端分支',run(review?'approve-delivery':'retry-delivery',{approval_id:req.delivery_approval.id}),'primary'));}
+   if(req.status==='READY_FOR_MERGE')parts.push(el('p','guide','请在 Git 平台审阅并合并 '+req.branch+'，完成后在这里归档。'),button('确认已合并',run('confirm-merge'),'primary'));
+   if(req.status==='ESCALATED_TO_HUMAN'&&req.revision<3)parts.push(button('发起规格修订',run('resume'),'secondary'));
+   if(!['ARCHIVED','EXPIRED','CANCELED','CANCELLING'].includes(req.status))parts.push(button('取消需求',()=>{if(globalThis.confirm('取消该需求并停止关联工单？'))return run('cancel')();},'secondary'));
+   content.replaceChildren(...parts);title.focus();
+  }catch(err){fail(err);}
+ };
+ const list=async()=>{
+  try{
+   const data=await api('rd/requirements');if(!active())return;current=null;
+   const workspace=rdControl('业务域','workspace','',{required:true});
+   const project=rdControl('已登记仓库','project','',{select:true,required:true,options:[{value:'',label:'选择仓库'},...rdState.projects.map(p=>({value:rdProjectId(p),label:rdProjectName(p)}))]});
+   const branch=rdControl('默认分支（空仓必填）','branch','');
+   const initialize=rdControl('允许向空仓写入首次提交','initialize','',{type:'checkbox'});
+   const bind=rdRequirementForm(list,[rdGroup('div','form-grid',workspace.wrapper,project.wrapper,branch.wrapper,initialize.wrapper)],
+    '绑定或刷新仓库',()=>({workspace:workspace.control.value,project_id:project.control.value,default_branch:branch.control.value,initialize:initialize.control.checked}),'rd/requirement-repositories');
+   const binding=rdGroup('details','rd-overrides',el('summary','','绑定或刷新仓库'),bind);binding.open=!data.repositories.length;
+   const entries=rdGroup('div','rd-requirement-list',...data.requirements.map(item=>{
+    const control=button(item.objective,()=>detail(item.id),'secondary');
+    return rdGroup('div','rd-requirement-list-row',control,badge(RD_REQUIREMENT_STATUS[item.status]||item.status,'gray'));
+   }));
+   if(!data.requirements.length)entries.append(el('p','muted','还没有需求。绑定仓库后就可以创建。'));
+   const parts=[entries,binding];
+   if(data.repositories.length){
+    const repo=rdControl('业务域与仓库','repo','',{select:true,required:true,options:data.repositories.map(item=>({value:item.id,label:item.workspace+' / '+(rdState.projects.find(p=>rdProjectId(p)===item.project_id)?.name||item.project_id)}))});
+    const employee=rdControl('研发员工','employee','',{select:true,required:true});
+    const refreshEmployees=()=>{const bound=data.repositories.find(item=>item.id===repo.control.value);
+     employee.control.replaceChildren(...rdState.employees.filter(item=>item.project_id===bound?.project_id).map(item=>{
+      const option=el('option','',item.name||item.project_name||rdEmployeeId(item));option.value=rdEmployeeId(item);return option;
+     }));};
+    repo.control.onchange=refreshEmployees;refreshEmployees();
+    const objective=rdControl('需求目标','objective','',{required:true,multiline:true,rows:3});
+    const paths=rdControl('保护路径，每行一项（可选）','protected-paths','',{multiline:true,rows:2});
+    const skip=rdControl('快速通道，直接进入研发','skip','',{type:'checkbox'});
+    const cases=rdRequirementCases({optional:true});cases.section.hidden=true;cases.section.disabled=true;
+    skip.control.onchange=()=>{cases.section.hidden=!skip.control.checked;cases.section.disabled=!skip.control.checked;};
+    let request=null;
+    parts.push(rdRequirementForm(result=>detail(result.requirement.id),[rdGroup('div','form-grid',repo.wrapper,employee.wrapper),
+     objective.wrapper,paths.wrapper,skip.wrapper,cases.section],'创建需求',()=>{
+     const body={repo_id:repo.control.value,employee_id:employee.control.value,objective:objective.control.value,skip_pm:skip.control.checked,
+      protected_paths:rdLines(paths.control.value),scenarios:skip.control.checked?cases.read():[]};
+     const fingerprint=JSON.stringify(body);if(request?.fingerprint!==fingerprint)request={fingerprint,id:rdRequestId()};
+     return {...body,request_id:request.id};},'rd/requirements'));
+   }
+   content.replaceChildren(...parts);
+  }catch(err){fail(err);}
+ };
+ await list();
+}
+
 function rdTaskRow(task,epoch){
  const id=rdTaskId(task),row=button('',()=>rdLoadTask(id,epoch),'rd-task-row'+(id===rdState.selectedTask?' selected':''));row.type='button';row.setAttribute('aria-pressed',String(id===rdState.selectedTask));
  const title=rdValue(task.title||task.requirements||'未命名任务').split('\n')[0].slice(0,120),status=rdValue(task.status);
@@ -1130,7 +1279,9 @@ async function renderRDOffice(root){
  const readAt=el('span','muted studio-readat','尚未读取');rdState.readAtNode=readAt;
  const refresh=button('重新读取',async()=>{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);},'secondary');
  const rules=button('办公室规则',()=>rdOpenRules(rules),'secondary rd-rules-btn');
- root.append(rdGroup('div','rd-toolbar',readAt,rdGroup('div','actions',rules,refresh)));
+ const requirements=button('需求',()=>rdOpenRequirements(requirements),'secondary');requirements.hidden=true;
+ root.append(rdGroup('div','rd-toolbar',readAt,rdGroup('div','actions',requirements,rules,refresh)));
+ api('rd/requirements').then(data=>{if(rdAlive(epoch))requirements.hidden=!data.enabled;}).catch(()=>{});
  const floorWrap=el('div','studio-floor-wrap');
  rdState.floor=el('div','studio-floor');
  rdState.guide=el('p','studio-guide','办公室还空着。先招一位同事，绑定一个已登记的 Git 项目。');rdState.guide.hidden=true;
@@ -1175,8 +1326,7 @@ async function renderGuestRD(root){
    const stops=(a.events||[]).filter(e=>['stop_and_confirm','checkpoint','execution_review','delivery_review'].includes(e.kind));
    if(stops.length){const evList=el('div');for(const e of stops){const row=el('div','detail-row');row.append(el('span','',e.kind),el('span','',(e.payload&&(e.payload.message||e.payload.decision))||''));evList.append(row);}detailInner.append(el('h3','','检查点与人工确认'),evList);}
    const tap=el('pre','result rd-guest-pre');
-   tap.textContent=(a.wiretap||[]).slice(0,60).map(r=>JSON.stringify(r)).join('
-')||'（无链路记录）';
+   tap.textContent=(a.wiretap||[]).slice(0,60).map(r=>JSON.stringify(r)).join('\n')||'（无链路记录）';
    detailInner.append(el('h3','','执行链路（WireTap JSONL 摘录）'),tap);
    const diff=el('pre','result rd-guest-pre');diff.textContent=a.diff||'（无 diff）';
    detailInner.append(el('h3','','交付 diff'),diff);
@@ -1197,7 +1347,7 @@ async function renderGuestRD(root){
 async function renderDigitalStudio(root){
  if(session?.user?.role==='guest')return renderGuestRD(root);
  if(allowedViews().includes('rd'))await renderRDOffice(root);
- else root.append(el('p','empty','研发组目前对personal负责人开放。'));
+ else root.append(el('p','empty','研发组对「'+(session.rd_company||'personal')+'」负责人开放。'));
 }
 
 async function renderRD(root){

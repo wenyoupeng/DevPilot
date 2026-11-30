@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Windows 可运行的只读 Knowledge 兼容层，仅供本目录的固定演示夹具使用。
 
 生产 Knowledge 依赖 dir_fd / O_NOFOLLOW 等 POSIX IO，Windows 没有这些接口。
@@ -16,10 +15,10 @@ if os.name != "posix":  # knowledge.core 在模块级 import fcntl
 
     if "fcntl" not in sys.modules:
         fcntl = types.ModuleType("fcntl")
-        setattr(fcntl, "LOCK_EX", 0)
-        setattr(fcntl, "LOCK_NB", 0)
-        setattr(fcntl, "LOCK_UN", 0)
-        setattr(fcntl, "flock", lambda *a, **k: None)
+        fcntl.LOCK_EX = 0
+        fcntl.LOCK_NB = 0
+        fcntl.LOCK_UN = 0
+        fcntl.flock = lambda *a, **k: None
         sys.modules["fcntl"] = fcntl
 
 from devpilot.knowledge.core import MAX_BYTES, Knowledge, parts
@@ -29,7 +28,13 @@ class LocalKnowledge(Knowledge):
     """Plain-pathlib read of a fixed demo root; same checks and return shapes."""
 
     def __init__(self, root, state, allowed_projects=None, shared_read=True):
-        super().__init__(root, state, enforce_quota=False, allowed_projects=allowed_projects, shared_read=shared_read)
+        super().__init__(
+            root,
+            state,
+            enforce_quota=False,
+            allowed_projects=allowed_projects,
+            shared_read=shared_read,
+        )
         self.root = Path(root).resolve()
 
     def _resolve(self, path):

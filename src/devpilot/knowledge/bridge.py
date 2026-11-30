@@ -59,7 +59,9 @@ def job_context(jobs, store, tenants, request):
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
             raise ValueError("检索问题限1–500字")
         limit = args.get("limit")
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30):
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30
+        ):
             raise ValueError("返回数量限1–30")
         project = args.get("project", "")
         if not isinstance(project, str) or len(project) > 60:
@@ -86,7 +88,11 @@ def job_context(jobs, store, tenants, request):
     ):
         raise ValueError("检索任务已失效，请重新提交")
     _, info, kb = tenants.retrieval_scope(row["owner"], row["company"])
-    scope = {"projects": sorted(set(info["projects"].values())), "shared_read": True, "unrestricted": True}
+    scope = {
+        "projects": sorted(set(info["projects"].values())),
+        "shared_read": True,
+        "unrestricted": True,
+    }
     jobs.authorize_scope(row["owner"], row["company"], scope, job_id=row["id"])
     with jobs.db() as db:
         jobs._conversation(db, row["owner"], row["conversation_id"], row["company"])
@@ -112,7 +118,8 @@ def job_context(jobs, store, tenants, request):
         )
     if "read" in request:
         return dict(
-            kb.read(args["path"], args.get("start_line", 1), args.get("line_count", 120)), knowledge_path=row["company"]
+            kb.read(args["path"], args.get("start_line", 1), args.get("line_count", 120)),
+            knowledge_path=row["company"],
         )
     from devpilot.knowledge.context import retrieve_context
 
@@ -178,7 +185,11 @@ async def serve(path, dispatch, worker_uid=None):
     try:
         path.chmod(0o600)
         if worker_uid != os.getuid():
-            subprocess.run(["/usr/bin/setfacl", "-m", f"u:{worker_uid}:rw", str(path)], check=True, capture_output=True)
+            subprocess.run(
+                ["/usr/bin/setfacl", "-m", f"u:{worker_uid}:rw", str(path)],
+                check=True,
+                capture_output=True,
+            )
         await server.start_serving()
         yield
     finally:
@@ -223,7 +234,9 @@ def _exchange(job, payload):
             parts.extend(block)
         return bytes(parts)
 
-    raw = json.dumps(dict(job_id=job["id"], claim_token=job["claim_token"], **payload), ensure_ascii=False).encode()
+    raw = json.dumps(
+        dict(job_id=job["id"], claim_token=job["claim_token"], **payload), ensure_ascii=False
+    ).encode()
     if len(raw) > MAX_REQUEST:
         raise ValueError("检索请求过大")
     delays = (0.25, 0.5, 1, 2, 4)
@@ -247,7 +260,12 @@ def _exchange(job, payload):
                     raise ValueError("Invalid retrieval error")
             break
         except OSError as exc:
-            if exc.errno in {errno.ENOENT, errno.ECONNREFUSED, errno.ECONNRESET, errno.EPIPE} and attempt < len(delays):
+            if exc.errno in {
+                errno.ENOENT,
+                errno.ECONNREFUSED,
+                errno.ECONNRESET,
+                errno.EPIPE,
+            } and attempt < len(delays):
                 time.sleep(delays[attempt])
                 continue
             raise ValueError("统一检索服务暂时不可用，请稍后重试") from None
@@ -280,14 +298,22 @@ def request_context(job, query):
         "included_lines": int,
     }
     for source in result["sources"]:
-        if not isinstance(source, dict) or any(type(source.get(key)) is not kind for key, kind in fields.items()):
+        if not isinstance(source, dict) or any(
+            type(source.get(key)) is not kind for key, kind in fields.items()
+        ):
             raise ValueError("统一检索服务返回无效证据")
     return result
 
 
 def request_versions(job, sources):
-    result = _exchange(job, {"sources": [{"path": s["path"], "sha256": s["sha256"]} for s in sources]})
-    if not isinstance(result, list) or len(result) != len(sources) or any(type(item) is not bool for item in result):
+    result = _exchange(
+        job, {"sources": [{"path": s["path"], "sha256": s["sha256"]} for s in sources]}
+    )
+    if (
+        not isinstance(result, list)
+        or len(result) != len(sources)
+        or any(type(item) is not bool for item in result)
+    ):
         raise ValueError("统一检索服务返回无效版本复核")
     return result
 
@@ -314,7 +340,9 @@ def request_search(job, query, limit=None, project="", doc_type=""):
 
 def request_read(job, path, start_line=1, line_count=120):
     """Agent loop kb_read backend; path validation happens in the backend process."""
-    result = _exchange(job, {"read": {"path": path, "start_line": start_line, "line_count": line_count}})
+    result = _exchange(
+        job, {"read": {"path": path, "start_line": start_line, "line_count": line_count}}
+    )
     if (
         not isinstance(result, dict)
         or not isinstance(result.get("path"), str)

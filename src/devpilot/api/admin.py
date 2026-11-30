@@ -16,6 +16,8 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.routing import Route
 
+from devpilot.config import personal_company
+
 
 def _clone_personal_sources(store, username, company):
     """Personal-workspace projects get background clones after alias changes."""
@@ -99,7 +101,14 @@ def _personal_project(store, company, project_name):
     if not isinstance(project_name, str) or not project_name.strip():
         raise ValueError("请选择项目")
     aliases = store.git_project_aliases(company)
-    project = next((item for item in store.company_git_projects(company) if item["name"] == project_name.strip()), None)
+    project = next(
+        (
+            item
+            for item in store.company_git_projects(company)
+            if item["name"] == project_name.strip()
+        ),
+        None,
+    )
     if project is None:
         raise ValueError("项目未登记或没有 Git 地址")
     url = ssh_remote(aliases.get(project["name"]))
@@ -155,7 +164,19 @@ def _pull_account_project(store, company, project_name):
 
 
 class AdminWeb:
-    def __init__(self, wrapped, store, tools, role, origin, status, jobs, principal, tenants=None, guests=None):
+    def __init__(
+        self,
+        wrapped,
+        store,
+        tools,
+        role,
+        origin,
+        status,
+        jobs,
+        principal,
+        tenants=None,
+        guests=None,
+    ):
         self.wrapped, self.store, self.tools, self.role = wrapped, store, tools, role
         self.origin, self.status = origin.rstrip("/"), status
         self.jobs, self.principal, self.tenants = jobs, principal, tenants
@@ -182,7 +203,9 @@ class AdminWeb:
 
         self.skills = Skills(
             self.store.path.parent,
-            Outbox(os.environ.get("KB_SKILLS_OUTBOX", str(self.store.path.parent / "skills-outbox"))),
+            Outbox(
+                os.environ.get("KB_SKILLS_OUTBOX", str(self.store.path.parent / "skills-outbox"))
+            ),
         )
         self.skills.recover_outbox()
         from devpilot.platform_content import Content
@@ -223,13 +246,17 @@ class AdminWeb:
         session = await run_in_threadpool(self.store.session, request.cookies.get(self.cookie))
         if not session:
             return await JSONResponse({"error": "请先登录"}, 401)(scope, receive, send)
-        if not __import__("hmac").compare_digest(request.headers.get("x-csrf-token", ""), session["csrf"]):
+        if not __import__("hmac").compare_digest(
+            request.headers.get("x-csrf-token", ""), session["csrf"]
+        ):
             return await JSONResponse({"error": "会话验证失败"}, 403)(scope, receive, send)
         length = request.headers.get("content-length", "0")
         if not length.isascii() or not length.isdigit() or int(length) > 42 * 1024 * 1024:
             return await JSONResponse({"error": "Request too large"}, 413)(scope, receive, send)
         if self.skill_upload_slots.locked():
-            return await JSONResponse({"error": "另一个技能上传正在处理，请稍后重试"}, 429)(scope, receive, send)
+            return await JSONResponse({"error": "另一个技能上传正在处理，请稍后重试"}, 429)(
+                scope, receive, send
+            )
         async with self.skill_upload_slots:
             return await self._serve(scope, receive, send)
 
@@ -307,7 +334,9 @@ class AdminWeb:
             "content.css",
         }:
             return JSONResponse({"error": "Not found"}, 404)
-        return FileResponse(self.static / name, media_type="text/javascript" if name.endswith(".js") else "text/css")
+        return FileResponse(
+            self.static / name, media_type="text/javascript" if name.endswith(".js") else "text/css"
+        )
 
     def catalog(self):
         result = []
@@ -356,12 +385,15 @@ class AdminWeb:
                     "user": self.store.identity(session["user_id"]) if session else None,
                     "csrf": session["csrf"] if session else None,
                     "guest_mode": guest_mode(),
+                    "rd_company": personal_company(),
                 }
                 if not session and guest_mode():
                     from devpilot.api.guest import identity as guest_identity
                     from devpilot.api.guest import status_payload
 
-                    guest_session = await run_in_threadpool(self.guests.session, request.cookies.get(self.guest_cookie))
+                    guest_session = await run_in_threadpool(
+                        self.guests.session, request.cookies.get(self.guest_cookie)
+                    )
                     if guest_session:
                         payload["user"] = guest_identity(guest_session)
                         payload["csrf"] = guest_session["csrf"]
@@ -377,10 +409,18 @@ class AdminWeb:
                     return JSONResponse({"error": "登录尝试过多，请稍后再试"}, 429)
                 self.attempts[ip] = window + [now]
                 async with self.password_slots:
-                    logged = await run_in_threadpool(self.store.login, body.get("username"), body.get("password"), ip)
+                    logged = await run_in_threadpool(
+                        self.store.login, body.get("username"), body.get("password"), ip
+                    )
                 if not logged:
                     return JSONResponse({"error": "账号或密码不正确"}, 401)
-                response = JSONResponse({"user": logged["user"], "csrf": logged["csrf"]})
+                response = JSONResponse(
+                    {
+                        "user": logged["user"],
+                        "csrf": logged["csrf"],
+                        "rd_company": personal_company(),
+                    }
+                )
                 response.set_cookie(
                     self.cookie,
                     logged["token"],
@@ -397,7 +437,9 @@ class AdminWeb:
                 if not guest_mode():
                     return JSONResponse({"error": "Not found"}, 404)
                 ip, now = request.client.host if request.client else "unknown", time.monotonic()
-                self.guest_attempts = {k: v for k, v in self.guest_attempts.items() if v[-1] > now - 600}
+                self.guest_attempts = {
+                    k: v for k, v in self.guest_attempts.items() if v[-1] > now - 600
+                }
                 if len(self.guest_attempts) >= 1000 and ip not in self.guest_attempts:
                     return JSONResponse({"error": "请求过多，请稍后再试"}, 429)
                 window = [t for t in self.guest_attempts.get(ip, []) if t > now - 600]
@@ -411,7 +453,10 @@ class AdminWeb:
                     return JSONResponse({"error": "访客演示未开放此公司"}, 403)
                 try:
                     created = await run_in_threadpool(
-                        self.guests.create, company, ip, request.cookies.get(self.guest_cookie) or None
+                        self.guests.create,
+                        company,
+                        ip,
+                        request.cookies.get(self.guest_cookie) or None,
                     )
                 except ValueError as error:
                     return JSONResponse({"error": str(error)[:200]}, 429)
@@ -440,18 +485,24 @@ class AdminWeb:
                 from devpilot.config import guest_mode
 
                 if guest_mode():
-                    guest_session = await run_in_threadpool(self.guests.session, request.cookies.get(self.guest_cookie))
+                    guest_session = await run_in_threadpool(
+                        self.guests.session, request.cookies.get(self.guest_cookie)
+                    )
                     if guest_session:
                         from devpilot.api.guest import guest_api
 
                         return await guest_api(self, request, guest_session, action, body, post)
                 return JSONResponse({"error": "请先登录"}, 401)
-            if post and not __import__("hmac").compare_digest(request.headers.get("x-csrf-token", ""), session["csrf"]):
+            if post and not __import__("hmac").compare_digest(
+                request.headers.get("x-csrf-token", ""), session["csrf"]
+            ):
                 return JSONResponse({"error": "会话验证失败，请刷新页面"}, 403)
             if action == "logout" and post:
                 self.store.logout(raw)
                 response = JSONResponse({"ok": True})
-                response.delete_cookie(self.cookie, path="/", secure=self.secure, httponly=True, samesite="strict")
+                response.delete_cookie(
+                    self.cookie, path="/", secure=self.secure, httponly=True, samesite="strict"
+                )
                 return response
             user = self.store.identity(session["user_id"])
             platform_admin = user["role"] == "admin"
@@ -459,7 +510,9 @@ class AdminWeb:
             request_actor = self.principal.set(user["username"])
             request_role = self.role.set("write")
             company = (
-                __import__("urllib.parse", fromlist=["unquote"]).unquote(request.headers.get("x-knowledge-path", ""))
+                __import__("urllib.parse", fromlist=["unquote"]).unquote(
+                    request.headers.get("x-knowledge-path", "")
+                )
                 or body.get("knowledge_path")
                 or request.query_params.get("knowledge_path", "")
             )
@@ -481,7 +534,9 @@ class AdminWeb:
                             for c in self.store.companies(user["username"])
                         ],
                         "all_companies": self.store.companies() if platform_admin else [],
-                        "version": __import__("devpilot.clients.catalog", fromlist=["VERSION"]).VERSION,
+                        "version": __import__(
+                            "devpilot.clients.catalog", fromlist=["VERSION"]
+                        ).VERSION,
                     }
                 )
             if action == "companies" and post and (platform_admin or admin):
@@ -491,7 +546,9 @@ class AdminWeb:
                     projects = body.get("projects")
                     if projects is None:
                         try:
-                            projects = dict(self.store.company(user["username"], body.get("name"))["projects"])
+                            projects = dict(
+                                self.store.company(user["username"], body.get("name"))["projects"]
+                            )
                         except ValueError:
                             projects = {}
                         if isinstance(body["git_aliases"], dict):
@@ -501,19 +558,29 @@ class AdminWeb:
                         user["username"], body.get("name"), projects, body["git_aliases"]
                     )
                 else:
-                    self.store.configure_company(user["username"], body.get("name"), body.get("projects"))
+                    self.store.configure_company(
+                        user["username"], body.get("name"), body.get("projects")
+                    )
                 cloning = _clone_personal_sources(self.store, user["username"], body.get("name"))
                 self.tenants.publish()
                 return JSONResponse(
-                    {"ok": True, "status": "provisioning; refresh within 60 seconds", "cloning": cloning}
+                    {
+                        "ok": True,
+                        "status": "provisioning; refresh within 60 seconds",
+                        "cloning": cloning,
+                    }
                 )
-            if action in ("git-projects/probe", "git-projects/pull") and post and (platform_admin or admin):
+            if (
+                action in ("git-projects/probe", "git-projects/pull")
+                and post
+                and (platform_admin or admin)
+            ):
                 selected = body.get("name")
                 if not platform_admin and selected != user["company"]:
                     return JSONResponse({"error": "只能维护本公司的 Git 地址"}, 403)
-                row = (_probe_account_project if action.endswith("/probe") else _pull_account_project)(
-                    self.store, selected, body.get("project")
-                )
+                row = (
+                    _probe_account_project if action.endswith("/probe") else _pull_account_project
+                )(self.store, selected, body.get("project"))
                 self.store.audit(
                     user["username"],
                     "git_project_probe" if action.endswith("/probe") else "git_project_pull",
@@ -525,7 +592,9 @@ class AdminWeb:
                 if not platform_admin and selected != user["company"]:
                     return JSONResponse({"error": "只能维护本公司的 Git 地址"}, 403)
                 if post:
-                    self.store.configure_git_aliases(user["username"], selected, body.get("aliases"))
+                    self.store.configure_git_aliases(
+                        user["username"], selected, body.get("aliases")
+                    )
                     return JSONResponse({"ok": True})
                 aliases = self.store.git_project_aliases(selected)
                 return JSONResponse(
@@ -545,10 +614,16 @@ class AdminWeb:
                 selected = company or body.get("company") or request.query_params.get("company", "")
                 if selected not in {row["name"] for row in self.store.companies()}:
                     raise ValueError("未知公司")
-                from devpilot.knowledge.retrieval import RETRIEVAL_DEFAULTS, load_config, save_config
+                from devpilot.knowledge.retrieval import (
+                    RETRIEVAL_DEFAULTS,
+                    load_config,
+                    save_config,
+                )
 
                 if post:
-                    saved = save_config(selected, body.get("retrieval"), body.get("expected_revision", ""))
+                    saved = save_config(
+                        selected, body.get("retrieval"), body.get("expected_revision", "")
+                    )
                     self.store.audit(user["username"], "retrieval_configured", True)
                     return JSONResponse(saved)
                 return JSONResponse({**load_config(selected), "defaults": dict(RETRIEVAL_DEFAULTS)})
@@ -572,7 +647,9 @@ class AdminWeb:
                 except Exception as exc:
                     return JSONResponse({"error": str(exc)[:200]}, 400)
                 self.store.audit(
-                    user["username"], "retrieval_index_rebuilt" if rebuild else "retrieval_index_built", True
+                    user["username"],
+                    "retrieval_index_rebuilt" if rebuild else "retrieval_index_built",
+                    True,
                 )
                 return JSONResponse({"ok": True, "stats": stats})
             if action in ("prompts", "todos") or action.startswith(("prompts/", "todos/")):
@@ -588,7 +665,9 @@ class AdminWeb:
                 return JSONResponse({"error": "代理设置仅对平台管理员开放"}, 403)
             if action in ("ai/settings", "ai/models", "ai/connection"):
                 return JSONResponse({"error": "模型配置仅对平台管理员开放"}, 403)
-            if platform_admin and (action not in ADMIN_COMPANY_ACTIONS or (action == "ai/jobs" and post)):
+            if platform_admin and (
+                action not in ADMIN_COMPANY_ACTIONS or (action == "ai/jobs" and post)
+            ):
                 return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
             if not company:
                 choices = self.store.companies(user["username"])
@@ -597,8 +676,12 @@ class AdminWeb:
                 company = choices[0]["name"]
             if platform_admin:
                 if action not in ADMIN_COMPANY_ACTIONS:
-                    return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
-                company_info = next((c for c in self.store.companies() if c["name"] == company), None)
+                    return JSONResponse(
+                        {"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403
+                    )
+                company_info = next(
+                    (c for c in self.store.companies() if c["name"] == company), None
+                )
                 if not company_info:
                     raise ValueError("请选择已登记的目标公司")
                 access = {
@@ -612,7 +695,9 @@ class AdminWeb:
             if action.startswith(("skills/", "skill-factory/")):
                 from devpilot.skills.http import web_api
 
-                return await run_in_threadpool(web_api, self, request, company, user, action, body, post)
+                return await run_in_threadpool(
+                    web_api, self, request, company, user, action, body, post
+                )
             if action.startswith("rd/"):
                 from devpilot.api.rd import rd_api
 
@@ -628,7 +713,11 @@ class AdminWeb:
 
             def visible_job(row, conversation=False):
                 try:
-                    return authorized_job(conversation=row["id"]) if conversation else authorized_job(row["job_id"])
+                    return (
+                        authorized_job(conversation=row["id"])
+                        if conversation
+                        else authorized_job(row["job_id"])
+                    )
                 except ValueError:
                     return False
 
@@ -643,17 +732,24 @@ class AdminWeb:
                 query = request.query_params
                 try:
                     if action == "eval/runs":
-                        return JSONResponse(await run_in_threadpool(self.evaluations.listing, company, query))
+                        return JSONResponse(
+                            await run_in_threadpool(self.evaluations.listing, company, query)
+                        )
                     if action == "eval/compare":
                         return JSONResponse(
                             await run_in_threadpool(
-                                self.evaluations.compare, query.get("before", ""), query.get("after", ""), company
+                                self.evaluations.compare,
+                                query.get("before", ""),
+                                query.get("after", ""),
+                                company,
                             )
                         )
                     if len(parts) >= 3 and parts[1] == "runs":
                         row = await run_in_threadpool(self.evaluations.get, parts[2], company)
                         if len(parts) == 3:
-                            return JSONResponse({**self.evaluations.overview(row), "summary": row["summary"]})
+                            return JSONResponse(
+                                {**self.evaluations.overview(row), "summary": row["summary"]}
+                            )
                         if parts[3] == "cases" and len(parts) == 4:
                             page, size = pagination(query)
                             cases = row["cases"]
@@ -692,7 +788,9 @@ class AdminWeb:
                 except FileNotFoundError:
                     return JSONResponse({"error": "评测记录不存在或无权访问"}, 404)
                 except (OSError, ValueError, TypeError, KeyError):
-                    return JSONResponse({"error": "评测归档或查询参数无效，请检查同步与完整性校验"}, 400)
+                    return JSONResponse(
+                        {"error": "评测归档或查询参数无效，请检查同步与完整性校验"}, 400
+                    )
             if action == "connection" and not post:
                 from devpilot.clients.catalog import catalog
 
@@ -705,7 +803,9 @@ class AdminWeb:
                     filename="devpilot-client.py",
                 )
             if action == "search-details" and not post:
-                return JSONResponse({"records": self.store.search_details(user["username"], company)})
+                return JSONResponse(
+                    {"records": self.store.search_details(user["username"], company)}
+                )
             if action == "overview" and not post:
                 return JSONResponse(
                     {
@@ -723,13 +823,19 @@ class AdminWeb:
                 jobs = self.jobs()
                 return JSONResponse(
                     {
-                        "jobs": [r for r in jobs.listing(user["username"], admin, company) if visible_job(r)],
+                        "jobs": [
+                            r
+                            for r in jobs.listing(user["username"], admin, company)
+                            if visible_job(r)
+                        ],
                         "worker": jobs.worker_status(),
                     }
                 )
             if action == "ai/jobs" and post:
                 if platform_admin:
-                    return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
+                    return JSONResponse(
+                        {"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403
+                    )
                 if body.get("source", "chat") not in ("chat", "eval"):
                     raise ValueError("请通过对应的工厂接口提交生成任务")
                 if body.get("source", "chat") == "eval" and not admin:
@@ -754,25 +860,37 @@ class AdminWeb:
             if action == "ai/result" and not post:
                 authorized_job(request.query_params.get("id", ""))
                 return JSONResponse(
-                    self.jobs().result(user["username"], request.query_params.get("id"), admin, company)
+                    self.jobs().result(
+                        user["username"], request.query_params.get("id"), admin, company
+                    )
                 )
             if action == "ai/conversations" and not post:
                 return JSONResponse(
                     {
                         "conversations": [
-                            r for r in self.jobs().conversations(user["username"], company) if visible_job(r, True)
+                            r
+                            for r in self.jobs().conversations(user["username"], company)
+                            if visible_job(r, True)
                         ]
                     }
                 )
             if action == "ai/history" and not post:
                 authorized_job(conversation=request.query_params.get("id", ""))
-                return JSONResponse(self.jobs().history(user["username"], request.query_params.get("id", ""), company))
+                return JSONResponse(
+                    self.jobs().history(
+                        user["username"], request.query_params.get("id", ""), company
+                    )
+                )
             if action == "ai/conversations/title" and post:
                 return JSONResponse(
-                    self.jobs().rename(user["username"], body.get("id", ""), body.get("title"), company)
+                    self.jobs().rename(
+                        user["username"], body.get("id", ""), body.get("title"), company
+                    )
                 )
             if action == "ai/conversations/delete" and post:
-                return JSONResponse(self.jobs().delete_conversation(user["username"], body.get("id", ""), company))
+                return JSONResponse(
+                    self.jobs().delete_conversation(user["username"], body.get("id", ""), company)
+                )
             if action == "ai/cancel" and post:
                 return JSONResponse(self.jobs().cancel(user["username"], body.get("id"), company))
             if action == "ai/events" and not post:
@@ -783,7 +901,9 @@ class AdminWeb:
                 authorized_job(ident)
                 jobs = self.jobs()
                 jobs.result(owner, ident, company=company)
-                cursor = int(request.headers.get("last-event-id") or request.query_params.get("after", "0"))
+                cursor = int(
+                    request.headers.get("last-event-id") or request.query_params.get("after", "0")
+                )
                 if not 0 <= cursor < 2**63:
                     raise ValueError("无效事件编号")
                 if self.streams.get(owner, 0) >= 2 or sum(self.streams.values()) >= 16:
@@ -806,15 +926,25 @@ class AdminWeb:
                 return stream_response(jobs, owner, ident, cursor, still_authorized, release)
             if action == "keys" and not post:
                 target = body.get("user_id") or request.query_params.get("user_id")
-                account = next((u for u in self.store.users() if u["id"] == int(target or user["id"])), None)
+                account = next(
+                    (u for u in self.store.users() if u["id"] == int(target or user["id"])), None
+                )
                 if not account or not self.store.manages(user, account, allow_self=True):
                     raise ValueError("无权管理其他账号Key")
-                return JSONResponse({"keys": self.store.keys(int(target) if target else user["id"], company=company)})
+                return JSONResponse(
+                    {
+                        "keys": self.store.keys(
+                            int(target) if target else user["id"], company=company
+                        )
+                    }
+                )
             if action == "keys" and post:
                 target = body.get("user_id", user["id"])
                 if type(target) is not int or target != user["id"]:
                     raise ValueError("只能签发自己的Key")
-                account = next((u for u in self.store.users() if u["id"] == target and u["enabled"]), None)
+                account = next(
+                    (u for u in self.store.users() if u["id"] == target and u["enabled"]), None
+                )
                 if not account:
                     raise ValueError("账号不存在或已停用")
                 return JSONResponse(self.store.create_key(account, body.get("name", ""), company))
@@ -840,12 +970,16 @@ class AdminWeb:
                 try:
                     result = await run_in_threadpool(fn, **args)
                 except (ValueError, OSError, TypeError):
-                    self.store.audit(user["username"], name, False, int((time.monotonic() - started) * 1000))
+                    self.store.audit(
+                        user["username"], name, False, int((time.monotonic() - started) * 1000)
+                    )
                     raise
                 finally:
                     self.role.reset(token)
                     self.principal.reset(actor_token)
-                self.store.audit(user["username"], name, True, int((time.monotonic() - started) * 1000))
+                self.store.audit(
+                    user["username"], name, True, int((time.monotonic() - started) * 1000)
+                )
                 return JSONResponse({"result": result})
             return JSONResponse({"error": "无权操作或接口不存在"}, 403)
         except (ValueError, TypeError, KeyError, OSError) as error:

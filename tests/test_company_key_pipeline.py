@@ -28,18 +28,26 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
     keys, bodies, sources = [], [], []
     for index, company in enumerate(companies):
         s.store.configure_company("qa_platform", company, {"demo": "demo"})
-        s.store.configure_git_aliases("qa_platform", company, {"demo": [f"git@example.com:team/repo{index}.git"]})
+        s.store.configure_git_aliases(
+            "qa_platform", company, {"demo": [f"git@example.com:team/repo{index}.git"]}
+        )
         account = (
             owner
             if index == 0
             else s.store.identity(
                 s.store.create_user(
-                    "personal_owner", "Synthetic-QA-password-2026", "owner", company, s.store.identity(1)
+                    "personal_owner",
+                    "Synthetic-QA-password-2026",
+                    "owner",
+                    company,
+                    s.store.identity(1),
                 )
             )
         )
         keys.append(s.store.create_key(account, company, company)["token"])
-        bodies.append(f"---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\n# {markers[index]}\n")
+        bodies.append(
+            f"---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\n# {markers[index]}\n"
+        )
         source = tmp_path / f"source-{index}"
         source.mkdir()
         shared = source / "共享知识" / "common.md"
@@ -48,7 +56,9 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
         sources.append(source)
 
     async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as client:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+        ) as client:
 
             async def rpc(index, name, arguments=None, endpoint="/mcp", company=None):
                 args = dict(arguments or {}, knowledge_path=company or companies[index])
@@ -70,28 +80,46 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
 
             previews = []
             first = await rpc(0, "kb_resolve_project", {"remote": "https://example.com/team/repo0"})
-            assert first["status"] == "matched" and first["project"] == "demo" and first["project_id"]
             assert (
-                await rpc(1, "kb_resolve_project", {"remote": "https://example.com/team/repo0", "directory": "demo"})
+                first["status"] == "matched" and first["project"] == "demo" and first["project_id"]
+            )
+            assert (
+                await rpc(
+                    1,
+                    "kb_resolve_project",
+                    {"remote": "https://example.com/team/repo0", "directory": "demo"},
+                )
             )["status"] == "unknown"
             assert (await rpc(1, "kb_resolve_project", {"remote": "", "directory": "demo"}))[
                 "status"
             ] == "matched_legacy"
             for index in range(2):
-                previews.append(await rpc(index, "kb_preview_save", {"path": path, "content": bodies[index]}))
+                previews.append(
+                    await rpc(index, "kb_preview_save", {"path": path, "content": bodies[index]})
+                )
                 fallback = await rpc(
                     index,
                     "kb_confirm_save",
-                    {"path": path, "content": previews[index]["content"], "preview_id": previews[index]["preview_id"]},
+                    {
+                        "path": path,
+                        "content": previews[index]["content"],
+                        "preview_id": previews[index]["preview_id"],
+                    },
                 )
                 assert fallback["status"] == "confirmation_required"
             # A receipt from the same account cannot be replayed in its other company.
             denied = await rpc(
-                1, "kb_save", {"path": path, "content": bodies[0], "preview_id": previews[0]["preview_id"]}
+                1,
+                "kb_save",
+                {"path": path, "content": bodies[0], "preview_id": previews[0]["preview_id"]},
             )
             assert denied["isError"]
             for index in range(2):
-                args = {"path": path, "content": bodies[index], "preview_id": previews[index]["preview_id"]}
+                args = {
+                    "path": path,
+                    "content": bodies[index],
+                    "preview_id": previews[index]["preview_id"],
+                }
                 queued = await rpc(index, "kb_save", args)
                 assert queued["status"] == "queued" and queued["knowledge_path"] == companies[index]
                 assert await rpc(index, "kb_save", args) == queued
@@ -105,13 +133,17 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                     s.inbox.root / companies[index],
                     tmp_path / f"bridge-{index}",
                     tmp_path / f"status-{index}.json",
-                    s.store.company("qa_admin" if index == 0 else "personal_owner", companies[index]),
+                    s.store.company(
+                        "qa_admin" if index == 0 else "personal_owner", companies[index]
+                    ),
                 )
                 assert report["imported_notes"] == 1 and report["complete"]
                 assert not packet.exists()
                 assert (await rpc(index, "kb_read", {"path": path}))["isError"]
                 reviewer = "qa_admin" if index == 0 else "personal_owner"
-                detail = reviews.detail(s.tenants, reviewer, companies[index], previews[index]["preview_id"])
+                detail = reviews.detail(
+                    s.tenants, reviewer, companies[index], previews[index]["preview_id"]
+                )
                 reviews.decide(
                     s.tenants,
                     reviewer,
@@ -132,8 +164,13 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                 read = await rpc(index, "kb_read", {"path": path})
                 assert read["knowledge_path"] == companies[index]
                 assert read["sha256"] == hashlib.sha256(bodies[index].encode()).hexdigest()
-                assert markers[index] in read["content"] and markers[1 - index] not in read["content"]
-                assert markers[index] in (await rpc(index, "kb_read", {"path": "共享知识/common.md"}))["content"]
+                assert (
+                    markers[index] in read["content"] and markers[1 - index] not in read["content"]
+                )
+                assert (
+                    markers[index]
+                    in (await rpc(index, "kb_read", {"path": "共享知识/common.md"}))["content"]
+                )
                 assert not (await rpc(index, "kb_search", {"query": markers[1 - index]}))["matches"]
                 found = await rpc(index, "kb_search", {"query": markers[index], "project": "demo"})
                 assert any(match["path"] == path for match in found["matches"])
@@ -149,7 +186,9 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
                     ("kb_save", args),
                     ("kb_propose_update", dict(args, expected_sha256=read["sha256"])),
                 ]:
-                    assert (await rpc(index, name, arguments, company=companies[1 - index]))["isError"]
+                    assert (await rpc(index, name, arguments, company=companies[1 - index]))[
+                        "isError"
+                    ]
                 wrong_endpoint = "/mcp/" + s.store.company_id(companies[1 - index])
                 response = await client.post(wrong_endpoint, headers=headers(keys[index]), json={})
                 assert response.status_code == 403
@@ -158,7 +197,9 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
             read = await rpc(1, "kb_read", {"path": path})
             updated = bodies[1] + "\nProposed revision.\n"
             preview = await rpc(
-                1, "kb_preview_save", {"path": path, "content": updated, "expected_sha256": read["sha256"]}
+                1,
+                "kb_preview_save",
+                {"path": path, "content": updated, "expected_sha256": read["sha256"]},
             )
             proposal = await rpc(
                 1,
@@ -184,9 +225,12 @@ async def test_two_company_keys_complete_isolated_pipeline(accounts, tmp_path):
             assert (sources[0] / path).read_text(encoding="utf-8") == bodies[0]
 
             s.store.revoke_key(
-                s.store.identity(next(u["id"] for u in s.store.users() if u["username"] == "personal_owner")),
+                s.store.identity(
+                    next(u["id"] for u in s.store.users() if u["username"] == "personal_owner")
+                ),
                 s.store.keys(
-                    next(u["id"] for u in s.store.users() if u["username"] == "personal_owner"), company=companies[1]
+                    next(u["id"] for u in s.store.users() if u["username"] == "personal_owner"),
+                    company=companies[1],
                 )[0]["id"],
             )
             response = await client.post("/mcp", headers=headers(keys[1]), json={})
@@ -253,7 +297,9 @@ def test_import_waits_for_complete_queue_publication(accounts, tmp_path, monkeyp
         )
 
     with ThreadPoolExecutor(max_workers=2) as workers:
-        saved = workers.submit(s.tenants.save, "qa_admin", company, path, body, preview["preview_id"])
+        saved = workers.submit(
+            s.tenants.save, "qa_admin", company, path, body, preview["preview_id"]
+        )
         assert publishing.wait(10)
         imported = workers.submit(bridge)
         try:
@@ -284,7 +330,9 @@ def test_mirror_copy_does_not_hold_the_upload_queue(accounts, tmp_path, monkeypa
     source = tmp_path / "source"
     source.mkdir()
     path = "项目/demo/项目说明.md"
-    body = "---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\nUpload during mirror\n"
+    body = (
+        "---\ntype: project-spec\nproject: demo\nupdated: 2026-10-23\n---\n\nUpload during mirror\n"
+    )
     preview = s.tenants.preview("qa_admin", company, path, body)
     mirroring = threading.Event()
     release = threading.Event()
@@ -308,7 +356,9 @@ def test_mirror_copy_does_not_hold_the_upload_queue(accounts, tmp_path, monkeypa
             s.store.company("qa_admin", company),
         )
         assert mirroring.wait(10)
-        saved = workers.submit(s.tenants.save, "qa_admin", company, path, body, preview["preview_id"])
+        saved = workers.submit(
+            s.tenants.save, "qa_admin", company, path, body, preview["preview_id"]
+        )
         try:
             queued = saved.result(timeout=5)
             assert queued["status"] == "queued"

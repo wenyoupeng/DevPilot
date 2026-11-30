@@ -21,7 +21,8 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX knowledge runt
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "choice,expected", [("accept", "queued"), ("decline", "not_submitted"), ("cancel", "not_submitted")]
+    "choice,expected",
+    [("accept", "queued"), ("decline", "not_submitted"), ("cancel", "not_submitted")],
 )
 @pytest.mark.parametrize("connection", ["http", "stdio"])
 async def test_real_http_session_elicits_and_binds_key(
@@ -34,7 +35,9 @@ async def test_real_http_session_elicits_and_binds_key(
     address = f"127.0.0.1:{unused_tcp_port}"
     s.security.allowed_hosts.append(address)
     server = uvicorn.Server(
-        uvicorn.Config(s.app, host="127.0.0.1", port=unused_tcp_port, log_level="error", access_log=False)
+        uvicorn.Config(
+            s.app, host="127.0.0.1", port=unused_tcp_port, log_level="error", access_log=False
+        )
     )
     task = asyncio.create_task(server.serve())
     try:
@@ -54,11 +57,15 @@ async def test_real_http_session_elicits_and_binds_key(
             # older than the idle timeout. The response must still be accepted.
             bound = s.transport.bindings[session_id]
             s.transport.bindings[session_id] = (bound[0], time.monotonic() - 2000)
-            return ElicitResult(action=choice, content={"submit": True} if choice == "accept" else None)
+            return ElicitResult(
+                action=choice, content={"submit": True} if choice == "accept" else None
+            )
 
         async with AsyncExitStack() as stack:
             if connection == "http":
-                http = await stack.enter_async_context(httpx2.AsyncClient(headers={"Authorization": "Bearer " + token}))
+                http = await stack.enter_async_context(
+                    httpx2.AsyncClient(headers={"Authorization": "Bearer " + token})
+                )
                 read, write = await stack.enter_async_context(
                     streamable_http_client("http://" + address + "/mcp", http_client=http)
                 )
@@ -67,25 +74,38 @@ async def test_real_http_session_elicits_and_binds_key(
                 source = Path(__file__).parents[1] / "src/devpilot/clients/install.py"
                 helper = tmp_path / "devpilot-client.py"
                 helper.write_text(
-                    source.read_text().replace("ORIGIN='https://demo.example.com'", "ORIGIN=" + repr(origin))
+                    source.read_text().replace(
+                        "ORIGIN='https://demo.example.com'", "ORIGIN=" + repr(origin)
+                    )
                 )
                 company = "acme-travel"
                 company_id = hashlib.sha256(company.encode()).hexdigest()[:16]
                 helper.with_name("client.json").write_text(
                     json.dumps(
-                        {"profiles": {company: {"knowledge_path": company, "mcp_url": origin + "/mcp/" + company_id}}}
+                        {
+                            "profiles": {
+                                company: {
+                                    "knowledge_path": company,
+                                    "mcp_url": origin + "/mcp/" + company_id,
+                                }
+                            }
+                        }
                     )
                 )
                 env = dict(os.environ, DEVPILOT_MCP_AUTH="Bearer " + token)
                 read, write = await stack.enter_async_context(
                     stdio_client(
                         StdioServerParameters(
-                            command=sys.executable, args=[str(helper), "bridge", "--company", company], env=env
+                            command=sys.executable,
+                            args=[str(helper), "bridge", "--company", company],
+                            env=env,
                         )
                     )
                 )
             if True:
-                async with ClientSession(read, write, elicitation_callback=consent, read_timeout_seconds=15) as client:
+                async with ClientSession(
+                    read, write, elicitation_callback=consent, read_timeout_seconds=15
+                ) as client:
                     await client.initialize()
                     assert len(s.transport.bindings) == 1
                     session_id = next(iter(s.transport.bindings))

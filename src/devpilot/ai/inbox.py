@@ -31,7 +31,10 @@ KEEP_DAYS = 30
 
 class Inbox:
     def __init__(self, root=None):
-        self.root = Path(root or data_path("INFERENCE_INBOX", "/var/lib/devpilot/inference", "/var/lib/kb-inference"))
+        self.root = Path(
+            root
+            or data_path("INFERENCE_INBOX", "/var/lib/devpilot/inference", "/var/lib/kb-inference")
+        )
         if self.root.is_symlink():
             raise ValueError("Invalid inference inbox")
         self.root.mkdir(mode=0o2770, parents=True, exist_ok=True)
@@ -76,21 +79,39 @@ class Inbox:
         now = time.time()
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT 1 FROM requests WHERE source=? AND ref=?", (source, ref)).fetchone():
+            if db.execute(
+                "SELECT 1 FROM requests WHERE source=? AND ref=?", (source, ref)
+            ).fetchone():
                 return False
             if (
-                db.execute("SELECT count(*) FROM requests WHERE status IN ('queued','running')").fetchone()[0]
+                db.execute(
+                    "SELECT count(*) FROM requests WHERE status IN ('queued','running')"
+                ).fetchone()[0]
                 >= MAX_PENDING
             ):
                 raise ValueError("推理队列已满")
             if (
-                db.execute("SELECT count(*) FROM requests WHERE created>?", (now - 86400,)).fetchone()[0]
+                db.execute(
+                    "SELECT count(*) FROM requests WHERE created>?", (now - 86400,)
+                ).fetchone()[0]
                 >= DAILY_BUDGET
             ):
                 raise ValueError("今日推理预算已用完")
             db.execute(
                 "INSERT INTO requests VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (secrets.token_hex(12), source, ref, company, prompt, encoded, "queued", None, None, now, now),
+                (
+                    secrets.token_hex(12),
+                    source,
+                    ref,
+                    company,
+                    prompt,
+                    encoded,
+                    "queued",
+                    None,
+                    None,
+                    now,
+                    now,
+                ),
             )
         return True
 
@@ -122,7 +143,9 @@ class Inbox:
                 (now, now - STALE_AFTER),
             )
             db.execute("DELETE FROM requests WHERE created<?", (now - KEEP_DAYS * 86400,))
-            row = db.execute("SELECT * FROM requests WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT * FROM requests WHERE status='queued' ORDER BY created LIMIT 1"
+            ).fetchone()
             if not row:
                 return None
             if row["company"] not in companies and row["source"] != "admin_probe":
@@ -131,7 +154,9 @@ class Inbox:
                     ("该公司未开放员工推理", now, row["id"]),
                 )
                 return None
-            db.execute("UPDATE requests SET status='running', updated=? WHERE id=?", (now, row["id"]))
+            db.execute(
+                "UPDATE requests SET status='running', updated=? WHERE id=?", (now, row["id"])
+            )
         request = dict(row)
         request["schema"] = json.loads(request["schema"])
         return request
@@ -143,5 +168,11 @@ class Inbox:
         with self.db() as db:
             db.execute(
                 "UPDATE requests SET status=?, result=?, error=?, updated=? WHERE id=? AND status='running'",
-                ("failed" if error else "done", payload, str(error)[:500] if error else None, time.time(), ident),
+                (
+                    "failed" if error else "done",
+                    payload,
+                    str(error)[:500] if error else None,
+                    time.time(),
+                    ident,
+                ),
             )

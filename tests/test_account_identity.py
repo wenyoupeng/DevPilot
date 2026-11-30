@@ -30,7 +30,9 @@ def identities(service, monkeypatch):
 
 async def login(client, user):
     r = await client.post(
-        "/api/admin/login", headers={"Origin": ORIGIN}, json={"username": user["username"], "password": PASS}
+        "/api/admin/login",
+        headers={"Origin": ORIGIN},
+        json={"username": user["username"], "password": PASS},
     )
     assert r.status_code == 200, r.text
     return {"Origin": ORIGIN, "X-CSRF-Token": r.json()["csrf"]}
@@ -40,17 +42,25 @@ async def login(client, user):
 async def test_delete_account_revokes_access_and_reserves_identity(identities):
     s, admin, owner, member, other = identities
     key = s.store.create_key(member, "delete test")
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as victim:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+    ) as victim:
         await login(victim, member)
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as manager:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+        ) as manager:
             h = await login(manager, owner)
             assert (await manager.get("/api/admin/users/delete")).status_code == 404
             assert (
-                await manager.post("/api/admin/users/delete", headers={"Origin": ORIGIN}, json={"id": member["id"]})
+                await manager.post(
+                    "/api/admin/users/delete", headers={"Origin": ORIGIN}, json={"id": member["id"]}
+                )
             ).status_code == 403
             r = await manager.post("/api/admin/users/delete", headers=h, json={"id": member["id"]})
             assert r.status_code == 200, r.text
-            assert member["id"] not in {u["id"] for u in (await manager.get("/api/admin/users")).json()["users"]}
+            assert member["id"] not in {
+                u["id"] for u in (await manager.get("/api/admin/users")).json()["users"]
+            }
         assert (await victim.get("/api/admin/users")).status_code == 401
     assert s.store.bearer(key["token"]) is None
     assert s.store.verify_password(member["username"], PASS) is None
@@ -63,9 +73,19 @@ async def test_delete_account_revokes_access_and_reserves_identity(identities):
     with pytest.raises(ValueError, match="已存在"):
         s.store.create_user(member["username"], PASS, "viewer", COMPANY, admin)
     with s.store.db() as db:
-        assert db.execute("SELECT username FROM users WHERE id=?", (member["id"],)).fetchone()[0] == member["username"]
-        assert db.execute("SELECT count(*) FROM sessions WHERE user_id=?", (member["id"],)).fetchone()[0] == 0
-        assert db.execute("SELECT enabled FROM api_keys WHERE id=?", (key["id"],)).fetchone()[0] == 0
+        assert (
+            db.execute("SELECT username FROM users WHERE id=?", (member["id"],)).fetchone()[0]
+            == member["username"]
+        )
+        assert (
+            db.execute("SELECT count(*) FROM sessions WHERE user_id=?", (member["id"],)).fetchone()[
+                0
+            ]
+            == 0
+        )
+        assert (
+            db.execute("SELECT enabled FROM api_keys WHERE id=?", (key["id"],)).fetchone()[0] == 0
+        )
 
 
 @pytest.mark.asyncio
@@ -73,15 +93,23 @@ async def test_delete_account_permission_and_last_owner_protection(identities):
     s, admin, owner, member, other = identities
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
         h = await login(c, member)
-        assert (await c.post("/api/admin/users/delete", headers=h, json={"id": owner["id"]})).status_code == 403
+        assert (
+            await c.post("/api/admin/users/delete", headers=h, json={"id": owner["id"]})
+        ).status_code == 403
         h = await login(c, owner)
         for target in (admin, owner, other):
-            assert (await c.post("/api/admin/users/delete", headers=h, json={"id": target["id"]})).status_code == 400
+            assert (
+                await c.post("/api/admin/users/delete", headers=h, json={"id": target["id"]})
+            ).status_code == 400
         h = await login(c, admin)
         for target in (admin, owner, other):
-            assert (await c.post("/api/admin/users/delete", headers=h, json={"id": target["id"]})).status_code == 400
+            assert (
+                await c.post("/api/admin/users/delete", headers=h, json={"id": target["id"]})
+            ).status_code == 400
         replacement = s.store.create_user("replacement_owner", PASS, "owner", COMPANY, admin)
-        assert (await c.post("/api/admin/users/delete", headers=h, json={"id": owner["id"]})).status_code == 200
+        assert (
+            await c.post("/api/admin/users/delete", headers=h, json={"id": owner["id"]})
+        ).status_code == 200
         assert s.store.identity(replacement)["role"] == "owner"
 
 
@@ -112,7 +140,9 @@ def test_database_identity_and_key_boundaries(identities):
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("UPDATE users SET role='admin' WHERE id=?", (member["id"],))
         # Legacy membership entries never confer access.
-        db.execute("INSERT INTO company_members VALUES(?,?)", (member["username"], other["company"]))
+        db.execute(
+            "INSERT INTO company_members VALUES(?,?)", (member["username"], other["company"])
+        )
     with pytest.raises(ValueError):
         s.store.company(member["username"], other["company"])
     key = s.store.create_key(member, "self")
@@ -148,23 +178,33 @@ async def test_control_plane_company_roles_and_spoofing(identities):
         )
         assert r.status_code == 200, r.text
         h = await login(c, owner)
-        assert {u["company"] for u in (await c.get("/api/admin/users")).json()["users"]} == {COMPANY}
+        assert {u["company"] for u in (await c.get("/api/admin/users")).json()["users"]} == {
+            COMPANY
+        }
         for body in (
             {"role": "admin"},
             {"role": "owner", "company": COMPANY},
             {"role": "viewer", "company": "第二公司"},
         ):
-            r = await c.post("/api/admin/users", headers=h, json=dict(username="illegal", password=PASS, **body))
+            r = await c.post(
+                "/api/admin/users", headers=h, json=dict(username="illegal", password=PASS, **body)
+            )
             assert r.status_code == 400, r.text
         r = await c.post(
-            "/api/admin/users", headers=h, json={"username": "new_member", "password": PASS, "role": "viewer"}
+            "/api/admin/users",
+            headers=h,
+            json={"username": "new_member", "password": PASS, "role": "viewer"},
         )
         assert r.status_code == 200
         assert (
-            await c.post("/api/admin/users/enabled", headers=h, json={"id": other["id"], "enabled": False})
+            await c.post(
+                "/api/admin/users/enabled", headers=h, json={"id": other["id"], "enabled": False}
+            )
         ).status_code == 400
         assert (
-            await c.post("/api/admin/users/role", headers=h, json={"id": member["id"], "role": "owner"})
+            await c.post(
+                "/api/admin/users/role", headers=h, json={"id": member["id"], "role": "owner"}
+            )
         ).status_code == 400
         assert (await c.get("/api/admin/ai/settings")).status_code == 403
         assert (await c.get("/api/admin/skills/catalog?scope=reviews")).status_code == 200
@@ -172,14 +212,21 @@ async def test_control_plane_company_roles_and_spoofing(identities):
         assert (await c.get("/api/admin/users")).status_code == 403
         assert (await c.get("/api/admin/knowledge-reviews")).status_code == 403
         assert (await c.get("/api/admin/skills/catalog?scope=reviews")).status_code == 400
-        assert (await c.get("/api/admin/skills/catalog?knowledge_path=第二公司")).status_code in (400, 403)
+        assert (await c.get("/api/admin/skills/catalog?knowledge_path=第二公司")).status_code in (
+            400,
+            403,
+        )
         assert (await c.get("/api/admin/overview?knowledge_path=第二公司")).status_code == 403
         assert (await c.post("/api/admin/keys", headers=h, json={"name": "own"})).status_code == 200
         assert (
-            await c.post("/api/admin/keys", headers=h, json={"name": "other", "user_id": owner["id"]})
+            await c.post(
+                "/api/admin/keys", headers=h, json={"name": "other", "user_id": owner["id"]}
+            )
         ).status_code == 400
         assert (
-            await c.post("/api/admin/users/password", headers=h, json={"id": other["id"], "password": PASS})
+            await c.post(
+                "/api/admin/users/password", headers=h, json={"id": other["id"], "password": PASS}
+            )
         ).status_code == 403
 
 
@@ -226,7 +273,9 @@ def test_migration_requires_mapping_preserves_history_and_revokes(tmp_path):
     assert result["status"] == "migrated"
     assert (tmp_path / "backup/auth.sqlite3").exists()
     with sqlite3.connect(paths["jobs"]) as db:
-        assert db.execute("SELECT owner FROM jobs WHERE id=?", ("job",)).fetchone()[0] == "new_owner"
+        assert (
+            db.execute("SELECT owner FROM jobs WHERE id=?", ("job",)).fetchone()[0] == "new_owner"
+        )
     store = AuthStore(store.path.parent, tmp_path / "none")
     assert store.companies("old_admin") == []
     assert store.verify_password("new_owner", PASS)["role"] == "owner"
@@ -241,7 +290,10 @@ def test_migration_rolls_back_all_databases_on_destination_conflict(tmp_path):
     with pytest.raises(sqlite3.IntegrityError, match="conflict"):
         apply(paths, mapping_for(paths), tmp_path / "backup", {"new_owner": PASS})
     with sqlite3.connect(paths["auth"]) as db:
-        assert db.execute("SELECT count(*) FROM users WHERE username=?", ("new_owner",)).fetchone()[0] == 0
+        assert (
+            db.execute("SELECT count(*) FROM users WHERE username=?", ("new_owner",)).fetchone()[0]
+            == 0
+        )
         assert db.execute("SELECT identity_version FROM users LIMIT 1").fetchone()[0] == 0
     with sqlite3.connect(paths["jobs"]) as db:
         assert db.execute("SELECT owner FROM jobs").fetchone()[0] == "old_admin"
@@ -297,7 +349,10 @@ def test_migration_blocks_durable_knowledge_decision(tmp_path):
     with sqlite3.connect(previews) as db:
         db.execute("CREATE TABLE receipts(expires REAL)")
         db.execute("CREATE TABLE review_decisions(result TEXT)")
-        db.execute("INSERT INTO review_decisions VALUES(?)", (json.dumps({"status": "pending_publication"}),))
+        db.execute(
+            "INSERT INTO review_decisions VALUES(?)",
+            (json.dumps({"status": "pending_publication"}),),
+        )
     paths["previews"] = previews
     with pytest.raises(ValueError, match="在途"):
         apply(paths, mapping_for(paths), tmp_path / "backup", {"new_owner": PASS})
@@ -320,5 +375,11 @@ def test_migration_auto_backs_up_prompts_and_keeps_admin_private_todo(tmp_path):
     assert content.todos("old_admin")["items"][0]["id"] == task["id"]
     assert content.todos("new_owner")["items"] == []
     with sqlite3.connect(tmp_path / "backup/platform.sqlite3") as db:
-        assert db.execute("SELECT title FROM todos WHERE id=?", (task["id"],)).fetchone()[0] == "后续功能"
-        assert db.execute("SELECT body FROM prompts WHERE id=?", (prompt["id"],)).fetchone()[0] == "请审阅 {{Plan}}"
+        assert (
+            db.execute("SELECT title FROM todos WHERE id=?", (task["id"],)).fetchone()[0]
+            == "后续功能"
+        )
+        assert (
+            db.execute("SELECT body FROM prompts WHERE id=?", (prompt["id"],)).fetchone()[0]
+            == "请审阅 {{Plan}}"
+        )

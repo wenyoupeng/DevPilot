@@ -33,7 +33,11 @@ class Publisher:
         self.remote, self.branch, self.allow_local = remote, branch, allow_local
         if remote != REMOTE and not (allow_local and Path(remote).is_absolute()):
             raise SyncError("技能同步只允许配置的专用仓库")
-        if not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,100}", branch) or ".." in branch or branch.endswith("/"):
+        if (
+            not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,100}", branch)
+            or ".." in branch
+            or branch.endswith("/")
+        ):
             raise SyncError("无效的发布分支")
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.repo.is_symlink():
@@ -96,7 +100,11 @@ class Publisher:
             if data is None:
                 maximum = packages.MAX_TOTAL if args[:2] == ("cat-file", "blob") else 128000
                 proc = subprocess.Popen(
-                    command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    env=env,
                 )
                 expired = threading.Event()
 
@@ -116,7 +124,9 @@ class Publisher:
                     returncode = proc.wait(timeout=180)
                     if expired.is_set():
                         raise SyncError("Git 操作超时，请检查网络")
-                    result = subprocess.CompletedProcess(command, returncode, stdout=output, stderr=b"")
+                    result = subprocess.CompletedProcess(
+                        command, returncode, stdout=output, stderr=b""
+                    )
                 finally:
                     timer.cancel()
                     if proc.poll() is None:
@@ -128,7 +138,12 @@ class Publisher:
                 # their stdout is a bounded object id, never remote content.
                 with tempfile.TemporaryFile() as output:
                     proc = subprocess.run(
-                        command, input=data, stdout=output, stderr=subprocess.DEVNULL, env=env, timeout=180
+                        command,
+                        input=data,
+                        stdout=output,
+                        stderr=subprocess.DEVNULL,
+                        env=env,
+                        timeout=180,
                     )
                     if output.tell() > 128000:
                         raise SyncError("Git 返回的清单或文件超过允许大小")
@@ -144,7 +159,9 @@ class Publisher:
         return result
 
     def fetch(self):
-        used = sum(p.stat().st_size for p in self.repo.rglob("*") if p.is_file() and not p.is_symlink())
+        used = sum(
+            p.stat().st_size for p in self.repo.rglob("*") if p.is_file() and not p.is_symlink()
+        )
         if used > 1024 * 1024 * 1024 or shutil.disk_usage(self.root).free < 2 * 1024 * 1024 * 1024:
             raise SyncError("技能仓库达到容量保护阈值，请管理员备份并扩容")
         ref = "refs/heads/" + self.branch
@@ -193,12 +210,18 @@ class Publisher:
             packages.file_path(path)
             size = int(self.git("cat-file", "-s", object_id.decode()).stdout)
             total += size
-            if len(objects) >= packages.MAX_FILES or size > packages.MAX_TOTAL or total > packages.MAX_TOTAL:
+            if (
+                len(objects) >= packages.MAX_FILES
+                or size > packages.MAX_TOTAL
+                or total > packages.MAX_TOTAL
+            ):
                 raise SyncError("远端技能文件数或总大小超过允许范围")
             objects.append((path, object_id))
         for path, object_id in objects:
             content = self.git("cat-file", "blob", object_id.decode()).stdout
-            result.append({"path": path, "size": len(content), "sha256": hashlib.sha256(content).hexdigest()})
+            result.append(
+                {"path": path, "size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+            )
         return sorted(result, key=lambda f: f["path"])
 
     @staticmethod
@@ -231,7 +254,11 @@ class Publisher:
     def publish(self, payload):
         value = self.check_payload(payload)
         company_root = "companies/" + payload["company_id"]
-        prefix = company_root + ("/skills/" if value["kind"] == "skill" else "/workflows/") + value["slug"]
+        prefix = (
+            company_root
+            + ("/skills/" if value["kind"] == "skill" else "/workflows/")
+            + value["slug"]
+        )
         catalog_path = company_root + "/catalog.json"
         marker_path = company_root + "/releases/" + payload["publish_id"] + ".json"
         marker = {
@@ -248,7 +275,11 @@ class Publisher:
             if prior is not None:
                 if json.loads(prior) != marker:
                     raise SyncError("远端发布编号内容不一致，已停止同步")
-                commit = self.git("log", "-1", "--format=%H", head, "--", marker_path).stdout.decode().strip()
+                commit = (
+                    self.git("log", "-1", "--format=%H", head, "--", marker_path)
+                    .stdout.decode()
+                    .strip()
+                )
                 if (
                     not commit
                     or self.files(commit, prefix) != expected_files
@@ -261,7 +292,11 @@ class Publisher:
             catalog_raw = self.blob(head, catalog_path) if head else None
             if catalog_raw and len(catalog_raw) > 2 * 1024 * 1024:
                 raise SyncError("公司技能索引超过限制")
-            catalog = json.loads(catalog_raw) if catalog_raw else {"company_id": payload["company_id"], "items": {}}
+            catalog = (
+                json.loads(catalog_raw)
+                if catalog_raw
+                else {"company_id": payload["company_id"], "items": {}}
+            )
             if (
                 not isinstance(catalog, dict)
                 or catalog.get("company_id") != payload["company_id"]
@@ -284,14 +319,21 @@ class Publisher:
                 updates = []
                 zeros = "0" * (64 if head and len(head) == 64 else 40)
                 for f in payload["base_files"]:
-                    updates.append(("0 " + zeros + "\t" + prefix + "/" + f["path"]).encode() + b"\0")
-                files = {prefix + "/" + path: raw for path, raw in packages.raw_files(value["files"]).items()}
+                    updates.append(
+                        ("0 " + zeros + "\t" + prefix + "/" + f["path"]).encode() + b"\0"
+                    )
+                files = {
+                    prefix + "/" + path: raw
+                    for path, raw in packages.raw_files(value["files"]).items()
+                }
                 files[catalog_path] = (
                     json.dumps(catalog, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
                 ).encode()
                 files[marker_path] = (json.dumps(marker, sort_keys=True, indent=2) + "\n").encode()
                 for path, raw in files.items():
-                    object_id = self.git("hash-object", "-w", "--stdin", data=raw).stdout.decode().strip()
+                    object_id = (
+                        self.git("hash-object", "-w", "--stdin", data=raw).stdout.decode().strip()
+                    )
                     mode = "100755" if path.startswith(prefix + "/scripts/") else "100644"
                     updates.append((mode + " " + object_id + "\t" + path).encode() + b"\0")
                 self.git("update-index", "-z", "--index-info", index=index, data=b"".join(updates))
@@ -301,15 +343,25 @@ class Publisher:
                     f"技能编号：{payload['entry_id']}\n发布编号：{payload['publish_id']}\n"
                 )
                 commit = (
-                    self.git("commit-tree", tree, *(["-p", head] if head else []), data=message.encode())
+                    self.git(
+                        "commit-tree", tree, *(["-p", head] if head else []), data=message.encode()
+                    )
                     .stdout.decode()
                     .strip()
                 )
-                pushed = self.git("push", "origin", commit + ":refs/heads/" + self.branch, check=False)
+                pushed = self.git(
+                    "push", "origin", commit + ":refs/heads/" + self.branch, check=False
+                )
                 # A failed response may follow a successful push. Always fetch and
                 # inspect the immutable publication marker before making a new commit.
                 new_head = self.fetch()
-                if new_head and self.git("merge-base", "--is-ancestor", commit, new_head, check=False).returncode == 0:
+                if (
+                    new_head
+                    and self.git(
+                        "merge-base", "--is-ancestor", commit, new_head, check=False
+                    ).returncode
+                    == 0
+                ):
                     if (
                         self.blob(new_head, marker_path) != files[marker_path]
                         or self.files(commit, prefix) != expected_files
@@ -367,7 +419,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    root = Path(data_path("SKILLS_SYNC_ROOT", "/var/lib/devpilot/skills-sync", "/var/lib/kb-skills-sync"))
+    root = Path(
+        data_path("SKILLS_SYNC_ROOT", "/var/lib/devpilot/skills-sync", "/var/lib/kb-skills-sync")
+    )
     with worker_lock(root):
         publisher = Publisher(root, branch=os.environ.get("KB_SKILLS_BRANCH", "main"))
         outbox = Outbox()

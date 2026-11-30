@@ -25,7 +25,9 @@ from .delivery import (
 )
 from .docker_host import ContainerHandle, DockerHost, DockerHostError, DockerPolicy
 from .images import ImageCatalog, ImageInputs
-from .storage import ConflictError
+from .requirement_contract import changed_protected, conflict_report
+from .requirement_qa import RequirementQA
+from .storage import ConflictError, _loads
 from .worker import NodePause, NodeResult, SavedExecution
 
 LOG = logging.getLogger(__name__)
@@ -68,7 +70,13 @@ class _WireTap:
             self._write({"dir": "meta", "truncated": True})
             self._truncated = True
             return
-        self._write({"t": time.time(), "dir": direction, "data": bytes(data).decode("utf-8", errors="replace")})
+        self._write(
+            {
+                "t": time.time(),
+                "dir": direction,
+                "data": bytes(data).decode("utf-8", errors="replace"),
+            }
+        )
 
     def write(self, data):
         self._record("out", data)
@@ -105,7 +113,12 @@ class DockerExecution:
         self.enrollment = config_file.parent.resolve() / "cli-enrollment"
         docker = Path(config["docker"])
         socket = Path(config["socket"])
-        if not docker.is_absolute() or not docker.is_file() or not socket.is_absolute() or not socket.is_socket():
+        if (
+            not docker.is_absolute()
+            or not docker.is_file()
+            or not socket.is_absolute()
+            or not socket.is_socket()
+        ):
             raise ValueError("需要可核对的本机 Docker 程序及专用 Unix socket")
         self.context = Path(config["image_context"])
         self.inputs = ImageInputs(self.context, config["dockerfile"], tuple(config["dependencies"]))
@@ -116,19 +129,35 @@ class DockerExecution:
             catalog=ImageCatalog(self.store),
             operation_timeout_seconds=self.policy.operation_timeout_seconds,
         )
+        self.requirements = local.requirements
+        self.requirement_git = local.requirement_git
+        profiles = config.get("requirement_qa_profiles", {})
+        if not isinstance(profiles, dict) or not all(
+            isinstance(item, dict) for item in profiles.values()
+        ):
+            raise ValueError("需求 QA 配置必须按项目登记")
+        self.requirement_qa = RequirementQA(
+            self.requirements, self.requirement_git, self.host, self.policy, profiles
+        )
         self.offline_fixture = config.get("offline_fixture", False)
         if type(self.offline_fixture) is not bool:
             raise ValueError("必须明确指定是否使用验收替身")
         self.execution_timeout = config["execution_timeout_seconds"]
         if type(self.execution_timeout) is not int or self.execution_timeout < 1:
             raise ValueError("必须配置正的 CLI 执行超时")
-        if self.offline_fixture and (self.policy.network != "none" or self.policy.build_network != "none"):
+        if self.offline_fixture and (
+            self.policy.network != "none" or self.policy.build_network != "none"
+        ):
             raise ValueError("离线验收替身必须使用无网络容器")
         self.remote = None
         if config.get("uat_git_fixture"):
             root = config_file.parent.resolve(strict=True)
             self.remote = Path(config["uat_git_fixture"]).resolve(strict=True)
-            if root == self.remote or not self.remote.is_relative_to(root) or not root.is_relative_to(Path("/tmp")):
+            if (
+                root == self.remote
+                or not self.remote.is_relative_to(root)
+                or not root.is_relative_to(Path("/tmp"))
+            ):
                 raise ValueError("验收 Git 远端必须位于配置所在的临时隔离目录中")
             if self._git(["rev-parse", "--is-bare-repository"], self.remote) != "true":
                 raise ValueError("验收 Git 远端必须是裸仓库")
@@ -188,7 +217,14 @@ class DockerExecution:
     def _artifact(self, task, kind):
         company, task_id = task["company"], task["id"]
         items = self.local.artifacts.list(company, task_id)
-        row = next((item for item in reversed(items) if item["kind"] == kind and item["status"] == "available"), None)
+        row = next(
+            (
+                item
+                for item in reversed(items)
+                if item["kind"] == kind and item["status"] == "available"
+            ),
+            None,
+        )
         if row is None:
             return None, None
         with self.local.artifacts.open(company, task_id, row["id"]) as stream:
@@ -208,7 +244,8 @@ class DockerExecution:
         except (ValueError, DockerHostError) as error:
             self._current(context)  # 取消/停止/失租优先于镜像问题
             raise NodePause(
-                "execution_unavailable", {"message": f"任务镜像不可用：{error}。修复后选择「继续执行」会重新构建"}
+                "execution_unavailable",
+                {"message": f"任务镜像不可用：{error}。修复后选择「继续执行」会重新构建"},
             ) from error
         self._current(context)
         return image
@@ -216,11 +253,17 @@ class DockerExecution:
     def environment(self, context):
         image = self._image(context)
         return NodeResult(
-            evidence={"image_digest": image.digest, "input_hash": image.input_hash, "reused": image.reused}
+            evidence={
+                "image_digest": image.digest,
+                "input_hash": image.input_hash,
+                "reused": image.reused,
+            }
         )
 
     def _profile(self, provider):
-        name = {"codex": "codex/auth.json", "devin": "devin/.local/share/devin/credentials.toml"}[provider]
+        name = {"codex": "codex/auth.json", "devin": "devin/.local/share/devin/credentials.toml"}[
+            provider
+        ]
         file_name = self.enrollment / name
         try:
             info = file_name.lstat()
@@ -244,7 +287,18 @@ class DockerExecution:
             raise ConflictError("任务会话目录异常")
         return path
 
-    def _start(self, context, image, argv, *, session, environment, policy, mount_system_ca=False, login=None):
+    def _start(
+        self,
+        context,
+        image,
+        argv,
+        *,
+        session,
+        environment,
+        policy,
+        mount_system_ca=False,
+        login=None,
+    ):
         task = context.task
         workspace = self._workspace(task["id"])
         marker = workspace.parent / "active-container.json"
@@ -260,7 +314,9 @@ class DockerExecution:
                 data = stream.read(64 * 1024 + 1)
             if not data or len(data) > 64 * 1024:
                 raise ValueError("CLI 登录文件大小不正确")
-            with tempfile.NamedTemporaryFile(prefix="devpilot-rd-", dir="/dev/shm", delete=False) as private:
+            with tempfile.NamedTemporaryFile(
+                prefix="devpilot-rd-", dir="/dev/shm", delete=False
+            ) as private:
                 private.write(data)
                 credential = (Path(private.name), target)
 
@@ -305,7 +361,9 @@ class DockerExecution:
     def _clear_marker(marker, entry):
         if entry.get("credential"):
             private = Path(entry["credential"])
-            if private.parent != Path("/dev/shm") or not re.fullmatch(r"devpilot-rd-[a-z0-9_-]+", private.name):
+            if private.parent != Path("/dev/shm") or not re.fullmatch(
+                r"devpilot-rd-[a-z0-9_-]+", private.name
+            ):
                 raise ConflictError("临时凭据记录异常")
             private.unlink(missing_ok=True)
         marker.unlink()
@@ -319,12 +377,18 @@ class DockerExecution:
     def _publish_trace(self, context, kind, path):
         try:
             self.local.artifacts.publish_file(
-                context.task["company"], context.task["id"], kind, path, lease_token=context.lease["fencing_token"]
+                context.task["company"],
+                context.task["id"],
+                kind,
+                path,
+                lease_token=context.lease["fencing_token"],
             )
         except Exception:
             LOG.warning("链路日志工件发布失败 task=%s kind=%s", context.task["id"], kind)
 
-    def _command(self, context, image, argv, *, version=False, stdin=None, trace=None, timeout=None):
+    def _command(
+        self, context, image, argv, *, version=False, stdin=None, trace=None, timeout=None
+    ):
         if timeout is None:
             timeout = self.execution_timeout
         if type(timeout) is not int or timeout < 1:
@@ -380,7 +444,9 @@ class DockerExecution:
         if not version:
             return code
         versions = [
-            line for line in lines if re.fullmatch(r"[A-Za-z][A-Za-z -]{1,25} [0-9][0-9A-Za-z.()+ _-]{1,110}", line)
+            line
+            for line in lines
+            if re.fullmatch(r"[A-Za-z][A-Za-z -]{1,25} [0-9][0-9A-Za-z.()+ _-]{1,110}", line)
         ]
         if code or not versions:
             raise RuntimeError("未能核对配置镜像中的 CLI 版本")
@@ -392,20 +458,45 @@ class DockerExecution:
         credentials = None if self.offline_fixture else self._profile(provider)
         if not self.offline_fixture and credentials is None:
             return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": f"UAT {provider} 测试凭据尚未配置"}
+                pause_kind="execution_unavailable",
+                evidence={"message": f"UAT {provider} 测试凭据尚未配置"},
             )
         model_proxy = self.config.get("model_proxy")
         if not self.offline_fixture and (not model_proxy or self.policy.network == "none"):
-            return NodeResult(pause_kind="execution_unavailable", evidence={"message": "UAT 模型出口尚未配置"})
+            return NodeResult(
+                pause_kind="execution_unavailable", evidence={"message": "UAT 模型出口尚未配置"}
+            )
         if not self.offline_fixture and not self.host.is_internal_network(self.policy.network):
             return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": "UAT 模型出口需要内部 Docker 网络"}
+                pause_kind="execution_unavailable",
+                evidence={"message": "UAT 模型出口需要内部 Docker 网络"},
             )
         if config.get("tools") or config.get("skills"):
             return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": "当前运行配置未接入工具或 Skills 注入"}
+                pause_kind="execution_unavailable",
+                evidence={"message": "当前运行配置未接入工具或 Skills 注入"},
             )
         task = context.task
+        order = self.requirements.order(task["id"])
+        if order:
+            workspace = self._workspace(task["id"])
+            record = self.local.workspaces.reopen(task["id"])
+            self.requirements.mark_running(
+                order, context.lease["fencing_token"], record["baseline_sha"]
+            )
+            if (
+                order["kind"] == "BOOTSTRAP"
+                and not (workspace / "AGENTS.md").exists()
+                and not (workspace / "AGENTS.md").is_symlink()
+            ):
+                template = (
+                    self.requirements.folder(order["req_id"])
+                    / order["manifest"]
+                    / "public"
+                    / "AGENTS.md"
+                )
+                with (workspace / "AGENTS.md").open("xb") as stream:
+                    stream.write(template.read_bytes())
         image = self._image(context)
         receipt, _ = self._artifact(task, "cli_session")
         if receipt is not None and (receipt["provider"], receipt["model"], receipt["image"]) != (
@@ -414,14 +505,19 @@ class DockerExecution:
             image.digest,
         ):
             return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": "执行器、模型或镜像变化，请先核对旧会话"}
+                pause_kind="execution_unavailable",
+                evidence={"message": "执行器、模型或镜像变化，请先核对旧会话"},
             )
         try:
             version = (
                 receipt["version"]
                 if receipt
                 else self._command(
-                    context, image, (provider, "--version"), version=True, trace=("version", "cli_transcript")
+                    context,
+                    image,
+                    (provider, "--version"),
+                    version=True,
+                    trace=("version", "cli_transcript"),
                 )
             )
             session = self._session_dir(task, "cli-home")
@@ -432,7 +528,9 @@ class DockerExecution:
             if not self.offline_fixture:
                 environment["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
                 environment.update(HTTP_PROXY=model_proxy, HTTPS_PROXY=model_proxy)
-                target = {"codex": "auth.json", "devin": ".local/share/devin/credentials.toml"}[provider]
+                target = {"codex": "auth.json", "devin": ".local/share/devin/credentials.toml"}[
+                    provider
+                ]
                 (session / target).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 login = (credentials, "/rd-session/" + target)
             transport = None
@@ -471,7 +569,13 @@ class DockerExecution:
                 self._publish(
                     context,
                     "cli_session",
-                    {"id": session_id, "provider": provider, "model": model, "image": image.digest, "version": version},
+                    {
+                        "id": session_id,
+                        "provider": provider,
+                        "model": model,
+                        "image": image.digest,
+                        "version": version,
+                    },
                 )
 
             detail = self.store.task(task["company"], task["id"])
@@ -485,6 +589,10 @@ class DockerExecution:
                 prompt += f"\n负责人反馈：{review['feedback']}"
             if task.get("rework_used"):
                 prompt += "\n固定检查未通过。请检查之前的改动与验收条件并修复。"
+            if order:
+                prompt += f"\n工单 {order['id']}（{order['kind']}）。若规范冲突阻塞交付，在 /rd-session/spec_conflict.json 写入 wo_id、conflicting_spec_ids、reason、blocking_question。"
+                if order["repro"]:
+                    prompt += "\n独立 QA 复现摘要：" + order["repro"]
             try:
                 context.progress("cli_prompt", {"prompt": _clip_text(prompt, 100_000)})
                 CliRuntime().run(
@@ -497,7 +605,9 @@ class DockerExecution:
                     authorize=lambda: self._current(context),
                     on_session=save_session,
                     on_event=lambda event: (
-                        context.progress("cli_progress", {"event": event.kind}) if event.progress else None
+                        context.progress("cli_progress", {"event": event.kind})
+                        if event.progress
+                        else None
                     ),
                 )
             finally:
@@ -518,12 +628,58 @@ class DockerExecution:
         if self.config.get("review_first_turn") and receipt is None:
             return NodeResult(
                 pause_kind="execution_review",
-                evidence={**result, "message": "首轮执行已保存。填写继续执行的要求，将从同一 CLI 会话恢复。"},
+                evidence={
+                    **result,
+                    "message": "首轮执行已保存。填写继续执行的要求，将从同一 CLI 会话恢复。",
+                },
             )
         workspace = self._workspace(task["id"])
         self._current(context)
         self.local.workspaces._verify_repo_shape(workspace)
+        if order:
+            report = session / "spec_conflict.json"
+            try:
+                metadata = report.lstat()
+            except FileNotFoundError:
+                metadata = None
+            if metadata is not None:
+                try:
+                    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 16384:
+                        raise ValueError("规范冲突文件无效")
+                    with report.open("rb") as stream:
+                        value = json.loads(stream.read(16385))
+                    ids = {case["spec_id"] for case in self.requirements.holdout(order)}
+                    conflict = conflict_report(value, ids, order["id"])
+                except (ValueError, OSError):
+                    self.requirements.reject_development(
+                        order, context.lease["fencing_token"], "研发规范冲突报告格式无效"
+                    )
+                    return NodeResult(
+                        pause_kind="requirement_blocked",
+                        evidence={"message": "规范冲突报告格式无效"},
+                    )
+                self.requirements.reject_development(
+                    order, context.lease["fencing_token"], "规范冲突", conflict
+                )
+                return NodeResult(
+                    pause_kind="requirement_revision",
+                    evidence={"message": "规范冲突已回到需求待办"},
+                )
         self._git(["add", "--all", "--", "."], workspace)
+        if order:
+            paths = self.requirement_git.stage_paths(
+                workspace, order["base_sha"] or order["previous_sha"]
+            )
+            if changed_protected(
+                paths, _loads(order["protected"], []), order["kind"] == "BOOTSTRAP"
+            ):
+                self.requirements.reject_development(
+                    order, context.lease["fencing_token"], "暂存差异触及保护路径"
+                )
+                return NodeResult(
+                    pause_kind="requirement_blocked",
+                    evidence={"message": "暂存差异触及保护路径，已阻止提交"},
+                )
         if not self._git(["status", "--porcelain=v1", "--untracked-files=all"], workspace):
             return NodeResult(
                 pause_kind="execution_unavailable",
@@ -566,7 +722,11 @@ class DockerExecution:
     @staticmethod
     def _accepted(detail, kind):
         return next(
-            (row for row in reversed(detail["human_tasks"]) if row["kind"] == kind and row["status"] == "accepted"),
+            (
+                row
+                for row in reversed(detail["human_tasks"])
+                if row["kind"] == kind and row["status"] == "accepted"
+            ),
             None,
         )
 
@@ -577,13 +737,23 @@ class DockerExecution:
         workspace = self._workspace(context.task["id"])
         if self._git(["status", "--porcelain=v1", "--untracked-files=all"], workspace):
             raise ConflictError("工作区存在未交付改动")
-        return ExecutionIdentity(self._git(["rev-parse", "HEAD"], workspace), image.digest, info["version"])
+        return ExecutionIdentity(
+            self._git(["rev-parse", "HEAD"], workspace), image.digest, info["version"]
+        )
 
     def checks(self, context):
         image = self._image(context)
-        if (info := self._artifact(context.task, "cli_session")[0]) is None or info["image"] != image.digest:
+        order = self.requirements.order(context.task["id"])
+        if (info := self._artifact(context.task, "cli_session")[0]) is None or info[
+            "image"
+        ] != image.digest:
             return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": "检查环境发生变化，需重新执行并核对会话"}
+                pause_kind="execution_unavailable",
+                evidence={"message": "检查环境发生变化，需重新执行并核对会话"},
+            )
+        if order and order["kind"] == "BOOTSTRAP":
+            return self._verify_requirement(
+                context, order, image, self._identity(context, image).sha
             )
         sequence = itertools.count(1)
         result = run_fixed_checks(
@@ -599,18 +769,50 @@ class DockerExecution:
             authorize=lambda: self._current(context),
         )
         report = self._publish(context, "test_report", asdict(result))
+        if result.passed and order:
+            outcome = self._verify_requirement(context, order, image, result.identity.sha)
+            if outcome.status != "succeeded" or outcome.pause_kind:
+                return outcome
         return NodeResult(
             status="succeeded" if result.passed else "failed",
             outcome=None if result.passed else "verdict_failed",
-            evidence={"report_id": report["id"], "exit_codes": result.exit_codes, "image_digest": image.digest},
+            evidence={
+                "report_id": report["id"],
+                "exit_codes": result.exit_codes,
+                "image_digest": image.digest,
+            },
         )
+
+    def _verify_requirement(self, context, order, image, sha):
+        self._current(context)
+        self.requirement_git.pin(self._workspace(context.task["id"]), sha)
+        try:
+            qa_image = self.requirement_qa.image_for(order["project_id"], image)
+        except (DockerHostError, ValueError):
+            return NodeResult(
+                pause_kind="execution_unavailable",
+                evidence={"message": "项目 QA 镜像未配置或无法核对"},
+            )
+        action = self.requirement_qa.verify(context, order, qa_image, sha)
+        if action == "rework":
+            return NodeResult(
+                status="failed",
+                outcome="verdict_failed",
+                evidence={"message": "独立验收未通过，已排队返工"},
+            )
+        if action != "passed":
+            kind = "requirement_revision" if action == "revision" else "requirement_blocked"
+            return NodeResult(pause_kind=kind, evidence={"message": "独立验收需要人工处理"})
+        return NodeResult(evidence={"sha": sha, "image_digest": qa_image.digest})
 
     def _check_evidence(self, task):
         report, report_id = self._artifact(task, "test_report")
         if report is None:
             raise ConflictError("缺少固定检查产物")
         return CheckEvidence(
-            ExecutionIdentity(**report["identity"]), report["commands_hash"], tuple(report["exit_codes"])
+            ExecutionIdentity(**report["identity"]),
+            report["commands_hash"],
+            tuple(report["exit_codes"]),
         ), report_id
 
     def _delivery_url(self, context):
@@ -640,14 +842,44 @@ class DockerExecution:
 
     def delivery(self, context):
         task = context.task
+        order = self.requirements.order(task["id"])
+        if order and order["kind"] == "BOOTSTRAP":
+            return NodeResult(
+                status="skipped", evidence={"message": "骨架验收通过，交付给后续工单"}
+            )
         if self.remote is None and self.delivery_remote is None:
+            if order:
+                return NodeResult(
+                    pause_kind="execution_unavailable", evidence={"message": "需求交付远端未配置"}
+                )
             return NodeResult(status="skipped", evidence={"message": "任务交付远端未配置"})
-        url = self._delivery_url(context) if self.delivery_remote is not None else None
+        url = None
+        if self.delivery_remote is not None:
+            url = (
+                order["remote"]
+                if order and order["project_id"] != self.local.project_id
+                else self._delivery_url(context)
+            )
+        if order and self.delivery_remote is not None:
+            from devpilot.knowledge.git_identity import normalize_git_remote
+
+            if normalize_git_remote(url) != normalize_git_remote(order["remote"]):
+                return NodeResult(
+                    pause_kind="delivery_reconcile",
+                    evidence={"message": "配置的远端与需求仓库不同"},
+                )
         image = self._image(context)
         evidence, report_id = self._check_evidence(task)
+        if order and (
+            order["status"] != "VERIFIED"
+            or order["delivered_sha"] != evidence.identity.sha
+            or order["req_status"] not in {"AWAITING_DELIVERY_APPROVAL", "READY_FOR_MERGE"}
+        ):
+            raise ConflictError("交付提交缺少本修订的独立验收")
         if evidence.identity != self._identity(context, image):
             return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": "交付前环境或提交已变化，需重新检查"}
+                pause_kind="execution_unavailable",
+                evidence={"message": "交付前环境或提交已变化，需重新检查"},
             )
         record = self.local.workspaces.reopen(task["id"])
         workspace = self._workspace(task["id"])
@@ -727,13 +959,18 @@ class DockerExecution:
             def read_ref(ref):
                 try:
                     result = self.local.workspaces._run(
-                        ["show-ref", "--hash", "--verify", ref], cwd=self.remote, check=False, timeout=30
+                        ["show-ref", "--hash", "--verify", ref],
+                        cwd=self.remote,
+                        check=False,
+                        timeout=30,
                     )
                 except (RuntimeError, subprocess.TimeoutExpired) as error:
                     raise OSError("无法核对 UAT 远端分支") from error
                 if result.returncode == 0:
                     return result.stdout.decode("ascii").strip()
-                if result.returncode == 1 or result.returncode == 128 and b"not a valid ref" in result.stderr:
+                if result.returncode == 1 or (
+                    result.returncode == 128 and b"not a valid ref" in result.stderr
+                ):
                     return None
                 raise OSError("无法核对 UAT 远端分支")
 
@@ -761,13 +998,18 @@ class DockerExecution:
             evidence=evidence,
             accepted=True,
             push_enabled=True,
-            authorize=lambda: self._current(context),
+            authorize=lambda: self._authorize_delivery(context, order),
             read_ref=read_ref,
             create_ref=create_ref,
+            requirement_id=order["req_id"] if order else None,
         )
         if result.status in {"unknown", "blocked"}:
             return NodeResult(pause_kind="delivery_reconcile", evidence={"message": result.reason})
         self._publish(context, "delivery_receipt", asdict(result))
+        if order and result.remote_sha:
+            self.requirements.mark_delivered(
+                order, context.lease["fencing_token"], result.remote_sha
+            )
         receipt = {"destination": destination, **asdict(result)}
         if url is not None:
             receipt["remote"] = url
@@ -776,14 +1018,23 @@ class DockerExecution:
             evidence=receipt,
         )
 
+    def _authorize_delivery(self, context, order):
+        self._current(context)
+        if order:
+            self.requirements.guard_delivery(order, context.lease["fencing_token"])
+
     def knowledge(self, context):
+        if self.requirements.order(context.task["id"]):
+            return NodeResult(status="skipped", evidence={"message": "需求以已核对的交付记录归档"})
         task = context.task
         delivery, _ = self._artifact(task, "delivery_receipt")
         if not delivery or delivery["status"] == "skipped":
             return NodeResult(status="skipped", evidence={"message": "当前任务无已核对的交付提交"})
         detail = self.store.task(task["company"], task["id"])
         if self._accepted(detail, "knowledge_governance"):
-            return NodeResult(status="skipped", evidence={"message": "已按当前治理流程保留知识草稿"})
+            return NodeResult(
+                status="skipped", evidence={"message": "已按当前治理流程保留知识草稿"}
+            )
         checks, report_id = self._check_evidence(task)
         candidate = knowledge_candidate(task["id"], DeliveryResult(**delivery), checks, report_id)
         draft = self.local.artifacts.publish_bytes(
@@ -795,7 +1046,10 @@ class DockerExecution:
         )
         return NodeResult(
             pause_kind="knowledge_governance",
-            evidence={"artifact_id": draft["id"], "message": "已生成私有知识草稿。继续处理会保留草稿并清理执行环境。"},
+            evidence={
+                "artifact_id": draft["id"],
+                "message": "已生成私有知识草稿。继续处理会保留草稿并清理执行环境。",
+            },
         )
 
     def reconcile(self, lease):
@@ -804,12 +1058,25 @@ class DockerExecution:
         workspace = self._workspace(task["id"])
         marker = workspace.parent / "active-container.json"
         try:
+            order = self.requirements.order(task["id"]) if hasattr(self, "requirements") else None
+            if order:
+                for run in self.requirements.running_runs(task["id"]):
+                    self.requirement_qa.cleanup(run["id"])
             if marker.is_file():
                 entry = json.loads(marker.read_text(encoding="utf-8"))
                 status = self._marker_container_status(task, workspace, marker, entry)
                 if status is None:
-                    return False
+                    if not order:
+                        return False
+                    self.local.workspaces.snapshot(
+                        task["id"], workspace.parent / "recovery-snapshot.json"
+                    )
+                    handle = ContainerHandle(entry["id"], entry["image_digest"], workspace)
+                    self.host.stop_and_confirm(handle, policy=self.policy)
+                    self._remove(task, handle)
             if (workspace.parent / "workspace.json").is_file():
+                return True
+            if order and not marker.exists():
                 return True
             return any(
                 item["kind"] == "workspace_snapshot" and item["status"] == "available"
@@ -834,6 +1101,9 @@ class DockerExecution:
         return None
 
     def suspend(self, task, lease):
+        if hasattr(self, "requirements"):
+            for run in self.requirements.running_runs(task["id"]):
+                self.requirement_qa.cleanup(run["id"])
         saved = self.local.suspend(task, lease)
         if not saved.checkpointed:
             return saved
@@ -855,6 +1125,12 @@ class DockerExecution:
 
     def cleanup(self, context):
         self._current(context)
+        if hasattr(self, "requirements"):
+            for run in self.requirements.running_runs(context.task["id"]):
+                self.requirement_qa.cleanup(run["id"])
+                self.requirements.abandon_run(
+                    context.task["id"], context.lease["fencing_token"], run["id"]
+                )
         saved = self.suspend(context.task, context.lease)
         if not saved.checkpointed or not saved.stopped:
             raise ConflictError("现场保存或退出未确认")

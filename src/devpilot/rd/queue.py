@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from typing import Any, Callable, cast
+from collections.abc import Callable
+from typing import Any, cast
 
 from .storage import ConflictError, RdStore, _lease_token, _loads
 
@@ -46,7 +47,9 @@ class LeaseQueue:
         self.store._lease_clock = self.clock
 
     def _settings(self, db: sqlite3.Connection, company: str) -> sqlite3.Row:
-        row = db.execute("SELECT * FROM rd_platform_settings WHERE company=?", (company,)).fetchone()
+        row = db.execute(
+            "SELECT * FROM rd_platform_settings WHERE company=?", (company,)
+        ).fetchone()
         if row is None:
             raise ConflictError("平台配置不存在，不能领取真实执行任务")
         return cast(sqlite3.Row, row)
@@ -59,7 +62,9 @@ class LeaseQueue:
         grace_seconds: int | None,
     ) -> tuple[int, int]:
         settings = self._settings(db, company)
-        duration = lease_seconds if lease_seconds is not None else settings["lease_duration_seconds"]
+        duration = (
+            lease_seconds if lease_seconds is not None else settings["lease_duration_seconds"]
+        )
         grace = grace_seconds if grace_seconds is not None else settings["lease_grace_seconds"]
         if duration is None or grace is None:
             raise ConflictError("租约时长和隔离宽限期必须由配置或测试调用显式提供")
@@ -73,7 +78,9 @@ class LeaseQueue:
         return RdStore._lease_dict(row)
 
     @staticmethod
-    def _lease_result(db: sqlite3.Connection, row: sqlite3.Row | None, company: str) -> dict[str, Any]:
+    def _lease_result(
+        db: sqlite3.Connection, row: sqlite3.Row | None, company: str
+    ) -> dict[str, Any]:
         result = RdStore._lease_dict(row) or {}
         if result:
             task = db.execute(
@@ -129,7 +136,9 @@ class LeaseQueue:
                 "UPDATE rd_leases SET status='quarantined',quarantine_reason=? WHERE task_id=? AND fencing_token=? AND status IN ('active','cancelling')",
                 (reason, row["task_id"], row["fencing_token"]),
             )
-            self._record_history(db, row["task_id"], row["holder"], row["fencing_token"], "quarantined", now, reason)
+            self._record_history(
+                db, row["task_id"], row["holder"], row["fencing_token"], "quarantined", now, reason
+            )
             self.store._event(
                 db,
                 row["task_id"],
@@ -138,7 +147,9 @@ class LeaseQueue:
                 node=row["current_node"],
                 lease_token=row["fencing_token"],
             )
-            current = db.execute("SELECT * FROM rd_leases WHERE task_id=?", (row["task_id"],)).fetchone()
+            current = db.execute(
+                "SELECT * FROM rd_leases WHERE task_id=?", (row["task_id"],)
+            ).fetchone()
             result.append(self._lease_dict(current) or {})
         return result
 
@@ -178,7 +189,9 @@ class LeaseQueue:
             raise ValueError("租约持有者无效")
         current = self.clock() if now is None else now
         with self.store._tx() as db:
-            settings = db.execute("SELECT * FROM rd_platform_settings WHERE company=?", (company,)).fetchone()
+            settings = db.execute(
+                "SELECT * FROM rd_platform_settings WHERE company=?", (company,)
+            ).fetchone()
             if settings is None or settings["global_concurrency"] is None:
                 return None
             duration, grace = self._timers(db, company, lease_seconds, grace_seconds)
@@ -200,7 +213,10 @@ class LeaseQueue:
             ).fetchall()
             selected = None
             for candidate in candidates:
-                if candidate["concurrency_limit"] is None or int(candidate["concurrency_limit"]) < 1:
+                if (
+                    candidate["concurrency_limit"] is None
+                    or int(candidate["concurrency_limit"]) < 1
+                ):
                     continue
                 employee_row = self.store._employee_row(db, company, candidate["employee_id"])
                 missing = (
@@ -237,9 +253,13 @@ class LeaseQueue:
                 # A released row is historical and does not hold capacity;
                 # active/cancelling/quarantined rows are filtered explicitly.
                 global_count, employee_count = self._capacity(db, company, candidate["employee_id"])
-                if global_count >= int(global_limit) or employee_count >= int(candidate["concurrency_limit"]):
+                if global_count >= int(global_limit) or employee_count >= int(
+                    candidate["concurrency_limit"]
+                ):
                     continue
-                existing = db.execute("SELECT * FROM rd_leases WHERE task_id=?", (candidate["id"],)).fetchone()
+                existing = db.execute(
+                    "SELECT * FROM rd_leases WHERE task_id=?", (candidate["id"],)
+                ).fetchone()
                 if existing is not None and existing["status"] in HELD_LEASE_STATUSES:
                     continue
                 selected = (candidate, existing)
@@ -249,7 +269,8 @@ class LeaseQueue:
             task, existing = selected
             previous_token = int(
                 db.execute(
-                    "SELECT COALESCE(MAX(fencing_token),0) FROM rd_lease_history WHERE task_id=?", (task["id"],)
+                    "SELECT COALESCE(MAX(fencing_token),0) FROM rd_lease_history WHERE task_id=?",
+                    (task["id"],),
                 ).fetchone()[0]
             )
             if existing is not None:
@@ -291,7 +312,9 @@ class LeaseQueue:
                     raise ConflictError("任务租约状态已变化，请重试")
             self._record_history(db, task["id"], holder, token, "claimed", current)
             claim_status = (
-                "cancelling" if task["status"] == "cancelling" and task["current_node"] == "cleanup" else "running"
+                "cancelling"
+                if task["status"] == "cancelling" and task["current_node"] == "cleanup"
+                else "running"
             )
             db.execute(
                 "UPDATE rd_tasks SET status=?,updated=? WHERE id=? AND status IN ('queued','cancelling')",
@@ -301,7 +324,12 @@ class LeaseQueue:
                 db,
                 task["id"],
                 "lease_claimed",
-                {"holder": holder, "fencing_token": token, "lease_until": lease_until, "grace_until": grace_until},
+                {
+                    "holder": holder,
+                    "fencing_token": token,
+                    "lease_until": lease_until,
+                    "grace_until": grace_until,
+                },
                 node=task["current_node"],
                 lease_token=token,
             )
@@ -312,7 +340,9 @@ class LeaseQueue:
 
     claim = claim_next
 
-    def recover_expired(self, company: str | None = None, *, now: float | None = None) -> list[dict[str, Any]]:
+    def recover_expired(
+        self, company: str | None = None, *, now: float | None = None
+    ) -> list[dict[str, Any]]:
         current = self.clock() if now is None else now
         with self.store._tx() as db:
             return self._quarantine_expired_tx(db, company=company, now=current)
@@ -356,7 +386,13 @@ class LeaseQueue:
         return company, task_id, holder, token
 
     def _live_lease_tx(
-        self, db: sqlite3.Connection, company: str, task_id: str, holder: str, token: int, now: float
+        self,
+        db: sqlite3.Connection,
+        company: str,
+        task_id: str,
+        holder: str,
+        token: int,
+        now: float,
     ) -> sqlite3.Row:
         row = db.execute(
             "SELECT l.*,t.company FROM rd_leases l JOIN rd_tasks t ON t.id=l.task_id WHERE l.task_id=? AND t.company=?",
@@ -384,7 +420,9 @@ class LeaseQueue:
         progress: bool = False,
         now: float | None = None,
     ) -> dict[str, Any]:
-        company, task_id, holder, token = self._resolve_handle(lease_or_company, task_id, holder, fencing_token)
+        company, task_id, holder, token = self._resolve_handle(
+            lease_or_company, task_id, holder, fencing_token
+        )
         current = self.clock() if now is None else now
         with self.store._tx() as db:
             self._live_lease_tx(db, company, task_id, holder, token, current)
@@ -416,18 +454,27 @@ class LeaseQueue:
         *,
         now: float | None = None,
     ) -> dict[str, Any]:
-        company, task_id, holder, token = self._resolve_handle(lease_or_company, task_id, holder, fencing_token)
+        company, task_id, holder, token = self._resolve_handle(
+            lease_or_company, task_id, holder, fencing_token
+        )
         current = self.clock() if now is None else now
         with self.store._tx() as db:
             self._live_lease_tx(db, company, task_id, holder, token, current)
             db.execute(
-                "UPDATE rd_leases SET checkpoint_confirmed=1 WHERE task_id=? AND fencing_token=?", (task_id, token)
+                "UPDATE rd_leases SET checkpoint_confirmed=1 WHERE task_id=? AND fencing_token=?",
+                (task_id, token),
             )
             self.store._event(
-                db, task_id, "lease_checkpoint_confirmed", {"holder": holder, "fencing_token": token}, lease_token=token
+                db,
+                task_id,
+                "lease_checkpoint_confirmed",
+                {"holder": holder, "fencing_token": token},
+                lease_token=token,
             )
             return self._lease_result(
-                db, db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(), company
+                db,
+                db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(),
+                company,
             )
 
     mark_checkpoint = checkpoint
@@ -442,16 +489,27 @@ class LeaseQueue:
         *,
         now: float | None = None,
     ) -> dict[str, Any]:
-        company, task_id, holder, token = self._resolve_handle(lease_or_company, task_id, holder, fencing_token)
+        company, task_id, holder, token = self._resolve_handle(
+            lease_or_company, task_id, holder, fencing_token
+        )
         current = self.clock() if now is None else now
         with self.store._tx() as db:
             self._live_lease_tx(db, company, task_id, holder, token, current)
-            db.execute("UPDATE rd_leases SET exit_confirmed=1 WHERE task_id=? AND fencing_token=?", (task_id, token))
+            db.execute(
+                "UPDATE rd_leases SET exit_confirmed=1 WHERE task_id=? AND fencing_token=?",
+                (task_id, token),
+            )
             self.store._event(
-                db, task_id, "lease_exit_confirmed", {"holder": holder, "fencing_token": token}, lease_token=token
+                db,
+                task_id,
+                "lease_exit_confirmed",
+                {"holder": holder, "fencing_token": token},
+                lease_token=token,
             )
             return self._lease_result(
-                db, db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(), company
+                db,
+                db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(),
+                company,
             )
 
     mark_exit = confirm_exit
@@ -476,13 +534,17 @@ class LeaseQueue:
             stopped = process_stopped
         if checkpointed is not True or stopped is not True:
             raise ConflictError("释放租约前必须显式确认检查点持久化和进程退出")
-        company, task_id, holder, token = self._resolve_handle(lease_or_company, task_id, holder, fencing_token)
+        company, task_id, holder, token = self._resolve_handle(
+            lease_or_company, task_id, holder, fencing_token
+        )
         current = self.clock() if now is None else now
         with self.store._tx() as db:
             row = self._live_lease_tx(db, company, task_id, holder, token, current)
             if not bool(row["checkpoint_confirmed"]) or not bool(row["exit_confirmed"]):
                 raise ConflictError("释放租约前必须完成checkpoint和进程退出确认")
-            if db.execute("SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)).fetchone():
+            if db.execute(
+                "SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)
+            ).fetchone():
                 raise ConflictError("仍有运行中的尝试，不能释放租约")
             db.execute(
                 "UPDATE rd_leases SET status='released',released_at=? WHERE task_id=? AND fencing_token=?",
@@ -490,10 +552,17 @@ class LeaseQueue:
             )
             self._record_history(db, task_id, holder, token, "released", current)
             self.store._event(
-                db, task_id, "lease_released", {"holder": holder, "fencing_token": token}, node=None, lease_token=token
+                db,
+                task_id,
+                "lease_released",
+                {"holder": holder, "fencing_token": token},
+                node=None,
+                lease_token=token,
             )
             return self._lease_result(
-                db, db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(), company
+                db,
+                db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(),
+                company,
             )
 
     release_lease = release
@@ -515,7 +584,9 @@ class LeaseQueue:
             process_stopped = stopped
         if process_stopped is not True or workspace_reconciled is not True:
             raise ConflictError("隔离租约必须确认旧进程已停止且工作区已重协调")
-        company, task_id, holder, token = self._resolve_handle(lease_or_company, task_id, holder, fencing_token)
+        company, task_id, holder, token = self._resolve_handle(
+            lease_or_company, task_id, holder, fencing_token
+        )
         current = self.clock() if now is None else now
         with self.store._tx() as db:
             row = db.execute(
@@ -612,10 +683,33 @@ class LeaseQueue:
                 next_status = "waiting_approval"
                 reason = "人工处理游标缺少待办，需人工核对"
             else:
-                db.execute(
-                    "UPDATE rd_nodes SET status='queued',updated=? WHERE task_id=? AND node=?",
-                    (current, task_id, next_node),
-                )
+                managed_retry = None
+                if (
+                    running
+                    and row["source"] == "requirement"
+                    and next_node in {"validate", "repository", "environment", "execute", "checks"}
+                ):
+                    from .requirements import consume_infra_retry
+
+                    managed_retry = consume_infra_retry(db, task_id, current)
+                if managed_retry is False:
+                    reason = "基础设施重试次数已用尽"
+                    self.store._open_human(
+                        db,
+                        task_id,
+                        next_node,
+                        "retry_exhausted",
+                        next_node,
+                        current,
+                        {"message": reason},
+                        lease_token=token,
+                    )
+                    next_node, next_status = "human", "waiting_approval"
+                else:
+                    db.execute(
+                        "UPDATE rd_nodes SET status='queued',updated=? WHERE task_id=? AND node=?",
+                        (current, task_id, next_node),
+                    )
             db.execute(
                 "UPDATE rd_tasks SET status=?,current_node=?,blocked_reason=?,updated=? WHERE id=?",
                 (next_status, next_node, reason, current, task_id),
@@ -625,7 +719,13 @@ class LeaseQueue:
                 (current, task_id, token),
             )
             self._record_history(
-                db, task_id, holder, token, "reconciled", current, "process_stopped_and_workspace_reconciled"
+                db,
+                task_id,
+                holder,
+                token,
+                "reconciled",
+                current,
+                "process_stopped_and_workspace_reconciled",
             )
             self.store._event(
                 db,
@@ -636,7 +736,9 @@ class LeaseQueue:
                 lease_token=token,
             )
             return self._lease_result(
-                db, db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(), company
+                db,
+                db.execute("SELECT * FROM rd_leases WHERE task_id=?", (task_id,)).fetchone(),
+                company,
             )
 
     reconcile_expired = reconcile
@@ -687,18 +789,22 @@ class LeaseQueue:
                 raise KeyError("租约不存在")
             return self._lease_result(db, row, company)
 
-    def authorize_attempt(self, lease_or_company: Any, attempt_id: str, *, auth_check: Any = None) -> bool:
+    def authorize_attempt(
+        self, lease_or_company: Any, attempt_id: str, *, auth_check: Any = None
+    ) -> bool:
         """Worker-facing live authorization wrapper."""
         company = _handle_value(lease_or_company, "company")
         task_id = _handle_value(lease_or_company, "task_id")
         token = _lease_token(lease_or_company)
         if not company or not task_id or token is None:
             raise ValueError("租约句柄不完整")
-        return self.store.authorize_attempt(company, task_id, attempt_id, auth_check=auth_check, lease_token=token)
+        return self.store.authorize_attempt(
+            company, task_id, attempt_id, auth_check=auth_check, lease_token=token
+        )
 
 
 RdQueue = LeaseQueue
 Queue = LeaseQueue
 
 
-__all__ = ["LeaseQueue", "RdQueue", "Queue"]
+__all__ = ["LeaseQueue", "Queue", "RdQueue"]

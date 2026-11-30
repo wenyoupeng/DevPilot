@@ -2,14 +2,22 @@ from devpilot.knowledge.chunking import chunk_markdown, chunks
 
 
 def test_frontmatter_never_embedded():
-    text = "---\ntitle: 案例\ntype: bug\nproject: demo\n---\n# 标题\n" + "这是正文内容，足够长用于切块测试。\n" * 3
+    text = (
+        "---\ntitle: 案例\ntype: bug\nproject: demo\n---\n# 标题\n"
+        + "这是正文内容，足够长用于切块测试。\n" * 3
+    )
     out = chunk_markdown("a.md", text)
     assert out and all("type: bug" not in c["text"] for c in out)
     assert all(c["start"] >= 6 for c in out)
 
 
 def test_h2_primary_split_and_heading_chain():
-    text = "# 文档标题\n\n导言段落。\n\n## 安装\n" + "安装步骤说明。\n" * 30 + "\n## 卸载\n" + "卸载步骤说明。\n" * 30
+    text = (
+        "# 文档标题\n\n导言段落。\n\n## 安装\n"
+        + "安装步骤说明。\n" * 30
+        + "\n## 卸载\n"
+        + "卸载步骤说明。\n" * 30
+    )
     out = chunk_markdown("a.md", text)
     heads = [c["heading"] for c in out]
     assert any(h.endswith("安装") for h in heads) and any(h.endswith("卸载") for h in heads)
@@ -47,7 +55,10 @@ def test_table_split_repeats_header():
     tables = [c for c in out if "| 列一 | 列二 |" in c["text"]]
     assert len(tables) >= 1
     if len(tables) > 1:
-        assert all(c["text"].splitlines()[0].endswith("列二 |") or "| 列一 | 列二 |" in c["text"] for c in tables)
+        assert all(
+            c["text"].splitlines()[0].endswith("列二 |") or "| 列一 | 列二 |" in c["text"]
+            for c in tables
+        )
 
 
 def test_image_and_link_only_lines_excluded():

@@ -64,14 +64,18 @@ updated: 2026-01-06
 """
 
 
-def write_case(corpus: Path, name: str = "BUG-2026-0105-测试案例.md", content: str | None = None) -> Path:
+def write_case(
+    corpus: Path, name: str = "BUG-2026-0105-测试案例.md", content: str | None = None
+) -> Path:
     target = corpus / "acme-travel" / "项目" / "order-core" / "故障案例" / name
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content or valid_bug(), encoding="utf-8", newline="\n")
     return target
 
 
-def run_seed(module: Any, monkeypatch, corpus: Path, library_parent: Path, state: Path, *extra: str) -> int:
+def run_seed(
+    module: Any, monkeypatch, corpus: Path, library_parent: Path, state: Path, *extra: str
+) -> int:
     monkeypatch.setattr(module, "CORPUS_ROOT", corpus)
     return cast(
         int,
@@ -124,7 +128,9 @@ def test_seed_removes_stale_demo_file(tmp_path, monkeypatch, capsys):
 
     target = library_parent / "acme-travel" / "项目" / "order-core" / "故障案例" / source.name
     assert not target.exists()
-    manifest = json.loads((library_parent / "acme-travel" / ".demo-seed-manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads(
+        (library_parent / "acme-travel" / ".demo-seed-manifest.json").read_text(encoding="utf-8")
+    )
     assert manifest["files"] == {}
 
 
@@ -150,7 +156,9 @@ def test_seed_refuses_to_overwrite_unmanaged_file(tmp_path, monkeypatch, capsys)
     state = tmp_path / "state"
     target = library_parent / "acme-travel" / "项目" / "order-core" / "故障案例" / source.name
     target.parent.mkdir(parents=True)
-    target.write_text("这是管理员手工维护的知识，不属于演示语料。\n", encoding="utf-8", newline="\n")
+    target.write_text(
+        "这是管理员手工维护的知识，不属于演示语料。\n", encoding="utf-8", newline="\n"
+    )
 
     assert run_seed(module, monkeypatch, corpus, library_parent, state, "--skip-index") == 2
     captured = capsys.readouterr()
@@ -168,7 +176,10 @@ def test_register_demo_companies_with_default_admin(tmp_path, monkeypatch, capsy
     store = AuthStore(state, state / "legacy-auth.json")
     store.create_user("platform_admin", PASSWORD, "admin")
 
-    assert run_seed(module, monkeypatch, corpus, library_parent, state, "--skip-index", "--register") == 0
+    assert (
+        run_seed(module, monkeypatch, corpus, library_parent, state, "--skip-index", "--register")
+        == 0
+    )
     out = capsys.readouterr().out
     assert "registration: companies=acme-travel,acme-hotel admin=platform_admin" in out
 
@@ -188,7 +199,10 @@ def test_register_fails_clearly_without_enabled_admin(tmp_path, monkeypatch, cap
     library_parent = tmp_path / "library"
     state = tmp_path / "state"
 
-    assert run_seed(module, monkeypatch, corpus, library_parent, state, "--skip-index", "--register") == 2
+    assert (
+        run_seed(module, monkeypatch, corpus, library_parent, state, "--skip-index", "--register")
+        == 2
+    )
     captured = capsys.readouterr()
     assert "没有已启用的平台管理员" in captured.err
     assert not (library_parent / "acme-travel").exists()
@@ -209,5 +223,7 @@ def test_force_rebuild_is_passed_to_indexing_chain(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(module, "build_company_index", fake_index)
     assert run_seed(module, monkeypatch, corpus, library_parent, state, "--force") == 0
     out = capsys.readouterr().out
-    assert calls == [(library_parent.resolve() / "acme-travel", state.resolve(), "acme-travel", True)]
+    assert calls == [
+        (library_parent.resolve() / "acme-travel", state.resolve(), "acme-travel", True)
+    ]
     assert "index=rebuilt stats={'indexed': 1, 'skipped': 0, 'unchanged': 0, 'chunks': 3}" in out

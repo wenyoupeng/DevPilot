@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import os
 import signal
 import threading
 from pathlib import Path
@@ -12,6 +14,9 @@ from devpilot.api.rd import PERSONAL_COMPANY, authorize_rd_project
 from devpilot.auth.store import AuthStore
 
 from .artifacts import ArtifactStore
+from .requirement_git import BASELINE, RequirementGit
+from .requirement_worker import RequirementRoles
+from .requirements import RequirementStore
 from .storage import RdStore
 from .worker import ExecutionContext, NodeResult, SavedExecution, Worker
 from .workspace import WorkspaceManager
@@ -27,11 +32,20 @@ class LocalWorkspace:
         self.artifacts = ArtifactStore(store)
         self.sources_root = store.root / "sources"
         self.fetch = None
+        self.requirements = RequirementStore(store)
+        self.requirement_git = RequirementGit(self.requirements, self.workspaces)
 
     def prepare(self, task, lease):
         if task["current_node"] == "cleanup":
             return
         task_id, company = task["id"], task["company"]
+        if task["current_node"] == "delivery":
+            order = self.requirements.order(task_id)
+            if order and order["status"] == "VERIFIED":
+                record = self.workspaces.reopen(task_id)
+                if record["head_sha"] == order["delivered_sha"]:
+                    # Delivery rechecks cleanliness and the exact accepted SHA before pushing.
+                    return
         snapshot = next(
             (
                 item
@@ -46,6 +60,19 @@ class LocalWorkspace:
 
     def repository(self, context: ExecutionContext) -> NodeResult:
         task_id = context.task["id"]
+        order = self.requirements.order(task_id)
+        if order:
+            context.authorize()
+            sha = order["previous_sha"] or order["base_sha"]
+            source = self.requirement_git.checked(sha)
+            if (self.workspaces.tasks_root / task_id / "workspace.json").is_file():
+                record = self.workspaces.reopen(task_id)
+            else:
+                record = self.workspaces.prepare(task_id, source, BASELINE)
+            self.requirements.mark_running(
+                order, context.lease["fencing_token"], record["baseline_sha"]
+            )
+            return NodeResult(evidence={"baseline_sha": sha, "task_branch": record["task_branch"]})
         configuration = context.attempt["config"]["effective"]
         project_id = configuration["project_id"]
         if project_id == self.project_id:
@@ -53,7 +80,10 @@ class LocalWorkspace:
         else:
             source = self.sources_root / project_id
             if not (source / ".git").is_dir():
-                return NodeResult(pause_kind="execution_unavailable", evidence={"message": "项目仓库尚未在平台拉取"})
+                return NodeResult(
+                    pause_kind="execution_unavailable",
+                    evidence={"message": "项目仓库尚未在平台拉取"},
+                )
             context.authorize()
             if self.fetch is not None:
                 self.fetch(source)
@@ -62,7 +92,10 @@ class LocalWorkspace:
             record = self.workspaces.reopen(task_id)
         else:
             record = self.workspaces.prepare(task_id, source, configuration["baseline_branch"])
-        evidence = {key: record[key] for key in ("baseline_sha", "baseline_branch", "task_branch", "head_sha")}
+        evidence = {
+            key: record[key]
+            for key in ("baseline_sha", "baseline_branch", "task_branch", "head_sha")
+        }
         return NodeResult(evidence=evidence)
 
     def suspend(self, task, lease) -> SavedExecution:
@@ -115,12 +148,26 @@ def main(argv=None):
     store = RdStore(args.rd_dir)
     auth = AuthStore(args.auth_dir, args.auth_dir / "unused-local-legacy.json")
     local = LocalWorkspace(store, args.project_id, args.origin)
-    handlers = {"validate": lambda context: NodeResult(), "repository": local.repository, "cleanup": local.cleanup}
+    enabled = PERSONAL_COMPANY in {
+        name.strip() for name in os.environ.get("RD_REQUIREMENT_COMPANIES", "").split(",")
+    }
+
+    def authorize(company, actor, project):
+        return authorize_rd_project(auth, company, actor, project)
+
+    roles = RequirementRoles(local.requirements, local.requirement_git, authorize)
+    handlers = {
+        "validate": lambda context: NodeResult(),
+        "repository": local.repository,
+        "cleanup": local.cleanup,
+    }
     suspend = local.suspend
     if args.runtime_config is not None:
         from .docker_worker import DockerExecution
 
         runtime = DockerExecution(local, args.runtime_config)
+        if enabled:
+            runtime.requirement_qa.triage = roles.triage
         handlers.update(runtime.handlers)
         suspend = runtime.suspend
         if runtime.delivery_remote is not None:
@@ -132,7 +179,15 @@ def main(argv=None):
 
             def fetch(source):
                 local.workspaces._run(
-                    ["-c", f"core.sshCommand={ssh_command}", "-C", str(source), "fetch", "--prune", "origin"],
+                    [
+                        "-c",
+                        f"core.sshCommand={ssh_command}",
+                        "-C",
+                        str(source),
+                        "fetch",
+                        "--prune",
+                        "origin",
+                    ],
                     timeout=120,
                 )
 
@@ -147,21 +202,46 @@ def main(argv=None):
         lease_seconds=args.lease_seconds,
         grace_seconds=args.grace_seconds,
         heartbeat_seconds=args.heartbeat_seconds,
-        authorize=lambda company, actor, project: authorize_rd_project(auth, company, actor, project),
+        authorize=authorize,
         handlers=handlers,
         prepare=local.prepare,
         suspend=suspend,
         reconcile=reconcile,
     )
+
+    def maintain():
+        local.artifacts.sweep(PERSONAL_COMPANY)
+        if enabled:
+            try:
+                roles.maintain(PERSONAL_COMPANY)
+            except Exception:
+                logging.getLogger(__name__).error("需求协调未完成，将在下轮重试")
+
+    def reap(stop):
+        while not stop.is_set():
+            try:
+                worker.queue.recover_expired(PERSONAL_COMPANY)
+                worker.reconcile_quarantined()
+            except Exception:
+                logging.getLogger(__name__).error("需求运行恢复暂不可用")
+            stop.wait(60)
+
     if args.once:
+        if enabled:
+            maintain()
         worker.run_once()
+        if enabled:
+            worker.reconcile_quarantined()
+            maintain()
         return
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_args: stop.set())
+    if enabled:
+        threading.Thread(target=reap, args=(stop,), daemon=True).start()
     try:
-        worker.run(stop, idle_wait=args.idle_wait, maintenance=lambda: local.artifacts.sweep(PERSONAL_COMPANY))
+        worker.run(stop, idle_wait=args.idle_wait, maintenance=maintain)
     except KeyboardInterrupt:
-        return
+        stop.set()
 
 
 if __name__ == "__main__":

@@ -45,7 +45,9 @@ def jaccard(a, b):
 def load_jsonl(path):
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
 
 
 def doc_lines(root, rel):
@@ -64,7 +66,9 @@ def main():
     args = parser.parse_args()
 
     cands = load_jsonl(args.candidates)
-    baseline = json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline.exists() else []
+    baseline = (
+        json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline.exists() else []
+    )
     base_grams = {c["id"]: (bigrams(c["query"]), c["query"]) for c in baseline}
 
     doc_cache = {}
@@ -112,7 +116,10 @@ def main():
             if not problems
             else (
                 "reject"
-                if any(p.startswith(("missing_expected_path", "lines_out_of_range", "dup_")) for p in problems)
+                if any(
+                    p.startswith(("missing_expected_path", "lines_out_of_range", "dup_"))
+                    for p in problems
+                )
                 else "warn"
             )
         )
@@ -137,7 +144,12 @@ def main():
         "rows": rows,
     }
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"candidates": len(cands), "counts": counts, "report": str(args.out)}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {"candidates": len(cands), "counts": counts, "report": str(args.out)},
+            ensure_ascii=False,
+        )
+    )
     bad = [r for r in rows if r["severity"] == "reject"]
     for r in bad[:30]:
         print("REJECT", r["id"], r["qtype"], "|", ",".join(r["problems"]), "|", r["query"][:40])

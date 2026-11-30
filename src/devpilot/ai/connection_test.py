@@ -18,7 +18,11 @@ def check(jobs, company, body):
     if operation not in ("test", "models") or (operation == "models" and provider == "zhipu"):
         raise ValueError("该引擎不支持此操作")
     model = body.get("model", "")
-    pattern = r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}" if provider in ("custom", "magpie") else r"[a-z0-9][a-z0-9._-]{0,79}"
+    pattern = (
+        r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}"
+        if provider in ("custom", "magpie")
+        else r"[a-z0-9][a-z0-9._-]{0,79}"
+    )
     if operation == "test" and (not isinstance(model, str) or not re.fullmatch(pattern, model)):
         raise ValueError("模型标识格式无效")
     key = body.get("api_key", "")
@@ -41,7 +45,9 @@ def check(jobs, company, body):
         from devpilot.ai.custom_endpoint import pinned_endpoint
 
         base = body.get("base_url") or jobs.settings(company=company)["custom_base_url"]
-        url, host, sni = pinned_endpoint(base, "models" if operation == "models" else "chat/completions")
+        url, host, sni = pinned_endpoint(
+            base, "models" if operation == "models" else "chat/completions"
+        )
         extra_headers = {"Host": host}
         extensions = {"sni_hostname": sni}
     elif provider == "magpie":
@@ -79,7 +85,9 @@ def check(jobs, company, body):
         }
     try:
         deadline = time.monotonic() + 30
-        with httpx.Client(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(20, connect=10)) as client:
+        with httpx.Client(
+            trust_env=False, follow_redirects=False, timeout=httpx.Timeout(20, connect=10)
+        ) as client:
             with client.stream(
                 "GET" if operation == "models" else "POST",
                 url,
@@ -110,8 +118,14 @@ def check(jobs, company, body):
         if operation == "models":
             models = model_rows(result.get("data", []), pattern=pattern)
             if provider == "custom":
-                models = [{"id": row["id"], "name": row["id"]} for row in models if key not in row["id"]]
-            return {"ok": bool(models), "models": models, "message": "模型列表已读取" if models else "模型列表为空"}
+                models = [
+                    {"id": row["id"], "name": row["id"]} for row in models if key not in row["id"]
+                ]
+            return {
+                "ok": bool(models),
+                "models": models,
+                "message": "模型列表已读取" if models else "模型列表为空",
+            }
         if anthropic:
             if not isinstance(result, dict) or result.get("error") or not result.get("content"):
                 return {"ok": False, "message": "服务未返回有效的模型响应，请检查模型和账号权限"}

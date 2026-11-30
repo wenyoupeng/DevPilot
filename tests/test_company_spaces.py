@@ -26,7 +26,9 @@ async def test_company_endpoint_key_and_parameter_binding(accounts):
     personal(s)
     owner = {"id": a, "username": "qa_admin", "role": "admin"}
     old = s.store.create_key(owner, "original")
-    pid = s.store.create_user("personal_owner", "Synthetic-QA-password-2026", "owner", "personal", s.store.identity(1))
+    pid = s.store.create_user(
+        "personal_owner", "Synthetic-QA-password-2026", "owner", "personal", s.store.identity(1)
+    )
     new = s.store.create_key(s.store.identity(pid), "personal", "personal")
     ident = s.store.company_id("personal")
     endpoint = "/mcp/" + ident
@@ -37,21 +39,31 @@ async def test_company_endpoint_key_and_parameter_binding(accounts):
         "params": {"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}},
     }
     async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
+        ) as c:
             r = await c.post(endpoint, headers=headers(new["token"]), json=request)
             assert r.status_code == 200 and not r.json()["result"].get("isError"), r.text
-            assert (await c.post(endpoint, headers=headers(old["token"]), json=request)).status_code == 403
+            assert (
+                await c.post(endpoint, headers=headers(old["token"]), json=request)
+            ).status_code == 403
             common = await c.post("/mcp", headers=headers(new["token"]), json=request)
             assert common.status_code == 200 and not common.json()["result"].get("isError")
             assert "personal only" in common.text
             request["params"]["arguments"]["knowledge_path"] = "acme-travel"
             r = await c.post(endpoint, headers=headers(new["token"]), json=request)
             assert r.json()["result"]["isError"]
-            r = await c.get("/client/connection?knowledge_path=acme-travel", headers=headers(new["token"]))
+            r = await c.get(
+                "/client/connection?knowledge_path=acme-travel", headers=headers(new["token"])
+            )
             assert r.status_code == 403
             await login(c, "qa_viewer")
-            assert [r["name"] for r in (await c.get("/api/admin/companies")).json()["companies"]] == ["acme-travel"]
-            assert (await c.get("/api/admin/overview", headers={"X-Knowledge-Path": "personal"})).status_code == 403
+            assert [
+                r["name"] for r in (await c.get("/api/admin/companies")).json()["companies"]
+            ] == ["acme-travel"]
+            assert (
+                await c.get("/api/admin/overview", headers={"X-Knowledge-Path": "personal"})
+            ).status_code == 403
 
 
 def test_company_models_secrets_and_revision_independent(tmp_path, monkeypatch):
@@ -64,10 +76,15 @@ def test_company_models_secrets_and_revision_independent(tmp_path, monkeypatch):
     q = Jobs(tmp_path / "queue")
     company = "personal"
     original = q.settings({"provider": "deepseek", "deepseek_api_key": "synthetic-company-one-key"})
-    assert not q.settings(company=company)["configured"] and not q.settings(company=company)["deepseek_key_configured"]
+    assert (
+        not q.settings(company=company)["configured"]
+        and not q.settings(company=company)["deepseek_key_configured"]
+    )
     with pytest.raises(ValueError, match="配置当前公司"):
         q.submit("alice", "ask", "test", company=company)
-    other = q.settings({"provider": "magpie", "magpie_model": "personal-model", "magpie_api_key": "k"}, company)
+    other = q.settings(
+        {"provider": "magpie", "magpie_model": "personal-model", "magpie_api_key": "k"}, company
+    )
     assert other["config_revision"] != original["config_revision"]
     with pytest.raises(ValueError):
         q.api_key(original["credential_revision"], company)
@@ -99,7 +116,8 @@ def test_two_client_profiles_coexist(tmp_path, monkeypatch, win_registry):
     monkeypatch.setattr(install.shutil, "which", lambda _: None)
     for company in ("acme-travel", "personal"):
         install.configure(
-            argparse.Namespace(repo=None, company=company, replace_legacy=False), catalog(ORIGIN, company, {})
+            argparse.Namespace(repo=None, company=company, replace_legacy=False),
+            catalog(ORIGIN, company, {}),
         )
     data = json.loads((app / "DevPilot/client.json").read_text(encoding="utf-8"))
     assert set(data["profiles"]) == {"acme-travel", "personal"}
@@ -127,14 +145,23 @@ def test_reinstall_migrates_legacy_client_entries(tmp_path, monkeypatch, win_reg
     codex = home / ".codex"
     codex.mkdir()
     (codex / "config.toml").write_text(
-        '[mcp_servers.wen_kb]\nurl = "' + endpoint + '"\nenv_http_headers = { Authorization = "WEN_KB_MCP_AUTH" }\n',
+        '[mcp_servers.wen_kb]\nurl = "'
+        + endpoint
+        + '"\nenv_http_headers = { Authorization = "WEN_KB_MCP_AUTH" }\n',
         encoding="utf-8",
     )
     cursor = home / ".cursor"
     cursor.mkdir()
     (cursor / "mcp.json").write_text(
         json.dumps(
-            {"mcpServers": {"wen_kb": {"url": endpoint, "headers": {"Authorization": "${env:WEN_KB_MCP_AUTH}"}}}}
+            {
+                "mcpServers": {
+                    "wen_kb": {
+                        "url": endpoint,
+                        "headers": {"Authorization": "${env:WEN_KB_MCP_AUTH}"},
+                    }
+                }
+            }
         ),
         encoding="utf-8",
     )
@@ -147,10 +174,12 @@ def test_reinstall_migrates_legacy_client_entries(tmp_path, monkeypatch, win_reg
     rules.mkdir(parents=True)
     legacy_rule = rules / "wen-knowledge.mdc"
     legacy_rule.write_text(
-        "before\n" + install.LEGACY_BEGIN + "\nold\n" + install.LEGACY_END + "\nafter\n", encoding="utf-8"
+        "before\n" + install.LEGACY_BEGIN + "\nold\n" + install.LEGACY_END + "\nafter\n",
+        encoding="utf-8",
     )
     install.configure(
-        argparse.Namespace(repo=repo, company=company, replace_legacy=False), catalog(ORIGIN, company, {})
+        argparse.Namespace(repo=repo, company=company, replace_legacy=False),
+        catalog(ORIGIN, company, {}),
     )
     codex_servers = tomllib.loads((codex / "config.toml").read_text())["mcp_servers"]
     assert "devpilot_kb" in codex_servers and "wen_kb" not in codex_servers
@@ -166,7 +195,9 @@ def test_reinstall_migrates_legacy_client_entries(tmp_path, monkeypatch, win_reg
     assert profile_data["profiles"][company]["service_name"] == "devpilot_kb"
 
 
-def test_root_storage_registry_validates_structure_without_fixed_private_roots(tmp_path, monkeypatch):
+def test_root_storage_registry_validates_structure_without_fixed_private_roots(
+    tmp_path, monkeypatch
+):
     from devpilot.knowledge.storage import repositories
 
     path = tmp_path / "storage.json"
@@ -224,7 +255,11 @@ def test_personal_repository_first_push_and_repeat(tmp_path, monkeypatch):
     state.mkdir()
 
     def command(*args):
-        return subprocess.run(["git", *map(str, args)], check=True, capture_output=True).stdout.decode().strip()
+        return (
+            subprocess.run(["git", *map(str, args)], check=True, capture_output=True)
+            .stdout.decode()
+            .strip()
+        )
 
     command("init", "--bare", "--initial-branch=main", remote)
     command("init", "--initial-branch=main", repo)
@@ -237,12 +272,19 @@ def test_personal_repository_first_push_and_repeat(tmp_path, monkeypatch):
 
     def routed(path, *args, **kwargs):
         if args[:2] == ("remote", "get-url"):
-            return subprocess.CompletedProcess(args, 0, b"git@example.com:acme/personal-knowledge-base.git\n", b"")
+            return subprocess.CompletedProcess(
+                args, 0, b"git@example.com:acme/personal-knowledge-base.git\n", b""
+            )
         return real(path, *args, **kwargs)
 
     monkeypatch.setattr(engine, "git", routed)
     head = engine.synchronize(
-        repo.resolve(), "main", state, "personal", expected_repository="personal-knowledge-base", namespace="personal"
+        repo.resolve(),
+        "main",
+        state,
+        "personal",
+        expected_repository="personal-knowledge-base",
+        namespace="personal",
     )
     assert command("--git-dir", remote, "rev-parse", "main") == head
     assert (
