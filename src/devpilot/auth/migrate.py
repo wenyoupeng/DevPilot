@@ -38,6 +38,60 @@ def content_paths(paths):
     return paths
 
 
+def _collect_stats(db, alias, tables, result):
+    if alias == "auth":
+        for row in db.execute("SELECT id,username,role,enabled FROM users ORDER BY id"):
+            item = dict(row)
+            item["companies"] = [
+                r[0]
+                for r in db.execute(
+                    "SELECT company FROM company_members WHERE username=? ORDER BY company",
+                    (row["username"],),
+                )
+            ]
+            item["active_keys"] = db.execute(
+                "SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1", (row["id"],)
+            ).fetchone()[0]
+            result["accounts"].append(item)
+    if alias == "platform":
+        result["platform_todos"] = [
+            dict(r)
+            for r in db.execute(
+                "SELECT owner,count(*) AS count FROM todos GROUP BY owner ORDER BY owner"
+            )
+        ]
+        result["prompt_count"] = db.execute("SELECT count(*) FROM prompts").fetchone()[0]
+    for table in TABLES.get(alias, ()):
+        if table in tables:
+            for row in db.execute(
+                f"SELECT owner,company,count(*) AS count FROM {table} GROUP BY owner,company ORDER BY owner,company"
+            ):
+                result["resources"].append(dict(row, database=alias, table=table))
+    if alias in ("jobs", "employees", "outbox"):
+        table, statuses = {
+            "jobs": ("jobs", ("queued", "running")),
+            "employees": (
+                "tasks",
+                ("queued", "running", "needs_login", "needs_verification"),
+            ),
+            "outbox": ("publications", ("queued", "syncing")),
+        }[alias]
+        if table in tables:
+            marks = ",".join("?" for _ in statuses)
+            result["pending"][alias] = db.execute(
+                f"SELECT count(*) FROM {table} WHERE status IN ({marks})", statuses
+            ).fetchone()[0]
+    if alias == "skills" and "reviews" in tables:
+        result["pending"]["reviews"] = db.execute(
+            "SELECT count(*) FROM reviews WHERE status='pending'"
+        ).fetchone()[0]
+    if alias == "previews" and "review_decisions" in tables:
+        result["pending"]["knowledge_decisions"] = sum(
+            json.loads(r[0]).get("status") == "pending_publication"
+            for r in db.execute("SELECT result FROM review_decisions")
+        )
+
+
 def inventory(paths, inbox=None):
     """Only account metadata and counts; no credentials, titles, prompts or documents."""
     paths = content_paths(paths)
@@ -74,57 +128,7 @@ def inventory(paths, inbox=None):
             result["databases"][alias] = hasher.hexdigest()
             if db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal":
                 raise ValueError("先停止服务并将数据库 checkpoint、切换到 DELETE 日志模式")
-            if alias == "auth":
-                for row in db.execute("SELECT id,username,role,enabled FROM users ORDER BY id"):
-                    item = dict(row)
-                    item["companies"] = [
-                        r[0]
-                        for r in db.execute(
-                            "SELECT company FROM company_members WHERE username=? ORDER BY company",
-                            (row["username"],),
-                        )
-                    ]
-                    item["active_keys"] = db.execute(
-                        "SELECT count(*) FROM api_keys WHERE user_id=? AND enabled=1", (row["id"],)
-                    ).fetchone()[0]
-                    result["accounts"].append(item)
-            if alias == "platform":
-                result["platform_todos"] = [
-                    dict(r)
-                    for r in db.execute(
-                        "SELECT owner,count(*) AS count FROM todos GROUP BY owner ORDER BY owner"
-                    )
-                ]
-                result["prompt_count"] = db.execute("SELECT count(*) FROM prompts").fetchone()[0]
-            for table in TABLES.get(alias, ()):
-                if table in tables:
-                    for row in db.execute(
-                        f"SELECT owner,company,count(*) AS count FROM {table} GROUP BY owner,company ORDER BY owner,company"
-                    ):
-                        result["resources"].append(dict(row, database=alias, table=table))
-            if alias in ("jobs", "employees", "outbox"):
-                table, statuses = {
-                    "jobs": ("jobs", ("queued", "running")),
-                    "employees": (
-                        "tasks",
-                        ("queued", "running", "needs_login", "needs_verification"),
-                    ),
-                    "outbox": ("publications", ("queued", "syncing")),
-                }[alias]
-                if table in tables:
-                    marks = ",".join("?" for _ in statuses)
-                    result["pending"][alias] = db.execute(
-                        f"SELECT count(*) FROM {table} WHERE status IN ({marks})", statuses
-                    ).fetchone()[0]
-            if alias == "skills" and "reviews" in tables:
-                result["pending"]["reviews"] = db.execute(
-                    "SELECT count(*) FROM reviews WHERE status='pending'"
-                ).fetchone()[0]
-            if alias == "previews" and "review_decisions" in tables:
-                result["pending"]["knowledge_decisions"] = sum(
-                    json.loads(r[0]).get("status") == "pending_publication"
-                    for r in db.execute("SELECT result FROM review_decisions")
-                )
+            _collect_stats(db, alias, tables, result)
     if inbox is not None:
         inbox = Path(inbox)
         if inbox.is_symlink() or not inbox.is_dir():
@@ -153,31 +157,81 @@ def restore_journals(actual):
                 )
 
 
-def apply(paths, mapping, backup, passwords=None, inbox=None):
-    """Require all accounts and every private scope to have an explicit destination."""
-    paths = content_paths(paths)
-    before = inventory(paths, inbox)
-    if mapping.get("inventory_sha256") != before["inventory_sha256"]:
-        raise ValueError("数据库已变化，请停止服务后重新生成并确认迁移清单")
-    if not mapping.get("maintenance_confirmed"):
-        raise ValueError("必须确认已停止网页、AI、数字员工和发布同步服务")
-    if any(before["pending"].values()):
-        raise ValueError("存在在途生成、员工或发布任务，请先处理后重新生成清单")
-    accounts = mapping.get("accounts", [])
-    names = [a["username"] for a in accounts]
-    if len(names) != len(set(names)) or not all(
-        re.fullmatch("[a-z0-9_.-]{3,48}", n) for n in names
+def _validate_invariants(targets, old, companies):
+    if not any(
+        a["role"] == "admin" and old.get(n, {}).get("enabled", a.get("enabled", True))
+        for n, a in targets.items()
     ):
-        raise ValueError("迁移账号名称重复或无效")
-    targets = {a["username"]: a for a in accounts}
-    old = {a["username"]: a for a in before["accounts"]}
-    if not set(old).issubset(targets):
-        raise ValueError("必须明确列出每个旧账号，不能静默丢弃")
-    for row in before.get("platform_todos", []):
-        if targets.get(row["owner"], {}).get("role") != "admin":
-            raise ValueError("管理员私人待办须保留给原平台账号，不能迁给公司账号")
-    with connect(paths["auth"]) as db:
-        companies = {r[0] for r in db.execute("SELECT name FROM companies")}
+        raise ValueError("至少保留一个启用的平台管理员")
+    for company in companies:
+        if not any(
+            a["role"] == "owner"
+            and a["company"] == company
+            and old.get(n, {}).get("enabled", a.get("enabled", True))
+            for n, a in targets.items()
+        ):
+            raise ValueError("每家公司必须明确指定至少一个启用的负责人：" + company)
+
+
+def _resolve_transfers(mapping, targets, before):
+    transfers = {}
+    for t in mapping.get("transfers", []):
+        key = (t["from"], t["company"])
+        destination = targets.get(t["to"])
+        if key in transfers or not destination or destination["company"] != t["company"]:
+            raise ValueError("数据迁移目标重复、缺失或不属于同一公司")
+        transfers[key] = t["to"]
+    for resource in before["resources"]:
+        key = (resource["owner"], resource["company"])
+        if key not in transfers:
+            raise ValueError("每份私有数据必须明确归属：" + str(key))
+    return transfers
+
+
+def _migrate_users(db, targets, old, encoded):
+    for name, account in targets.items():
+        if name in old:
+            db.execute(
+                "UPDATE users SET role=?,company=?,identity_version=1 WHERE username=?",
+                (account["role"], account["company"], name),
+            )
+        else:
+            db.execute(
+                "INSERT INTO users(username,password,role,company,identity_version,created,enabled) VALUES(?,?,?,?,1,?,?)",
+                (
+                    name,
+                    encoded[name],
+                    account["role"],
+                    account["company"],
+                    time.time(),
+                    int(account.get("enabled", True)),
+                ),
+            )
+    db.execute("DELETE FROM company_members")
+    db.execute(
+        "INSERT INTO company_members SELECT username,company FROM users WHERE company IS NOT NULL"
+    )
+
+
+def _transfer_resources(db, actual, companies, transfers):
+    for alias, tables in TABLES.items():
+        if alias not in actual:
+            continue
+        for table in tables:
+            # One CASE statement prevents chained transfers from moving data twice.
+            for company in companies:
+                group = [(source, dest) for (source, c), dest in transfers.items() if c == company]
+                if not group:
+                    continue
+                cases = " ".join("WHEN ? THEN ?" for _ in group)
+                args = [x for pair in group for x in pair]
+                db.execute(
+                    f"UPDATE {alias}.{table} SET owner=CASE owner {cases} ELSE owner END WHERE company=?",
+                    (*args, company),
+                )
+
+
+def _validate_targets(targets, old, companies):
     for name, account in targets.items():
         role, company = account.get("role"), account.get("company")
         if type(account.get("enabled", True)) is not bool:
@@ -197,30 +251,41 @@ def apply(paths, mapping, backup, passwords=None, inbox=None):
             raise ValueError("旧管理员须保留平台身份，业务迁至独立公司账号")
         if name in old and old[name]["role"] != "admin" and company not in old[name]["companies"]:
             raise ValueError("旧公司账号只能保留原有公司之一")
-    if not any(
-        a["role"] == "admin" and old.get(n, {}).get("enabled", a.get("enabled", True))
-        for n, a in targets.items()
+
+
+def _migration_targets(mapping, before):
+    if mapping.get("inventory_sha256") != before["inventory_sha256"]:
+        raise ValueError("数据库已变化，请停止服务后重新生成并确认迁移清单")
+    if not mapping.get("maintenance_confirmed"):
+        raise ValueError("必须确认已停止网页、AI、数字员工和发布同步服务")
+    if any(before["pending"].values()):
+        raise ValueError("存在在途生成、员工或发布任务，请先处理后重新生成清单")
+    accounts = mapping.get("accounts", [])
+    names = [a["username"] for a in accounts]
+    if len(names) != len(set(names)) or not all(
+        re.fullmatch("[a-z0-9_.-]{3,48}", n) for n in names
     ):
-        raise ValueError("至少保留一个启用的平台管理员")
-    for company in companies:
-        if not any(
-            a["role"] == "owner"
-            and a["company"] == company
-            and old.get(n, {}).get("enabled", a.get("enabled", True))
-            for n, a in targets.items()
-        ):
-            raise ValueError("每家公司必须明确指定至少一个启用的负责人：" + company)
-    transfers = {}
-    for t in mapping.get("transfers", []):
-        key = (t["from"], t["company"])
-        destination = targets.get(t["to"])
-        if key in transfers or not destination or destination["company"] != t["company"]:
-            raise ValueError("数据迁移目标重复、缺失或不属于同一公司")
-        transfers[key] = t["to"]
-    for resource in before["resources"]:
-        key = (resource["owner"], resource["company"])
-        if key not in transfers:
-            raise ValueError("每份私有数据必须明确归属：" + str(key))
+        raise ValueError("迁移账号名称重复或无效")
+    targets = {a["username"]: a for a in accounts}
+    old = {a["username"]: a for a in before["accounts"]}
+    if not set(old).issubset(targets):
+        raise ValueError("必须明确列出每个旧账号，不能静默丢弃")
+    for row in before.get("platform_todos", []):
+        if targets.get(row["owner"], {}).get("role") != "admin":
+            raise ValueError("管理员私人待办须保留给原平台账号，不能迁给公司账号")
+    return targets, old
+
+
+def apply(paths, mapping, backup, passwords=None, inbox=None):
+    """Require all accounts and every private scope to have an explicit destination."""
+    paths = content_paths(paths)
+    before = inventory(paths, inbox)
+    targets, old = _migration_targets(mapping, before)
+    with connect(paths["auth"]) as db:
+        companies = {r[0] for r in db.execute("SELECT name FROM companies")}
+    _validate_targets(targets, old, companies)
+    _validate_invariants(targets, old, companies)
+    transfers = _resolve_transfers(mapping, targets, before)
     encoded = {n: password_hash((passwords or {}).get(n)) for n in targets.keys() - old.keys()}
     backup = Path(backup)
     backup.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -250,45 +315,8 @@ def apply(paths, mapping, backup, passwords=None, inbox=None):
             db.execute("ALTER TABLE users ADD COLUMN identity_version INTEGER NOT NULL DEFAULT 0")
         if db.execute("SELECT count(*) FROM users WHERE identity_version=1").fetchone()[0]:
             raise ValueError("仅支持对旧身份数据库执行一次迁移")
-        for name, account in targets.items():
-            if name in old:
-                db.execute(
-                    "UPDATE users SET role=?,company=?,identity_version=1 WHERE username=?",
-                    (account["role"], account["company"], name),
-                )
-            else:
-                db.execute(
-                    "INSERT INTO users(username,password,role,company,identity_version,created,enabled) VALUES(?,?,?,?,1,?,?)",
-                    (
-                        name,
-                        encoded[name],
-                        account["role"],
-                        account["company"],
-                        time.time(),
-                        int(account.get("enabled", True)),
-                    ),
-                )
-        db.execute("DELETE FROM company_members")
-        db.execute(
-            "INSERT INTO company_members SELECT username,company FROM users WHERE company IS NOT NULL"
-        )
-        for alias, tables in TABLES.items():
-            if alias not in actual:
-                continue
-            for table in tables:
-                # One CASE statement prevents chained transfers from moving data twice.
-                for company in companies:
-                    group = [
-                        (source, dest) for (source, c), dest in transfers.items() if c == company
-                    ]
-                    if not group:
-                        continue
-                    cases = " ".join("WHEN ? THEN ?" for _ in group)
-                    args = [x for pair in group for x in pair]
-                    db.execute(
-                        f"UPDATE {alias}.{table} SET owner=CASE owner {cases} ELSE owner END WHERE company=?",
-                        (*args, company),
-                    )
+        _migrate_users(db, targets, old, encoded)
+        _transfer_resources(db, actual, companies, transfers)
         db.execute("DELETE FROM sessions")
         db.execute("UPDATE api_keys SET enabled=0")
         db.execute("UPDATE legacy_state SET enabled=0")
