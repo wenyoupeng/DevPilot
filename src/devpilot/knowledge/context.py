@@ -30,6 +30,36 @@ def section_bounds(lines, start, end):
     return anchor + 1, max(end, stop)
 
 
+def _clip_lines(lines, first, last, used):
+    clipped, consumed = [], 0
+    for number in range(first, last + 1):
+        part = f"{number}: {lines[number - 1][:1500]}"
+        size = len(part) + bool(clipped)
+        if consumed + size > 26000 or used + consumed + size > 120000:
+            break
+        clipped.append(part)
+        consumed += size
+    return clipped, consumed
+
+
+def _section_window(lines, raw, start, end):
+    first, last = (
+        (1, len(lines))
+        if len(raw.decode("utf-8-sig")) <= 26000
+        else section_bounds(lines, start, end)
+    )
+    section_first = first
+    # Keep the actual hit even when it is deep inside a very large section.
+    if sum(len(x) + 12 for x in lines[first - 1 : last]) > 26000:
+        first = max(first, start - 20)
+        while (
+            first < start
+            and sum(min(len(x), 1500) + 12 for x in lines[first - 1 : start - 1]) > 6000
+        ):
+            first += 1
+    return first, last, section_first
+
+
 def retrieve_context(kb, query, config):
     result = kb.search(query, limit=config["qa_evidence_chunks"], config=config)
     sources, used, skipped = [], 0, []
@@ -58,28 +88,8 @@ def retrieve_context(kb, query, config):
         # Small parent documents carry context across headings (for example a
         # project's purpose, architecture and delivery rules). Keep them intact;
         # large documents still expand just the matching section.
-        first, last = (
-            (1, len(lines))
-            if len(raw.decode("utf-8-sig")) <= 26000
-            else section_bounds(lines, start, end)
-        )
-        section_first = first
-        # Keep the actual hit even when it is deep inside a very large section.
-        if sum(len(x) + 12 for x in lines[first - 1 : last]) > 26000:
-            first = max(first, start - 20)
-            while (
-                first < start
-                and sum(min(len(x), 1500) + 12 for x in lines[first - 1 : start - 1]) > 6000
-            ):
-                first += 1
-        clipped, consumed = [], 0
-        for number in range(first, last + 1):
-            part = f"{number}: {lines[number - 1][:1500]}"
-            size = len(part) + bool(clipped)
-            if consumed + size > 26000 or used + consumed + size > 120000:
-                break
-            clipped.append(part)
-            consumed += size
+        first, last, section_first = _section_window(lines, raw, start, end)
+        clipped, consumed = _clip_lines(lines, first, last, used)
         actual_end = first + len(clipped) - 1
         if not clipped or actual_end < start:
             bounded = True

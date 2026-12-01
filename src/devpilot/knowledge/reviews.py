@@ -1,5 +1,6 @@
 """Version-bound review commands; source replacement runs only in the import bridge."""
 
+import contextlib
 import difflib
 import hashlib
 import json
@@ -390,6 +391,77 @@ def apply_decision(source, info, meta, content):
             source.save(path, MARKER + json.dumps(record, ensure_ascii=False) + " -->\n")
 
 
+def _apply_approved(source, draft, content, receipt, ident):
+    current = optional(source, draft["original_path"])
+    sha = hashlib.sha256(current).hexdigest() if current is not None else ""
+    backup = "MCP收件箱/原文备份/" + receipt + ".md"
+    previous = optional(source, backup)
+    new = content.encode()
+    if not draft["original_sha256"]:
+        intent_path = CREATE_INTENTS + receipt + ".md"
+        intent = (
+            "<!-- WEN_KB_CREATE "
+            + json.dumps(
+                {
+                    "proposal_id": ident,
+                    "requested_path": draft["original_path"],
+                    "content_sha256": hashlib.sha256(new).hexdigest(),
+                },
+                ensure_ascii=False,
+            )
+            + " -->\n"
+        )
+        previous_intent = optional(source, intent_path)
+        if previous_intent is not None and previous_intent != intent.encode():
+            raise ValueError("新文档发布记录不一致")
+        if current is None:
+            if previous_intent is None:
+                source.save(intent_path, intent)
+            try:
+                source.save(draft["original_path"], content)
+                status = "applied"
+            except (FileExistsError, ValueError):
+                status = "version_conflict"
+        elif previous_intent is not None and current == new:
+            status = "applied"
+        else:
+            status = "version_conflict"
+    elif sha == draft["original_sha256"]:
+        if previous is None:
+            source.save(backup, current.decode("utf-8"))
+        elif hashlib.sha256(previous).hexdigest() != draft["original_sha256"]:
+            raise ValueError("原文备份不一致")
+        p = parts(draft["original_path"])
+        with source.directory(p[:-1]) as fd:
+            temp = ".review-" + secrets.token_hex(12)
+            try:
+                f = os.open(
+                    temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd
+                )
+                with os.fdopen(f, "wb") as stream:
+                    stream.write(new)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if source.raw(draft["original_path"]) == current:
+                    os.replace(temp, p[-1], src_dir_fd=fd, dst_dir_fd=fd)
+                    os.fsync(fd)
+                    status = "applied"
+                else:
+                    status = "version_conflict"
+            finally:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temp, dir_fd=fd)
+    elif (
+        current == new
+        and previous is not None
+        and hashlib.sha256(previous).hexdigest() == draft["original_sha256"]
+    ):
+        status = "applied"  # Retry after source replacement but before recording its result.
+    else:
+        status = "version_conflict"
+    return status
+
+
 def _apply_decision(source, info, meta, content):
     ident = identifier(meta["proposal_id"])
     receipt = identifier(meta["preview_id"])
@@ -412,75 +484,7 @@ def _apply_decision(source, info, meta, content):
     Tenants.validate(info, draft["original_path"], content)
     status = "rejected"
     if meta["decision"] == "approve":
-        current = optional(source, draft["original_path"])
-        sha = hashlib.sha256(current).hexdigest() if current is not None else ""
-        backup = "MCP收件箱/原文备份/" + receipt + ".md"
-        previous = optional(source, backup)
-        new = content.encode()
-        if not draft["original_sha256"]:
-            intent_path = CREATE_INTENTS + receipt + ".md"
-            intent = (
-                "<!-- WEN_KB_CREATE "
-                + json.dumps(
-                    {
-                        "proposal_id": ident,
-                        "requested_path": draft["original_path"],
-                        "content_sha256": hashlib.sha256(new).hexdigest(),
-                    },
-                    ensure_ascii=False,
-                )
-                + " -->\n"
-            )
-            previous_intent = optional(source, intent_path)
-            if previous_intent is not None and previous_intent != intent.encode():
-                raise ValueError("新文档发布记录不一致")
-            if current is None:
-                if previous_intent is None:
-                    source.save(intent_path, intent)
-                try:
-                    source.save(draft["original_path"], content)
-                    status = "applied"
-                except (FileExistsError, ValueError):
-                    status = "version_conflict"
-            elif previous_intent is not None and current == new:
-                status = "applied"
-            else:
-                status = "version_conflict"
-        elif sha == draft["original_sha256"]:
-            if previous is None:
-                source.save(backup, current.decode("utf-8"))
-            elif hashlib.sha256(previous).hexdigest() != draft["original_sha256"]:
-                raise ValueError("原文备份不一致")
-            p = parts(draft["original_path"])
-            with source.directory(p[:-1]) as fd:
-                temp = ".review-" + secrets.token_hex(12)
-                try:
-                    f = os.open(
-                        temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd
-                    )
-                    with os.fdopen(f, "wb") as stream:
-                        stream.write(new)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                    if source.raw(draft["original_path"]) == current:
-                        os.replace(temp, p[-1], src_dir_fd=fd, dst_dir_fd=fd)
-                        os.fsync(fd)
-                        status = "applied"
-                    else:
-                        status = "version_conflict"
-                finally:
-                    try:
-                        os.unlink(temp, dir_fd=fd)
-                    except FileNotFoundError:
-                        pass
-        elif (
-            current == new
-            and previous is not None
-            and hashlib.sha256(previous).hexdigest() == draft["original_sha256"]
-        ):
-            status = "applied"  # Retry after source replacement but before recording its result.
-        else:
-            status = "version_conflict"
+        status = _apply_approved(source, draft, content, receipt, ident)
     record = {
         key: meta[key]
         for key in (

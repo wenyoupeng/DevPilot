@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -203,10 +204,8 @@ def atomic_write(path: Path, data: bytes) -> None:
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     except BaseException:
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
-        except FileNotFoundError:
-            pass
         raise
 
 
@@ -224,20 +223,12 @@ def write_manifest(library: Path, company: str, documents: dict[str, CorpusDocum
     )
 
 
-def copy_corpus(
-    company: str,
-    source: Path,
-    source_exists: bool,
+def _plan_writes(
     documents: dict[str, CorpusDocument],
     library: Path,
-) -> SeedResult:
-    """Mirror validated Markdown into one company library without touching unmanaged files."""
-    result = SeedResult(company=company, library=library, corpus=source, validated=len(documents))
-    previous = read_manifest(library, company) if (library / MANIFEST_NAME).exists() else {}
-    if not source_exists and not previous:
-        result.warnings.append("语料目录不存在且没有既有演示清单；未创建或修改公司库")
-        return result
-
+    previous: dict,
+    result: SeedResult,
+) -> tuple[list[str], list[CorpusDocument]]:
     conflicts: list[str] = []
     planned_writes: list[CorpusDocument] = []
     for relative, document in sorted(documents.items()):
@@ -254,6 +245,24 @@ def copy_corpus(
                 conflicts.append(relative + ": 目标已存在且不在演示清单中，拒绝覆盖非演示文件")
                 continue
         planned_writes.append(document)
+    return conflicts, planned_writes
+
+
+def copy_corpus(
+    company: str,
+    source: Path,
+    source_exists: bool,
+    documents: dict[str, CorpusDocument],
+    library: Path,
+) -> SeedResult:
+    """Mirror validated Markdown into one company library without touching unmanaged files."""
+    result = SeedResult(company=company, library=library, corpus=source, validated=len(documents))
+    previous = read_manifest(library, company) if (library / MANIFEST_NAME).exists() else {}
+    if not source_exists and not previous:
+        result.warnings.append("语料目录不存在且没有既有演示清单；未创建或修改公司库")
+        return result
+
+    conflicts, planned_writes = _plan_writes(documents, library, previous, result)
 
     stale = sorted(set(previous) - set(documents))
     for relative in stale:
@@ -355,6 +364,30 @@ def build_company_index(
     return {key: int(value) for key, value in stats.items() if isinstance(value, int)}
 
 
+def _index_one_result(result, default_root, state, force) -> None:
+    if not result.library.is_dir():
+        result.index_status = "skipped-no-library"
+        result.warnings.append("公司库不存在，未执行向量索引")
+        return
+    try:
+        result.index_stats = build_company_index(default_root, state, result.company, force)
+    except BailianUnavailable as exc:
+        result.index_status = "skipped-no-bailian-key"
+        result.warnings.append(f"向量索引跳过：{exc}；SQLite FTS5 懒加载回退仍可服务检索")
+    except IndexingUnavailable as exc:
+        result.index_status = "skipped-unavailable-runtime"
+        result.warnings.append(f"向量索引跳过：{exc}；SQLite FTS5 懒加载回退仍可服务检索")
+    except ModuleNotFoundError as exc:
+        if exc.name not in OPTIONAL_VECTOR_MODULES:
+            raise
+        result.index_status = "skipped-missing-vector-extra"
+        result.warnings.append(
+            f"向量索引跳过：缺少可选依赖 {exc.name}；SQLite FTS5 懒加载回退仍可服务检索"
+        )
+    else:
+        result.index_status = "rebuilt" if force else "indexed"
+
+
 def seed_demo(
     companies: list[str],
     library_root: Path | None,
@@ -391,27 +424,7 @@ def seed_demo(
         return run
 
     for result in run.results:
-        if not result.library.is_dir():
-            result.index_status = "skipped-no-library"
-            result.warnings.append("公司库不存在，未执行向量索引")
-            continue
-        try:
-            result.index_stats = build_company_index(default_root, state, result.company, force)
-        except BailianUnavailable as exc:
-            result.index_status = "skipped-no-bailian-key"
-            result.warnings.append(f"向量索引跳过：{exc}；SQLite FTS5 懒加载回退仍可服务检索")
-        except IndexingUnavailable as exc:
-            result.index_status = "skipped-unavailable-runtime"
-            result.warnings.append(f"向量索引跳过：{exc}；SQLite FTS5 懒加载回退仍可服务检索")
-        except ModuleNotFoundError as exc:
-            if exc.name not in OPTIONAL_VECTOR_MODULES:
-                raise
-            result.index_status = "skipped-missing-vector-extra"
-            result.warnings.append(
-                f"向量索引跳过：缺少可选依赖 {exc.name}；SQLite FTS5 懒加载回退仍可服务检索"
-            )
-        else:
-            result.index_status = "rebuilt" if force else "indexed"
+        _index_one_result(result, default_root, state, force)
     return run
 
 

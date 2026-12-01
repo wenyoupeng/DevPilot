@@ -251,6 +251,21 @@ class Publisher:
                 raise SyncError("基线文件清单无效")
         return value
 
+    def _verify_prior_publish(self, head, marker_path, marker, prefix, expected_files):
+        prior = self.blob(head, marker_path) if head else None
+        if json.loads(prior) != marker:
+            raise SyncError("远端发布编号内容不一致，已停止同步")
+        commit = (
+            self.git("log", "-1", "--format=%H", head, "--", marker_path).stdout.decode().strip()
+        )
+        if (
+            not commit
+            or self.files(commit, prefix) != expected_files
+            or self.files(head, prefix) != expected_files
+        ):
+            raise SyncError("远端发布文件与审核快照不一致")
+        return commit
+
     def publish(self, payload):
         value = self.check_payload(payload)
         company_root = "companies/" + payload["company_id"]
@@ -273,20 +288,7 @@ class Publisher:
             head = self.fetch()
             prior = self.blob(head, marker_path) if head else None
             if prior is not None:
-                if json.loads(prior) != marker:
-                    raise SyncError("远端发布编号内容不一致，已停止同步")
-                commit = (
-                    self.git("log", "-1", "--format=%H", head, "--", marker_path)
-                    .stdout.decode()
-                    .strip()
-                )
-                if (
-                    not commit
-                    or self.files(commit, prefix) != expected_files
-                    or self.files(head, prefix) != expected_files
-                ):
-                    raise SyncError("远端发布文件与审核快照不一致")
-                return commit
+                return self._verify_prior_publish(head, marker_path, marker, prefix, expected_files)
             if self.files(head, prefix) != sorted(payload["base_files"], key=lambda f: f["path"]):
                 raise SyncError("远端技能文件已变化；保留原内容，请重新核对冲突")
             catalog_raw = self.blob(head, catalog_path) if head else None

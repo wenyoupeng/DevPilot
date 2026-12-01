@@ -55,6 +55,24 @@ def password_matches(password, stored):
 DUMMY_HASH = password_hash("Not-a-real-user-password-2026")
 
 
+def _validate_projects(projects, segment):
+    for alias, project in projects.items():
+        segment(alias)
+        segment(project)
+        if alias.casefold() == "@shared" or project.casefold() == "@shared":
+            raise ValueError("@shared 是权限系统保留名称")
+    folded = {}
+    for alias, project in projects.items():
+        prior = folded.setdefault(alias.casefold(), project)
+        if prior != project:
+            raise ValueError("项目别名大小写冲突")
+    values = {}
+    for project in projects.values():
+        prior = values.setdefault(project.casefold(), project)
+        if prior != project:
+            raise ValueError("项目名称大小写冲突")
+
+
 class AuthStore:
     def __init__(self, state, legacy_file):
         self.path = Path(state) / "admin.sqlite3"
@@ -237,6 +255,13 @@ class AuthStore:
             "bucket": "user:" + str(user["id"]),
         }
 
+    @staticmethod
+    def _check_actor_permission(actor, role, company):
+        if actor["role"] != "admin" and not (
+            actor["role"] == "owner" and role == "viewer" and actor["company"] == company
+        ):
+            raise ValueError("无权创建此账号")
+
     def create_user(self, username, password, role="viewer", company=None, actor=None):
         username = username.strip().lower() if isinstance(username, str) else ""
         if not re.fullmatch(r"[a-z0-9_.-]{3,48}", username):
@@ -245,10 +270,7 @@ class AuthStore:
             raise ValueError("无效的账号权限")
         if actor is not None:
             actor = self.identity(actor["id"])
-            if actor["role"] != "admin" and not (
-                actor["role"] == "owner" and role == "viewer" and actor["company"] == company
-            ):
-                raise ValueError("无权创建此账号")
+            self._check_actor_permission(actor, role, company)
         elif self.configured():
             raise ValueError("创建账号需要明确操作者")
         if (role == "admin") != (company is None):
@@ -258,10 +280,7 @@ class AuthStore:
             db.execute("BEGIN IMMEDIATE")
             if actor is not None:
                 actor = self.identity(actor["id"])
-                if actor["role"] != "admin" and not (
-                    actor["role"] == "owner" and role == "viewer" and actor["company"] == company
-                ):
-                    raise ValueError("无权创建此账号")
+                self._check_actor_permission(actor, role, company)
             elif db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                 raise ValueError("创建账号需要明确操作者")
             if (
@@ -311,7 +330,8 @@ class AuthStore:
         return self.public_identity(row)
 
     def manages(self, actor, target, allow_self=False):
-        if "deleted" in target.keys() and target["deleted"] is not None:
+        target_columns = target.keys()
+        if "deleted" in target_columns and target["deleted"] is not None:
             return False
         if actor["id"] == target["id"]:
             return allow_self
@@ -532,21 +552,7 @@ class AuthStore:
             raise ValueError("公司名称不能使用保留目录名")
         if not isinstance(projects, dict) or len(projects) > 100:
             raise ValueError("项目映射需要对象，最多100项")
-        for alias, project in projects.items():
-            segment(alias)
-            segment(project)
-            if alias.casefold() == "@shared" or project.casefold() == "@shared":
-                raise ValueError("@shared 是权限系统保留名称")
-        folded = {}
-        for alias, project in projects.items():
-            prior = folded.setdefault(alias.casefold(), project)
-            if prior != project:
-                raise ValueError("项目别名大小写冲突")
-        values = {}
-        for project in projects.values():
-            prior = values.setdefault(project.casefold(), project)
-            if prior != project:
-                raise ValueError("项目名称大小写冲突")
+        _validate_projects(projects, segment)
         with self.db() if connection is None else contextlib.nullcontext(connection) as db:
             self.require_company_manager(db, actor, name)
             account = db.execute("SELECT role FROM users WHERE username=?", (actor,)).fetchone()
