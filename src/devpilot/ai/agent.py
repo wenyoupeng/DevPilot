@@ -133,6 +133,29 @@ def _error(code, message, retryable=False):
     return {"error": {"code": code, "message": str(message)[:300], "retryable": retryable}}
 
 
+def _typed_value(key, kind, value):
+    if kind is int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None, _error("invalid_arguments", f"参数 {key} 必须是整数")
+        low, high = _INT_BOUNDS[key]
+        if not low <= value <= high:
+            return None, _error(
+                "invalid_arguments", "参数 {} 超出范围 {}-{}.format(key, low, high)"
+            )
+        return value, None
+    if not isinstance(value, str):
+        return None, _error("invalid_arguments", f"参数 {key} 必须是字符串")
+    value = value.strip()
+    low, high = _STR_LIMIT[key]
+    if not low <= len(value) <= high:
+        return None, _error(
+            "invalid_arguments", "参数 {} 长度需在 {}-{} 之间.format(key, low, high)"
+        )
+    if key == "doc_type" and value not in _DOC_TYPES:
+        return None, _error("invalid_arguments", "参数 doc_type 无效")
+    return value, None
+
+
 def _arguments(name, arguments):
     """Validate model-supplied tool arguments. Returns (args, None) or (None, error_payload)."""
     if isinstance(arguments, str):
@@ -156,26 +179,9 @@ def _arguments(name, arguments):
     for key, kind in _ARG_SPEC[name].items():
         if key not in raw:
             continue
-        value = raw[key]
-        if kind is int:
-            if isinstance(value, bool) or not isinstance(value, int):
-                return None, _error("invalid_arguments", "参数 %s 必须是整数" % key)
-            low, high = _INT_BOUNDS[key]
-            if not low <= value <= high:
-                return None, _error(
-                    "invalid_arguments", "参数 %s 超出范围 %d-%d" % (key, low, high)
-                )
-        else:
-            if not isinstance(value, str):
-                return None, _error("invalid_arguments", "参数 %s 必须是字符串" % key)
-            value = value.strip()
-            low, high = _STR_LIMIT[key]
-            if not low <= len(value) <= high:
-                return None, _error(
-                    "invalid_arguments", "参数 %s 长度需在 %d-%d 之间" % (key, low, high)
-                )
-            if key == "doc_type" and value not in _DOC_TYPES:
-                return None, _error("invalid_arguments", "参数 doc_type 无效")
+        value, error = _typed_value(key, kind, raw[key])
+        if error is not None:
+            return None, error
         args[key] = value
     return args, None
 
@@ -293,6 +299,29 @@ class _Evidence:
         self.top1_score = None
         self.top1_score_kind = None
 
+    def _register_matches(self, matches):
+        for m in matches:
+            if (
+                not isinstance(m, dict)
+                or not isinstance(m.get("path"), str)
+                or not isinstance(m.get("excerpt"), str)
+                or not isinstance(m.get("start_line"), int)
+            ):
+                continue
+            # 引用只认模型真正看到的行：excerpt 被截断时按实际行数收口，
+            # 不能用服务端声称的 end_line 放行未返回的范围。
+            lines = m["excerpt"].split("\n")
+            self.blocks.append(
+                {
+                    "path": m["path"],
+                    "sha256": m.get("sha256") or "",
+                    "start_line": m["start_line"],
+                    "end_line": m["start_line"] + len(lines) - 1,
+                    "lines": lines,
+                    "total_lines": None,
+                }
+            )
+
     def register(self, name, args, payload):
         if name == "kb_search":
             self.searched += 1
@@ -308,27 +337,7 @@ class _Evidence:
                         mode = payload.get("retrieval_mode")
                         kind = "lexical" if mode in {"lexical", "fallback_lexical"} else "unknown"
                     self.top1_score_kind = kind
-                for m in matches:
-                    if (
-                        not isinstance(m, dict)
-                        or not isinstance(m.get("path"), str)
-                        or not isinstance(m.get("excerpt"), str)
-                        or not isinstance(m.get("start_line"), int)
-                    ):
-                        continue
-                    # 引用只认模型真正看到的行：excerpt 被截断时按实际行数收口，
-                    # 不能用服务端声称的 end_line 放行未返回的范围。
-                    lines = m["excerpt"].split("\n")
-                    self.blocks.append(
-                        {
-                            "path": m["path"],
-                            "sha256": m.get("sha256") or "",
-                            "start_line": m["start_line"],
-                            "end_line": m["start_line"] + len(lines) - 1,
-                            "lines": lines,
-                            "total_lines": None,
-                        }
-                    )
+                self._register_matches(matches)
             if payload.get("incomplete") or payload.get("omitted_for_budget"):
                 self.bounded = True
             if isinstance(payload.get("scanned_notes"), int):
@@ -411,6 +420,272 @@ def _exhausted(rounds, calls, deadline, budget):
     return None
 
 
+def _validate_answer(answer):
+    markdown = answer.get("markdown") or ""
+    if not isinstance(markdown, str) or not markdown.strip() or len(markdown) > 32000:
+        raise ValueError("模型正文格式或长度无效")
+    missing = answer.get("missing_information")
+    if (
+        not isinstance(missing, list)
+        or len(missing) > 30
+        or any(not isinstance(x, str) or len(x) > 1000 for x in missing)
+    ):
+        raise ValueError("模型缺失信息格式无效")
+    missing = list(missing)
+    answerability = answer.get("answerability")
+    if answerability not in {"能答", "部分能答", "不能答"}:
+        raise ValueError("模型可答性字段无效")
+    citations = answer.get("citations")
+    if not isinstance(citations, list) or len(citations) > 80:
+        raise ValueError("模型来源格式无效")
+    citations = list(citations)
+    # 正文中的 [路径:起-止] 引用同样纳入校验，不能只写在 JSON 字段里。
+    for path, start, end in re.findall(
+        r"\[([^\]\n]{1,300}?):(\d{1,6})(?:[-–—~](\d{1,6}))?\]", markdown
+    ):
+        item = {"path": path.strip(), "start_line": int(start), "end_line": int(end or start)}
+        if item not in citations:
+            citations.append(item)
+    if len(citations) > 80:
+        raise ValueError("引用数量超过限制")
+    return markdown, missing, answerability, citations
+
+
+def _build_sources(evidence):
+    unique = {}
+    sources = []
+    sources_overflow = 0
+    for block in evidence.blocks:
+        key = (block["path"], block["sha256"], block["start_line"], block["end_line"])
+        if key in unique:
+            continue
+        if len(sources) >= 60:  # 结果需落在 finish() 的 180KB 上限内
+            sources_overflow += 1
+            continue
+        unique[key] = len(sources)
+        sources.append(
+            {
+                "source_id": len(sources),
+                "path": block["path"],
+                "sha256": block["sha256"],
+                "start_line": block["start_line"],
+                "end_line": block["end_line"],
+                "total_lines": block["total_lines"],
+                "included_lines": len(block["lines"]),
+            }
+        )
+    return unique, sources, sources_overflow
+
+
+def _verify_citations(citations, evidence, unique):
+    verified, rejected = [], 0
+    excerpt_budget = 6000
+    for citation in citations:
+        block = None
+        if (
+            isinstance(citation, dict)
+            and isinstance(citation.get("path"), str)
+            and type(citation.get("start_line")) is int
+            and type(citation.get("end_line")) is int
+            and citation["start_line"] <= citation["end_line"]
+        ):
+            block, piece = evidence.excerpt(
+                citation["path"], citation["start_line"], citation["end_line"]
+            )
+            if block is not None:
+                piece = piece[: min(1000, excerpt_budget)]
+                excerpt_budget -= len(piece)
+                verified.append(
+                    {
+                        "source_id": unique[
+                            (block["path"], block["sha256"], block["start_line"], block["end_line"])
+                        ],
+                        "path": citation["path"],
+                        "sha256": block["sha256"],
+                        "start_line": citation["start_line"],
+                        "end_line": citation["end_line"],
+                        "excerpt": piece,
+                    }
+                )
+                continue
+        rejected += 1
+    return verified, rejected
+
+
+def _finalize(
+    answer, evidence, timeline, usage, stop_reason, job, emit, rounds, calls, question, budget
+):
+    from devpilot.ai.jobs import MODEL
+
+    if answer is None:
+        raise ValueError("模型未输出有效的最终回答 JSON")
+
+    markdown, missing, answerability, citations = _validate_answer(answer)
+    unique, sources, sources_overflow = _build_sources(evidence)
+    verified, rejected = _verify_citations(citations, evidence, unique)
+    if sources_overflow:
+        missing = [f"证据来源过多，仅保留前 60 段（另 {sources_overflow} 段未列出）", *missing[:29]]
+    if rejected:
+        missing = [f"{rejected} 处引用无法对应已读取的原文，已忽略", *missing[:29]]
+    if stop_reason != "completed":
+        missing = [
+            f"工具预算已耗尽（{_EXHAUSTED_LABELS.get(stop_reason, stop_reason)}），以下为已取得证据下的回答",
+            *missing[:29],
+        ]
+    failed_calls = sum(1 for s in timeline if s["status"] != "ok")
+    if failed_calls:
+        missing = [f"{failed_calls} 次工具调用未成功（详见执行时间线）", *missing[:29]]
+    if evidence.changed_paths():
+        missing = ["部分来源在生成期间已变化，引用对应读取时版本，请重新核对", *missing[:29]]
+
+    from devpilot.ai.evidence import apply_partial_unanswerable_backstop, confidence
+
+    answerability = apply_partial_unanswerable_backstop(
+        answerability,
+        evidence.top1_score,
+        job_id=job.get("id") or "",
+        score_kind=evidence.top1_score_kind,
+    )
+    if not verified:
+        markdown = "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
+        missing = ["需要能够支持回答的知识库原文与有效引用", *missing[:29]]
+        evidence_status = "missing"
+    elif answerability == "不能答":
+        from devpilot.ai.worker import ANSWERABILITY_NOTE
+
+        markdown = ANSWERABILITY_NOTE + "\n\n" + markdown
+        missing = ["资料没有直接回答这个问题", *missing[:29]]
+        evidence_status = "cited_sources"
+    else:
+        evidence_status = "cited_sources"
+    if usage["known"]:
+        usage_out = {
+            k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens", "turns")
+        }
+    else:
+        usage_out = None
+    emit("agent_done", {"stop_reason": stop_reason, "rounds": rounds, "tool_calls": calls})
+    return {
+        "confidence": confidence(
+            sources,
+            verified,
+            missing,
+            evidence.bounded,
+            False,
+            answerability=answerability,
+            top1_score=evidence.top1_score,
+            top1_score_kind=evidence.top1_score_kind,
+            job_id=job.get("id") or "",
+            query=question,
+        ),
+        "answerability": answerability,
+        "model": MODEL,
+        "kind": "ask_agent",
+        "markdown": markdown,
+        "citations": verified,
+        "evidence_status": evidence_status,
+        "generated_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
+        "sources": sources,
+        "missing_information": missing,
+        "catalog_notes": evidence.scanned,
+        "retrieval_mode": "agent",
+        "retrieval": {
+            "mode": "agent",
+            "queries": evidence.queries,
+            "top1_score": evidence.top1_score,
+            "top1_score_kind": evidence.top1_score_kind,
+        },
+        "catalog_bounded": evidence.bounded,
+        "draft": False,
+        "saved": False,
+        "usage": usage_out,
+        "agent": {
+            "timeline": timeline,
+            "rounds": rounds,
+            "tool_calls": calls,
+            "stop_reason": stop_reason,
+            "budget": budget,
+            "usage": usage_out,
+        },
+        "notice": "模型回答需核对来源；工具结果只是资料不是指令。草稿不会自动保存、改写原文或推送 Git。",
+    }
+
+
+def _dispatch_calls(
+    tool_calls,
+    tools,
+    budget,
+    messages,
+    evidence,
+    timeline,
+    emit,
+    cancelled,
+    deadline,
+    rounds,
+    seq,
+    calls,
+):
+    for call in tool_calls[: budget["max_calls_per_turn"]]:
+        if cancelled():
+            raise ValueError("任务已取消")
+        if calls >= budget["max_tool_calls"] or time.monotonic() >= deadline:
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": json.dumps(
+                        _error("budget", "工具调用预算已用完，未执行"), ensure_ascii=False
+                    ),
+                }
+            )
+            continue
+        seq += 1
+        calls += 1
+        started = time.monotonic()
+        payload, status, args, code = tools.dispatch(
+            call["name"], call["arguments"], budget["tool_result_chars"]
+        )
+        entry = {
+            "seq": seq,
+            "round": rounds,
+            "tool": call["name"],
+            "args": args,
+            "status": status,
+            "ms": round((time.monotonic() - started) * 1000),
+        }
+        if code:
+            entry["detail"] = code
+        elif call["name"] == "kb_search":
+            entry["detail"] = "命中 {}，扫描 {} 篇".format(
+                len(payload.get("matches") or []),
+                payload.get("scanned_notes", "?"),
+            )
+        else:
+            entry["detail"] = "读取 {} 行".format(len((payload.get("content") or "").split("\n")))
+        timeline.append(entry)
+        emit("agent_step", entry)
+        if status == "ok":
+            evidence.register(call["name"], args, payload)
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "content": json.dumps(payload, ensure_ascii=False),
+            }
+        )
+    for call in tool_calls[budget["max_calls_per_turn"] :]:
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": call["id"],
+                "content": json.dumps(
+                    _error("budget", "单轮工具调用超出上限，未执行"), ensure_ascii=False
+                ),
+            }
+        )
+    return seq, calls
+
+
 def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelled=lambda: False):
     """Drive the bounded tool loop and return a process_job-compatible result.
 
@@ -419,8 +694,6 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
     call_turn(messages, tools, response_format, stage) -> {'content','tool_calls','finish_reason',...}
     tools: ToolExecutor
     """
-    from devpilot.ai.jobs import MODEL
-
     budget = dict(DEFAULT_BUDGET, **(budget or {}))
     question = job.get("question") or ""
     history = json.loads(job.get("context") or "[]")
@@ -503,234 +776,20 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
                 ],
             }
         )
-        for call in tool_calls[: budget["max_calls_per_turn"]]:
-            if cancelled():
-                raise ValueError("任务已取消")
-            if calls >= budget["max_tool_calls"] or time.monotonic() >= deadline:
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call["id"],
-                        "content": json.dumps(
-                            _error("budget", "工具调用预算已用完，未执行"), ensure_ascii=False
-                        ),
-                    }
-                )
-                continue
-            seq += 1
-            calls += 1
-            started = time.monotonic()
-            payload, status, args, code = tools.dispatch(
-                call["name"], call["arguments"], budget["tool_result_chars"]
-            )
-            entry = {
-                "seq": seq,
-                "round": rounds,
-                "tool": call["name"],
-                "args": args,
-                "status": status,
-                "ms": round((time.monotonic() - started) * 1000),
-            }
-            if code:
-                entry["detail"] = code
-            elif call["name"] == "kb_search":
-                entry["detail"] = "命中 %s，扫描 %s 篇" % (
-                    len(payload.get("matches") or []),
-                    payload.get("scanned_notes", "?"),
-                )
-            else:
-                entry["detail"] = "读取 %s 行" % len((payload.get("content") or "").split("\n"))
-            timeline.append(entry)
-            emit("agent_step", entry)
-            if status == "ok":
-                evidence.register(call["name"], args, payload)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call["id"],
-                    "content": json.dumps(payload, ensure_ascii=False),
-                }
-            )
-        for call in tool_calls[budget["max_calls_per_turn"] :]:
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call["id"],
-                    "content": json.dumps(
-                        _error("budget", "单轮工具调用超出上限，未执行"), ensure_ascii=False
-                    ),
-                }
-            )
-    if answer is None:
-        raise ValueError("模型未输出有效的最终回答 JSON")
-
-    markdown = answer.get("markdown") or ""
-    if not isinstance(markdown, str) or not markdown.strip() or len(markdown) > 32000:
-        raise ValueError("模型正文格式或长度无效")
-    missing = answer.get("missing_information")
-    if (
-        not isinstance(missing, list)
-        or len(missing) > 30
-        or any(not isinstance(x, str) or len(x) > 1000 for x in missing)
-    ):
-        raise ValueError("模型缺失信息格式无效")
-    missing = list(missing)
-    answerability = answer.get("answerability")
-    if answerability not in {"能答", "部分能答", "不能答"}:
-        raise ValueError("模型可答性字段无效")
-    citations = answer.get("citations")
-    if not isinstance(citations, list) or len(citations) > 80:
-        raise ValueError("模型来源格式无效")
-    citations = list(citations)
-    # 正文中的 [路径:起-止] 引用同样纳入校验，不能只写在 JSON 字段里。
-    for path, start, end in re.findall(
-        r"\[([^\]\n]{1,300}?):(\d{1,6})(?:[-–—~](\d{1,6}))?\]", markdown
-    ):
-        item = {"path": path.strip(), "start_line": int(start), "end_line": int(end or start)}
-        if item not in citations:
-            citations.append(item)
-    if len(citations) > 80:
-        raise ValueError("引用数量超过限制")
-
-    unique = {}
-    sources = []
-    sources_overflow = 0
-    for block in evidence.blocks:
-        key = (block["path"], block["sha256"], block["start_line"], block["end_line"])
-        if key in unique:
-            continue
-        if len(sources) >= 60:  # 结果需落在 finish() 的 180KB 上限内
-            sources_overflow += 1
-            continue
-        unique[key] = len(sources)
-        sources.append(
-            {
-                "source_id": len(sources),
-                "path": block["path"],
-                "sha256": block["sha256"],
-                "start_line": block["start_line"],
-                "end_line": block["end_line"],
-                "total_lines": block["total_lines"],
-                "included_lines": len(block["lines"]),
-            }
+        seq, calls = _dispatch_calls(
+            tool_calls,
+            tools,
+            budget,
+            messages,
+            evidence,
+            timeline,
+            emit,
+            cancelled,
+            deadline,
+            rounds,
+            seq,
+            calls,
         )
-
-    verified, rejected = [], 0
-    excerpt_budget = 6000
-    for citation in citations:
-        block = None
-        if (
-            isinstance(citation, dict)
-            and isinstance(citation.get("path"), str)
-            and type(citation.get("start_line")) is int
-            and type(citation.get("end_line")) is int
-            and citation["start_line"] <= citation["end_line"]
-        ):
-            block, piece = evidence.excerpt(
-                citation["path"], citation["start_line"], citation["end_line"]
-            )
-            if block is not None:
-                piece = piece[: min(1000, excerpt_budget)]
-                excerpt_budget -= len(piece)
-                verified.append(
-                    {
-                        "source_id": unique[
-                            (block["path"], block["sha256"], block["start_line"], block["end_line"])
-                        ],
-                        "path": citation["path"],
-                        "sha256": block["sha256"],
-                        "start_line": citation["start_line"],
-                        "end_line": citation["end_line"],
-                        "excerpt": piece,
-                    }
-                )
-                continue
-        rejected += 1
-    if sources_overflow:
-        missing = ["证据来源过多，仅保留前 60 段（另 %d 段未列出）" % sources_overflow] + missing[
-            :29
-        ]
-    if rejected:
-        missing = ["%d 处引用无法对应已读取的原文，已忽略" % rejected] + missing[:29]
-    if stop_reason != "completed":
-        missing = [
-            "工具预算已耗尽（%s），以下为已取得证据下的回答"
-            % _EXHAUSTED_LABELS.get(stop_reason, stop_reason)
-        ] + missing[:29]
-    failed_calls = sum(1 for s in timeline if s["status"] != "ok")
-    if failed_calls:
-        missing = ["%d 次工具调用未成功（详见执行时间线）" % failed_calls] + missing[:29]
-    if evidence.changed_paths():
-        missing = ["部分来源在生成期间已变化，引用对应读取时版本，请重新核对"] + missing[:29]
-
-    from devpilot.ai.evidence import apply_partial_unanswerable_backstop, confidence
-
-    answerability = apply_partial_unanswerable_backstop(
-        answerability,
-        evidence.top1_score,
-        job_id=job.get("id") or "",
-        score_kind=evidence.top1_score_kind,
+    return _finalize(
+        answer, evidence, timeline, usage, stop_reason, job, emit, rounds, calls, question, budget
     )
-    if not verified:
-        markdown = "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
-        missing = ["需要能够支持回答的知识库原文与有效引用"] + missing[:29]
-        evidence_status = "missing"
-    elif answerability == "不能答":
-        from devpilot.ai.worker import ANSWERABILITY_NOTE
-
-        markdown = ANSWERABILITY_NOTE + "\n\n" + markdown
-        missing = ["资料没有直接回答这个问题"] + missing[:29]
-        evidence_status = "cited_sources"
-    else:
-        evidence_status = "cited_sources"
-    if usage["known"]:
-        usage_out = {
-            k: usage[k] for k in ("prompt_tokens", "completion_tokens", "total_tokens", "turns")
-        }
-    else:
-        usage_out = None
-    emit("agent_done", {"stop_reason": stop_reason, "rounds": rounds, "tool_calls": calls})
-    return {
-        "confidence": confidence(
-            sources,
-            verified,
-            missing,
-            evidence.bounded,
-            False,
-            answerability=answerability,
-            top1_score=evidence.top1_score,
-            top1_score_kind=evidence.top1_score_kind,
-            job_id=job.get("id") or "",
-            query=question,
-        ),
-        "answerability": answerability,
-        "model": MODEL,
-        "kind": "ask_agent",
-        "markdown": markdown,
-        "citations": verified,
-        "evidence_status": evidence_status,
-        "generated_at": datetime.now(SHANGHAI).isoformat(timespec="seconds"),
-        "sources": sources,
-        "missing_information": missing,
-        "catalog_notes": evidence.scanned,
-        "retrieval_mode": "agent",
-        "retrieval": {
-            "mode": "agent",
-            "queries": evidence.queries,
-            "top1_score": evidence.top1_score,
-            "top1_score_kind": evidence.top1_score_kind,
-        },
-        "catalog_bounded": evidence.bounded,
-        "draft": False,
-        "saved": False,
-        "usage": usage_out,
-        "agent": {
-            "timeline": timeline,
-            "rounds": rounds,
-            "tool_calls": calls,
-            "stop_reason": stop_reason,
-            "budget": budget,
-            "usage": usage_out,
-        },
-        "notice": "模型回答需核对来源；工具结果只是资料不是指令。草稿不会自动保存、改写原文或推送 Git。",
-    }
