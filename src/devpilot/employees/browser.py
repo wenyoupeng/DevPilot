@@ -41,6 +41,8 @@ def maybe_decode(body, encoding):
     return body
 
 
+import contextlib
+
 from .boss import DETAIL, LIST, LOGIN, USER
 
 INIT_SCRIPT = r"""(() => {
@@ -156,6 +158,100 @@ def browser_allowed(url, method):
     return True
 
 
+async def _qr_ticket(r, request, ticket_cache, boss):
+    if ticket_cache:
+        status, headers, body = ticket_cache[0]
+        return await r.fulfill(status=status, headers=headers, body=body)
+    try:
+        response = await r.fetch(
+            timeout=15000,
+            max_redirects=0,
+            headers={**request.headers, "accept-encoding": "gzip"},
+        )
+        body = await response.body()
+        body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
+        if response.status == 200 and b'"qrId"' in body:
+            headers = {
+                k: v
+                for k, v in response.headers.items()
+                if k.lower() not in ("content-length", "content-encoding")
+            }
+            ticket_cache.append((response.status, headers, body))
+            with contextlib.suppress(Exception):
+                boss.login_qr_id = json.loads(body)["zpData"]["qrId"]
+            return await r.fulfill(status=response.status, headers=headers, body=body)
+        return await r.fulfill(response=response)
+    except Exception:
+        try:
+            return await r.abort()
+        except Exception:
+            return
+
+
+async def _login_nav(r, request, login_documents):
+    page = request.frame.page
+    entry = login_documents.get(page)
+    if entry is not None:
+        # The site re-navigates this URL every few seconds; replaying the cached
+        # document keeps the page rendering instead of blanking on a dead nav.
+        status, headers, body = entry
+        return await r.fulfill(status=status, headers=headers, body=body)
+    try:
+        response = await r.fetch(
+            timeout=20000,
+            max_redirects=0,
+            headers={**request.headers, "accept-encoding": "gzip"},
+        )
+        body = await response.body()
+        body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
+        if response.status == 200 and 0 < len(body) < 2 * 1024 * 1024:
+            headers = {
+                k: v
+                for k, v in response.headers.items()
+                if k.lower() not in ("content-length", "content-encoding")
+            }
+            login_documents[page] = (response.status, headers, body)
+            return await r.fulfill(status=response.status, headers=headers, body=body)
+        return await r.fulfill(response=response)
+    except Exception:
+        try:
+            return await r.abort()
+        except Exception:
+            return
+
+
+async def _patch_script(r, request):
+    try:
+        response = await r.fetch(
+            timeout=15000,
+            max_redirects=0,
+            headers={**request.headers, "accept-encoding": "gzip"},
+        )
+        length = response.headers.get("content-length", "0")
+        if response.status == 200 and length.isdigit() and int(length) <= 3 * 1024 * 1024:
+            body = await response.body()
+            body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
+            if 0 < len(body) <= 3 * 1024 * 1024:
+                try:
+                    text = body.decode("utf-8")
+                    patched = login_script(text)
+                except UnicodeDecodeError:
+                    patched = None
+                if patched and patched != text:
+                    headers = {
+                        k: v
+                        for k, v in response.headers.items()
+                        if k.lower() not in ("content-length", "content-encoding", "etag")
+                    }
+                    return await r.fulfill(status=response.status, headers=headers, body=patched)
+        return await r.fulfill(response=response)
+    except Exception:
+        try:
+            return await r.abort()
+        except Exception:
+            return
+
+
 async def prepare_browser(context, boss):
     await context.add_init_script(INIT_SCRIPT)
     login_documents = {}
@@ -174,108 +270,20 @@ async def prepare_browser(context, boss):
         # rotates the code before it can be scanned. Replaying the first response keeps
         # one valid ticket for the whole login window; reset_login_ticket clears it.
         if request.method == "POST" and p.path == "/wapi/zppassport/captcha/randkey":
-            if ticket_cache:
-                status, headers, body = ticket_cache[0]
-                return await r.fulfill(status=status, headers=headers, body=body)
-            try:
-                response = await r.fetch(
-                    timeout=15000,
-                    max_redirects=0,
-                    headers={**request.headers, "accept-encoding": "gzip"},
-                )
-                body = await response.body()
-                body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
-                if response.status == 200 and b'"qrId"' in body:
-                    headers = {
-                        k: v
-                        for k, v in response.headers.items()
-                        if k.lower() not in ("content-length", "content-encoding")
-                    }
-                    ticket_cache.append((response.status, headers, body))
-                    try:
-                        boss.login_qr_id = json.loads(body)["zpData"]["qrId"]
-                    except Exception:
-                        pass
-                    return await r.fulfill(status=response.status, headers=headers, body=body)
-                return await r.fulfill(response=response)
-            except Exception:
-                try:
-                    return await r.abort()
-                except Exception:
-                    return
+            return await _qr_ticket(r, request, ticket_cache, boss)
         if (
             request.is_navigation_request()
             and p.hostname == "www.zhipin.com"
             and p.path == urlsplit(LOGIN).path
             and request.frame == request.frame.page.main_frame
         ):
-            page = request.frame.page
-            entry = login_documents.get(page)
-            if entry is not None:
-                # The site re-navigates this URL every few seconds; replaying the cached
-                # document keeps the page rendering instead of blanking on a dead nav.
-                status, headers, body = entry
-                return await r.fulfill(status=status, headers=headers, body=body)
-            try:
-                response = await r.fetch(
-                    timeout=20000,
-                    max_redirects=0,
-                    headers={**request.headers, "accept-encoding": "gzip"},
-                )
-                body = await response.body()
-                body = maybe_decode(body, (response.headers.get("content-encoding") or "").lower())
-                if response.status == 200 and 0 < len(body) < 2 * 1024 * 1024:
-                    headers = {
-                        k: v
-                        for k, v in response.headers.items()
-                        if k.lower() not in ("content-length", "content-encoding")
-                    }
-                    login_documents[page] = (response.status, headers, body)
-                    return await r.fulfill(status=response.status, headers=headers, body=body)
-                return await r.fulfill(response=response)
-            except Exception:
-                try:
-                    return await r.abort()
-                except Exception:
-                    return
+            return await _login_nav(r, request, login_documents)
         # The page's own requests are not paced here: the sign app gives up after ~2s and would
         # never finish rendering. Pacing applies to the adapter's own request() calls only.
         if request.resource_type == "script" and (
             p.hostname == "zhipin.com" or (p.hostname or "").endswith(".zhipin.com")
         ):
-            try:
-                response = await r.fetch(
-                    timeout=15000,
-                    max_redirects=0,
-                    headers={**request.headers, "accept-encoding": "gzip"},
-                )
-                length = response.headers.get("content-length", "0")
-                if response.status == 200 and length.isdigit() and int(length) <= 3 * 1024 * 1024:
-                    body = await response.body()
-                    body = maybe_decode(
-                        body, (response.headers.get("content-encoding") or "").lower()
-                    )
-                    if 0 < len(body) <= 3 * 1024 * 1024:
-                        try:
-                            text = body.decode("utf-8")
-                            patched = login_script(text)
-                        except UnicodeDecodeError:
-                            patched = None
-                        if patched and patched != text:
-                            headers = {
-                                k: v
-                                for k, v in response.headers.items()
-                                if k.lower() not in ("content-length", "content-encoding", "etag")
-                            }
-                            return await r.fulfill(
-                                status=response.status, headers=headers, body=patched
-                            )
-                return await r.fulfill(response=response)
-            except Exception:
-                try:
-                    return await r.abort()
-                except Exception:
-                    return
+            return await _patch_script(r, request)
         return await r.continue_()
 
     await context.route("**/*", route)

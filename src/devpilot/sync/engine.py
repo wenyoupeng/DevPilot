@@ -42,8 +42,7 @@ def git(repo, *args, check=True, input_data=None):
         proc = subprocess.run(
             ["git", "-c", "credential.interactive=never", "-C", str(repo), *args],
             env=ENV,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             input=input_data,
             stdin=subprocess.DEVNULL if input_data is None else None,
             timeout=180,
@@ -56,14 +55,7 @@ def git(repo, *args, check=True, input_data=None):
     return proc
 
 
-def navigation(repo, namespace="acme-travel"):
-    # The new project-spec/case layout owns its homepage; never resurrect deleted legacy navigation.
-    if (
-        not (repo / namespace / "知识导航.md").exists()
-        and (repo / namespace / "00-知识库首页.md").exists()
-    ):
-        return
-    files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
+def _nav_root(repo, namespace):
     organization = repo / namespace
     is_junction = getattr(organization, "is_junction", lambda: False)
     if (
@@ -74,7 +66,66 @@ def navigation(repo, namespace="acme-travel"):
         or organization.resolve().parent != repo.resolve()
     ):
         raise SyncError("Organization content must be a real directory within the repository")
-    content_root = organization
+    return organization
+
+
+def _atomic_write(target, content, directory):
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        newline="\n",
+        suffix=".tmp",
+        prefix=".devpilot-nav-",
+        dir=directory,
+        delete=False,
+    ) as stream:
+        stream.write(content)
+        temporary = Path(stream.name)
+    os.replace(temporary, target)
+
+
+def _nav_content(target, block, generated):
+    previous = target.read_text(encoding="utf-8") if target.exists() else ""
+    pattern = r"<!-- (?:DEVPILOT|WEN_KB)_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- (?:DEVPILOT|WEN_KB)_NAV_END -->"
+    matches = list(re.finditer(pattern, previous, re.S))
+    if len(matches) > 1:
+        raise SyncError("Generated navigation has duplicate managed blocks; remove one manually")
+    managed = matches[0] if matches else None
+    if managed:
+        if hashlib.sha256(managed[2].encode("utf-8")).hexdigest() != managed[1]:
+            raise SyncError(
+                "Generated navigation was manually edited; move custom content outside its managed markers"
+            )
+        return previous[: managed.start()] + block + previous[managed.end() :]
+    if previous == generated or not previous:
+        return block + "\n\n<!-- 可在本标记后添加手工笔记或导航，自动同步会保留。 -->\n"
+    # Never replace existing unmarked user prose during adoption.
+    return previous.rstrip() + "\n\n" + block + "\n"
+
+
+def _file_group(name):
+    if name.startswith("模板/"):
+        return "工作模板"
+    if "规范" in name:
+        return "开发与 AI 规范"
+    if "日报和周报/" in name:
+        return "日报周报"
+    if any(word in name for word in ("排查", "/Bug/", "Bug修复")):
+        return "问题排查与 Bug"
+    if any(word in name for word in ("经验", "技术沉淀", "最佳实践", "性能优化")):
+        return "经验与技术沉淀"
+    return "项目与其他资料"
+
+
+def navigation(repo, namespace="acme-travel"):
+    # The new project-spec/case layout owns its homepage; never resurrect deleted legacy navigation.
+    if (
+        not (repo / namespace / "知识导航.md").exists()
+        and (repo / namespace / "00-知识库首页.md").exists()
+    ):
+        return
+    files = git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z").stdout
+    content_root = _nav_root(repo, namespace)
     prefix = namespace + "/"
     groups = {
         name: []
@@ -99,19 +150,7 @@ def navigation(repo, namespace="acme-travel"):
             name = name[len(prefix) :]
         if not name.endswith(".md") or name in ("知识导航.md", "同步使用说明.md"):
             continue
-        if name.startswith("模板/"):
-            group = "工作模板"
-        elif "规范" in name:
-            group = "开发与 AI 规范"
-        elif "日报和周报/" in name:
-            group = "日报周报"
-        elif any(word in name for word in ("排查", "/Bug/", "Bug修复")):
-            group = "问题排查与 Bug"
-        elif any(word in name for word in ("经验", "技术沉淀", "最佳实践", "性能优化")):
-            group = "经验与技术沉淀"
-        else:
-            group = "项目与其他资料"
-        groups[group].append(name)
+        groups[_file_group(name)].append(name)
     lines = [
         "# DevPilot知识库 · 分类导航",
         "",
@@ -134,36 +173,10 @@ def navigation(repo, namespace="acme-travel"):
     begin = "<!-- DEVPILOT_NAV_BEGIN sha256:"
     end = "<!-- DEVPILOT_NAV_END -->"
     block = begin + digest + " -->\n" + generated + "\n" + end
+    content = _nav_content(target, block, generated)
     previous = target.read_text(encoding="utf-8") if target.exists() else ""
-    pattern = r"<!-- (?:DEVPILOT|WEN_KB)_NAV_BEGIN sha256:([a-f0-9]{64}) -->\n(.*?)\n<!-- (?:DEVPILOT|WEN_KB)_NAV_END -->"
-    matches = list(re.finditer(pattern, previous, re.S))
-    if len(matches) > 1:
-        raise SyncError("Generated navigation has duplicate managed blocks; remove one manually")
-    managed = matches[0] if matches else None
-    if managed:
-        if hashlib.sha256(managed[2].encode("utf-8")).hexdigest() != managed[1]:
-            raise SyncError(
-                "Generated navigation was manually edited; move custom content outside its managed markers"
-            )
-        content = previous[: managed.start()] + block + previous[managed.end() :]
-    elif previous == generated or not previous:
-        content = block + "\n\n<!-- 可在本标记后添加手工笔记或导航，自动同步会保留。 -->\n"
-    else:
-        # Never replace existing unmarked user prose during adoption.
-        content = previous.rstrip() + "\n\n" + block + "\n"
     if previous != content:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            suffix=".tmp",
-            prefix=".devpilot-nav-",
-            dir=content_root,
-            delete=False,
-        ) as stream:
-            stream.write(content)
-            temporary = Path(stream.name)
-        os.replace(temporary, target)
+        _atomic_write(target, content, content_root)
 
 
 def excluded(name):
@@ -189,40 +202,9 @@ def excluded(name):
     )
 
 
-def check_secrets(repo, tree=None):
-    if tree is None:
-        entries = git(repo, "ls-files", "--stage", "-z").stdout
-    else:
-        entries = git(repo, "ls-tree", "-r", "-z", tree).stdout
+def _scan_entries(entries, tree, binary_exts):
     objects = {}
     seen_paths = {}
-    binary_exts = {
-        ".png",
-        ".jpg",
-        ".jpeg",
-        ".gif",
-        ".webp",
-        ".avif",
-        ".pdf",
-        ".doc",
-        ".docx",
-        ".xls",
-        ".xlsx",
-        ".ppt",
-        ".pptx",
-        ".zip",
-        ".7z",
-        ".rar",
-        ".mp4",
-        ".mov",
-        ".mp3",
-        ".wav",
-        ".woff",
-        ".woff2",
-        ".ttf",
-        ".exe",
-        ".dll",
-    }
     for entry in entries.split(b"\0"):
         if not entry:
             continue
@@ -253,6 +235,43 @@ def check_secrets(repo, tree=None):
         if Path(name).suffix.casefold() in binary_exts:
             continue
         objects.setdefault(oid, []).append(name)
+    return objects
+
+
+def check_secrets(repo, tree=None):
+    if tree is None:
+        entries = git(repo, "ls-files", "--stage", "-z").stdout
+    else:
+        entries = git(repo, "ls-tree", "-r", "-z", tree).stdout
+    objects = {}
+    binary_exts = {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".avif",
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".zip",
+        ".7z",
+        ".rar",
+        ".mp4",
+        ".mov",
+        ".mp3",
+        ".wav",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".exe",
+        ".dll",
+    }
+    objects = _scan_entries(entries, tree, binary_exts)
     if not objects:
         return
     sizes = git(repo, "cat-file", "--batch-check", input_data=b"\n".join(objects) + b"\n").stdout
@@ -283,9 +302,7 @@ def check_secrets(repo, tree=None):
             raise SyncError("Potential credential detected; review locally: " + names[0])
 
 
-def synchronize(
-    repo, branch, state_dir, repo_id, resume_merge=False, expected_repository=None, namespace=None
-):
+def _validate_sync_repo(repo, branch, expected_repository):
     if git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip() != str(repo):
         # Resolve case and separators on Windows before rejecting.
         root = Path(git(repo, "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
@@ -316,40 +333,64 @@ def synchronize(
         location = Path(location)
         if (location if location.is_absolute() else repo / location).exists():
             raise SyncError("An existing Git operation must be finished first")
+
+
+def _merge_remote(repo, scratch, branch):
+    git(repo, "worktree", "add", "--detach", str(scratch), "HEAD")
+    merged = git(scratch, "merge", "--no-edit", "--no-stat", "origin/" + branch, check=False)
+    if merged.returncode:
+        # Original documents and both commits are untouched. Keep the separate
+        # conflict workspace for inspection; never abort a live Obsidian merge.
+        raise SyncError(
+            "Merge stopped; originals retained. Review merge workspace: " + str(scratch)
+        )
+    check_secrets(scratch, "HEAD")
+    merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
+    git(repo, "worktree", "remove", str(scratch))
+    if git(repo, "status", "--porcelain").stdout:
+        raise SyncError("Documents changed during synchronization; retained for the next run")
+    git(repo, "merge", "--ff-only", "--no-edit", merged_head)
+    git(repo, "push", "origin", "HEAD:" + branch)
+    return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+
+
+def _resume_merge(repo, scratch, branch):
+    if not scratch.is_dir():
+        raise SyncError("No retained merge workspace exists")
+    common = git(scratch, "rev-parse", "--git-common-dir").stdout.decode().strip()
+    common = Path(common)
+    common = (common if common.is_absolute() else scratch / common).resolve()
+    expected_common = git(repo, "rev-parse", "--git-common-dir").stdout.decode().strip()
+    expected_common = Path(expected_common)
+    expected_common = (
+        expected_common if expected_common.is_absolute() else repo / expected_common
+    ).resolve()
+    if common != expected_common:
+        raise SyncError("Retained merge workspace belongs to another repository")
+    if git(repo, "status", "--porcelain").stdout or git(scratch, "status", "--porcelain").stdout:
+        raise SyncError("Commit or preserve remaining edits in both workspaces before resuming")
+    if git(scratch, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0:
+        raise SyncError("Finish and commit the retained merge before resuming")
+    merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
+    if git(repo, "merge-base", "--is-ancestor", "HEAD", merged_head, check=False).returncode:
+        raise SyncError("Merge the live main branch into the retained workspace before resuming")
+    check_secrets(repo, "HEAD")
+    check_secrets(scratch, "HEAD")
+    git(repo, "merge", "--ff-only", "--no-edit", merged_head)
+    git(repo, "worktree", "remove", str(scratch))
+    git(repo, "push", "origin", "HEAD:" + branch)
+    return merged_head
+
+
+def synchronize(
+    repo, branch, state_dir, repo_id, resume_merge=False, expected_repository=None, namespace=None
+):
+    _validate_sync_repo(repo, branch, expected_repository)
     scratch = state_dir / (repo_id + "-merge")
     if scratch.is_symlink() or scratch.resolve().parent != state_dir.resolve():
         raise SyncError("Unexpected merge workspace location")
     if resume_merge:
-        if not scratch.is_dir():
-            raise SyncError("No retained merge workspace exists")
-        common = git(scratch, "rev-parse", "--git-common-dir").stdout.decode().strip()
-        common = Path(common)
-        common = (common if common.is_absolute() else scratch / common).resolve()
-        expected_common = git(repo, "rev-parse", "--git-common-dir").stdout.decode().strip()
-        expected_common = Path(expected_common)
-        expected_common = (
-            expected_common if expected_common.is_absolute() else repo / expected_common
-        ).resolve()
-        if common != expected_common:
-            raise SyncError("Retained merge workspace belongs to another repository")
-        if (
-            git(repo, "status", "--porcelain").stdout
-            or git(scratch, "status", "--porcelain").stdout
-        ):
-            raise SyncError("Commit or preserve remaining edits in both workspaces before resuming")
-        if git(scratch, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).returncode == 0:
-            raise SyncError("Finish and commit the retained merge before resuming")
-        merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
-        if git(repo, "merge-base", "--is-ancestor", "HEAD", merged_head, check=False).returncode:
-            raise SyncError(
-                "Merge the live main branch into the retained workspace before resuming"
-            )
-        check_secrets(repo, "HEAD")
-        check_secrets(scratch, "HEAD")
-        git(repo, "merge", "--ff-only", "--no-edit", merged_head)
-        git(repo, "worktree", "remove", str(scratch))
-        git(repo, "push", "origin", "HEAD:" + branch)
-        return merged_head
+        return _resume_merge(repo, scratch, branch)
     if namespace:
         check_namespace(repo, namespace)
     check_secrets(repo)
@@ -374,22 +415,7 @@ def synchronize(
         raise SyncError("Local and remote history must share an initial commit; reconcile manually")
     if scratch.exists():
         raise SyncError("Previous merge workspace requires review: " + str(scratch))
-    git(repo, "worktree", "add", "--detach", str(scratch), "HEAD")
-    merged = git(scratch, "merge", "--no-edit", "--no-stat", "origin/" + branch, check=False)
-    if merged.returncode:
-        # Original documents and both commits are untouched. Keep the separate
-        # conflict workspace for inspection; never abort a live Obsidian merge.
-        raise SyncError(
-            "Merge stopped; originals retained. Review merge workspace: " + str(scratch)
-        )
-    check_secrets(scratch, "HEAD")
-    merged_head = git(scratch, "rev-parse", "HEAD").stdout.decode().strip()
-    git(repo, "worktree", "remove", str(scratch))
-    if git(repo, "status", "--porcelain").stdout:
-        raise SyncError("Documents changed during synchronization; retained for the next run")
-    git(repo, "merge", "--ff-only", "--no-edit", merged_head)
-    git(repo, "push", "origin", "HEAD:" + branch)
-    return git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+    return _merge_remote(repo, scratch, branch)
 
 
 def check_namespace(repo, namespace, tree=None):
@@ -449,7 +475,7 @@ def main():
         except OSError:
             sys.stdout.write("Another synchronization is running.\n")
             lock_file.close()
-            raise SystemExit(3)
+            raise SystemExit(3) from None
     else:
         import fcntl
 
@@ -458,7 +484,7 @@ def main():
         except BlockingIOError:
             sys.stdout.write("Another synchronization is running.\n")
             lock_file.close()
-            raise SystemExit(3)
+            raise SystemExit(3) from None
     report = {"time": dt.datetime.now().astimezone().isoformat(), "repo": str(repo)}
     try:
         report.update(
@@ -469,7 +495,7 @@ def main():
     except (SyncError, OSError) as exc:
         report.update(status="failed", error=str(exc))
         sys.stderr.write("Synchronization stopped: " + str(exc) + "\n")
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     finally:
         (state_dir / (repo_id + "-last-run.json")).write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
