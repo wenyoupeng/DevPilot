@@ -224,6 +224,110 @@ def aggregate(cases):
     return metrics
 
 
+def _validate_case_shape(c):
+    if set(c) - {"runtime_provider", "config_revision"} != {
+        "case_id",
+        "test_id",
+        "provider",
+        "description",
+        "question",
+        "tool",
+        "expected_checkpoints",
+        "expected_sources",
+        "passed",
+        "score",
+        "outcome",
+        "error",
+        "latency_ms",
+        "retries",
+        "answer",
+        "model",
+        "confidence",
+        "evidence_status",
+        "citations",
+        "sources",
+        "hits",
+        "assertions",
+    }:
+        raise ValueError("逐题结果缺少必要字段或含非白名单字段")
+    if type(c.get("passed")) is not bool or c.get("outcome") not in {
+        "passed",
+        "assertion_failed",
+        "request_error",
+        "timeout",
+    }:
+        raise ValueError("题目结果无效")
+
+
+def _validate_case_scalars(c):
+    for key in ("score", "latency_ms", "retries"):
+        if c.get(key) is not None and number(c[key]) is None:
+            raise ValueError("题目数值无效")
+    for key, limit in {
+        "test_id": 232,
+        "question": 8100,
+        "description": 532,
+        "answer": 32100,
+        "error": 2100,
+        "model": 232,
+        "provider": 332,
+        "tool": 152,
+        "confidence": 400,
+        "evidence_status": 400,
+        "runtime_provider": 132,
+        "config_revision": 132,
+    }.items():
+        if key in c and (not isinstance(c[key], str) or len(c[key]) > limit):
+            raise ValueError("题目文本格式或长度无效")
+
+
+def _validate_case_assertions(c):
+    if not isinstance(c.get("assertions"), list) or len(c["assertions"]) > 100:
+        raise ValueError("断言无效")
+    for a in c["assertions"]:
+        if (
+            not isinstance(a, dict)
+            or not isinstance(a.get("name"), str)
+            or type(a.get("passed")) is not bool
+            or (a.get("score") is not None and number(a["score"]) is None)
+        ):
+            raise ValueError("断言评分无效")
+        if len(a["name"]) > 200 or not isinstance(a.get("reason"), str) or len(a["reason"]) > 2100:
+            raise ValueError("断言说明无效")
+
+
+def _validate_case_refs(c):
+    for key in ("citations", "sources", "hits", "expected_sources"):
+        refs = c.get(key)
+        if not isinstance(refs, list) or len(refs) > 100:
+            raise ValueError("来源列表无效")
+        for ref in refs:
+            if not isinstance(ref, dict) or set(ref) - {
+                "path",
+                "title",
+                "start_line",
+                "end_line",
+                "line",
+                "score",
+            }:
+                raise ValueError("来源字段无效")
+            for k, v in ref.items():
+                if k in {"start_line", "end_line", "line", "score"}:
+                    if v is not None and number(v) is None:
+                        raise ValueError("来源行号无效")
+                elif not isinstance(v, str) or len(v) > 1100:
+                    raise ValueError("来源路径无效")
+
+
+def _validate_case_checkpoints(c):
+    if (
+        not isinstance(c.get("expected_checkpoints"), list)
+        or len(c["expected_checkpoints"]) > 100
+        or any(not isinstance(x, str) or len(x) > 600 for x in c["expected_checkpoints"])
+    ):
+        raise ValueError("检查点无效")
+
+
 def validate_cases(data, run_id, company):
     if (
         not isinstance(data, dict)
@@ -244,99 +348,11 @@ def validate_cases(data, run_id, company):
         ):
             raise ValueError("题目编号无效或重复")
         seen.add(c["case_id"])
-        if set(c) - {"runtime_provider", "config_revision"} != {
-            "case_id",
-            "test_id",
-            "provider",
-            "description",
-            "question",
-            "tool",
-            "expected_checkpoints",
-            "expected_sources",
-            "passed",
-            "score",
-            "outcome",
-            "error",
-            "latency_ms",
-            "retries",
-            "answer",
-            "model",
-            "confidence",
-            "evidence_status",
-            "citations",
-            "sources",
-            "hits",
-            "assertions",
-        }:
-            raise ValueError("逐题结果缺少必要字段或含非白名单字段")
-        if type(c.get("passed")) is not bool or c.get("outcome") not in {
-            "passed",
-            "assertion_failed",
-            "request_error",
-            "timeout",
-        }:
-            raise ValueError("题目结果无效")
-        for key in ("score", "latency_ms", "retries"):
-            if c.get(key) is not None and number(c[key]) is None:
-                raise ValueError("题目数值无效")
-        for key, limit in {
-            "test_id": 232,
-            "question": 8100,
-            "description": 532,
-            "answer": 32100,
-            "error": 2100,
-            "model": 232,
-            "provider": 332,
-            "tool": 152,
-            "confidence": 400,
-            "evidence_status": 400,
-            "runtime_provider": 132,
-            "config_revision": 132,
-        }.items():
-            if key in c and (not isinstance(c[key], str) or len(c[key]) > limit):
-                raise ValueError("题目文本格式或长度无效")
-        if not isinstance(c.get("assertions"), list) or len(c["assertions"]) > 100:
-            raise ValueError("断言无效")
-        for a in c["assertions"]:
-            if (
-                not isinstance(a, dict)
-                or not isinstance(a.get("name"), str)
-                or type(a.get("passed")) is not bool
-                or (a.get("score") is not None and number(a["score"]) is None)
-            ):
-                raise ValueError("断言评分无效")
-            if (
-                len(a["name"]) > 200
-                or not isinstance(a.get("reason"), str)
-                or len(a["reason"]) > 2100
-            ):
-                raise ValueError("断言说明无效")
-        for key in ("citations", "sources", "hits", "expected_sources"):
-            refs = c.get(key)
-            if not isinstance(refs, list) or len(refs) > 100:
-                raise ValueError("来源列表无效")
-            for ref in refs:
-                if not isinstance(ref, dict) or set(ref) - {
-                    "path",
-                    "title",
-                    "start_line",
-                    "end_line",
-                    "line",
-                    "score",
-                }:
-                    raise ValueError("来源字段无效")
-                for k, v in ref.items():
-                    if k in {"start_line", "end_line", "line", "score"}:
-                        if v is not None and number(v) is None:
-                            raise ValueError("来源行号无效")
-                    elif not isinstance(v, str) or len(v) > 1100:
-                        raise ValueError("来源路径无效")
-        if (
-            not isinstance(c.get("expected_checkpoints"), list)
-            or len(c["expected_checkpoints"]) > 100
-            or any(not isinstance(x, str) or len(x) > 600 for x in c["expected_checkpoints"])
-        ):
-            raise ValueError("检查点无效")
+        _validate_case_shape(c)
+        _validate_case_scalars(c)
+        _validate_case_assertions(c)
+        _validate_case_refs(c)
+        _validate_case_checkpoints(c)
     return data
 
 
@@ -406,6 +422,24 @@ def parse_json(raw):
         raise ValueError("归档JSON无效") from exc
 
 
+def _validate_metrics(metrics):
+    if not isinstance(metrics, dict) or any(
+        type(metrics.get(k)) is not int or metrics[k] < 0 for k in ("total", "passed", "failed")
+    ):
+        raise ValueError("归档指标无效")
+    if metrics["total"] > MAX_CASES or metrics["passed"] + metrics["failed"] != metrics["total"]:
+        raise ValueError("归档指标数量不一致")
+    for key in ("pass_rate", "hit_at_1", "hit_at_3", "latency_p50_ms", "latency_p95_ms"):
+        if metrics.get(key) is not None and number(metrics[key]) is None:
+            raise ValueError("归档指标数值无效")
+        if (
+            key in {"pass_rate", "hit_at_1", "hit_at_3"}
+            and metrics.get(key) is not None
+            and not 0 <= metrics[key] <= 1
+        ):
+            raise ValueError("归档比率无效")
+
+
 def validate_manifest(manifest, run_id):
     if not isinstance(manifest, dict) or manifest.get("run_id") != run_id:
         raise ValueError("归档清单无效")
@@ -433,23 +467,18 @@ def validate_manifest(manifest, run_id):
         if not isinstance(manifest.get(key), str) or len(manifest[key]) > 200:
             raise ValueError("归档版本信息无效")
     datetime.fromisoformat(manifest["finished_at"])
-    metrics = manifest.get("metrics")
-    if not isinstance(metrics, dict) or any(
-        type(metrics.get(k)) is not int or metrics[k] < 0 for k in ("total", "passed", "failed")
-    ):
-        raise ValueError("归档指标无效")
-    if metrics["total"] > MAX_CASES or metrics["passed"] + metrics["failed"] != metrics["total"]:
-        raise ValueError("归档指标数量不一致")
-    for key in ("pass_rate", "hit_at_1", "hit_at_3", "latency_p50_ms", "latency_p95_ms"):
-        if metrics.get(key) is not None and number(metrics[key]) is None:
-            raise ValueError("归档指标数值无效")
-        if (
-            key in {"pass_rate", "hit_at_1", "hit_at_3"}
-            and metrics.get(key) is not None
-            and not 0 <= metrics[key] <= 1
-        ):
-            raise ValueError("归档比率无效")
+    _validate_metrics(manifest.get("metrics"))
     return manifest
+
+
+def _row_matches(row, suite, start, end, outcome):
+    if suite and row["suite"] != suite:
+        return False
+    date = str(row.get("finished_at") or "")[:10]
+    if (start and date < start) or (end and date > end):
+        return False
+    failed = row["metrics"].get("failed", 0)
+    return not ((outcome == "passed" and failed) or (outcome == "failed" and not failed))
 
 
 class EvalStore:
@@ -605,13 +634,7 @@ class EvalStore:
                 except (OSError, ValueError, TypeError, KeyError):
                     invalid += 1
                     continue
-                if suite and row["suite"] != suite:
-                    continue
-                date = str(row.get("finished_at") or "")[:10]
-                if (start and date < start) or (end and date > end):
-                    continue
-                failed = row["metrics"].get("failed", 0)
-                if (outcome == "passed" and failed) or (outcome == "failed" and not failed):
+                if not _row_matches(row, suite, start, end, outcome):
                     continue
                 result.append(self.overview(row))
         result.sort(key=lambda row: str(row.get("finished_at") or ""), reverse=True)
