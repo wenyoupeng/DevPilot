@@ -46,13 +46,22 @@ select = [
 ]
 ignore = [
     "E501", # 行宽交给 ruff format 自动处理，不在 lint 里报错
+    # 以下为全体决策豁免（2026-12-01）：
+    "RUF001", "RUF002", "RUF003", # 中文文案有意的全角标点，批量改半角会损伤 UI 文案
+    "S603", "S607", # 仓库重度使用 subprocess 调 git/docker，逐条无法消除且为 bandit 公认噪音
 ]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101"]
+# tests 的 S105/106/107 是测试夹具假密码，scripts/eval/ops/tools 是一次性运维与评测工具，
+# 其中的 URL 打开、非加密随机数、临时目录、assert 属于工具性质噪音（2026-12-01 决策）
+"tests/**/*.py" = ["S101", "S105", "S106", "S107"]
+"scripts/**/*.py" = ["S101", "S310"]
+"eval/**/*.py" = ["S101", "S310", "S311", "S324", "S108"]
+"ops/**/*.py" = ["S101", "S310"]
+"tools/**/*.py" = ["S310", "S311"]
 "eval/脚本/lib/eval_archive.py" = ["E402"]
 "eval/脚本/lib/运行清单.py" = ["E402"]
 "eval/脚本/问答端到端评测.py" = ["E402"]
