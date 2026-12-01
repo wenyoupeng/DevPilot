@@ -374,7 +374,7 @@ async def guest_api(web, request, session, action, body, post):
     if any(value and value != bound for value in requested):
         return JSONResponse({"error": "访客会话只能访问绑定公司"}, 403)
     try:
-        simple = _guest_simple(web, request, session, action, body, post, bound)
+        simple = await _guest_simple(web, request, session, action, body, post, bound)
         if simple is not None:
             return simple
         access = None
