@@ -12,6 +12,32 @@ class MCPTransportRouter:
         self.bindings = {}
         self.active = {}
 
+    def _release(self, active_session, identity, status, method):
+        if not active_session:
+            return
+        self.active[active_session] = max(0, self.active.get(active_session, 1) - 1)
+        if active_session in self.bindings:
+            self.bindings[active_session] = (identity, time.monotonic())
+        if status == 404 or (method == "DELETE" and status in (200, 202, 204)):
+            self.bindings.pop(active_session, None)
+
+    def _session_gate(self, session, identity, method, now):
+        if session:
+            bound = self.bindings.get(session)
+            if not bound:
+                return JSONResponse({"error": "Session expired; initialize again"}, 404)
+            if not identity or bound[0] != identity:
+                return JSONResponse({"error": "Session belongs to another credential"}, 403)
+            self.bindings[session] = (identity, now)
+            return None
+        if method != "initialize":
+            return "legacy"
+        if not identity:
+            return JSONResponse({"error": "Unauthorized session"}, 401)
+        if len(self.bindings) >= 256:
+            return JSONResponse({"error": "Too many sessions"}, 429)
+        return None
+
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
             async with self.manager.run():
@@ -38,23 +64,11 @@ class MCPTransportRouter:
         self.active = {sid: n for sid, n in self.active.items() if n > 0}
         identity = scope.get("devpilot_key_digest")
         method = scope.get("devpilot_rpc_method")
-        if session:
-            bound = self.bindings.get(session)
-            if not bound:
-                return await JSONResponse({"error": "Session expired; initialize again"}, 404)(
-                    scope, receive, send
-                )
-            if not identity or bound[0] != identity:
-                return await JSONResponse({"error": "Session belongs to another credential"}, 403)(
-                    scope, receive, send
-                )
-            self.bindings[session] = (identity, now)
-        elif method != "initialize":
+        gate = self._session_gate(session, identity, method, now)
+        if gate == "legacy":
             return await self.legacy(scope, receive, send)
-        elif not identity:
-            return await JSONResponse({"error": "Unauthorized session"}, 401)(scope, receive, send)
-        elif len(self.bindings) >= 256:
-            return await JSONResponse({"error": "Too many sessions"}, 429)(scope, receive, send)
+        if gate is not None:
+            return await gate(scope, receive, send)
 
         active_session = session
         if session:
@@ -80,9 +94,4 @@ class MCPTransportRouter:
         try:
             await self.interactive(scope, receive, observed)
         finally:
-            if active_session:
-                self.active[active_session] = max(0, self.active.get(active_session, 1) - 1)
-                if active_session in self.bindings:
-                    self.bindings[active_session] = (identity, time.monotonic())
-                if status == 404 or (scope.get("method") == "DELETE" and status in (200, 202, 204)):
-                    self.bindings.pop(active_session, None)
+            self._release(active_session, identity, status, scope.get("method"))
