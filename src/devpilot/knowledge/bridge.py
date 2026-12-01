@@ -11,7 +11,7 @@ import stat
 import struct
 import subprocess
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from devpilot.config import setting
@@ -19,6 +19,63 @@ from devpilot.config import setting
 MAX_REQUEST = 48 * 1024
 MAX_RESPONSE = 768 * 1024
 TIMEOUT = 45
+
+
+def _validate_sources_arg(sources):
+    if not isinstance(sources, list) or len(sources) > 20:
+        raise ValueError("来源版本复核参数无效")
+    for source in sources:
+        if (
+            not isinstance(source, dict)
+            or set(source) != {"path", "sha256"}
+            or not isinstance(source["path"], str)
+            or len(source["path"]) > 500
+            or not isinstance(source["sha256"], str)
+            or not re.fullmatch("[a-f0-9]{64}", source["sha256"])
+        ):
+            raise ValueError("来源版本复核参数无效")
+
+
+def _validate_search_arg(args):
+    if not isinstance(args, dict) or set(args) - {"query", "limit", "project", "doc_type"}:
+        raise ValueError("检索参数无效")
+    query = args.get("query")
+    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
+        raise ValueError("检索问题限1–500字")
+    limit = args.get("limit")
+    if limit is not None and (
+        isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30
+    ):
+        raise ValueError("返回数量限1–30")
+    project = args.get("project", "")
+    if not isinstance(project, str) or len(project) > 60:
+        raise ValueError("项目参数无效")
+    if args.get("doc_type", "") not in {"", "case", "project", "requirement", "shared"}:
+        raise ValueError("无效文档类型")
+
+
+def _validate_read_arg(args):
+    if not isinstance(args, dict) or set(args) - {"path", "start_line", "line_count"}:
+        raise ValueError("读取参数无效")
+    if not isinstance(args.get("path"), str) or not args["path"] or len(args["path"]) > 500:
+        raise ValueError("读取路径无效")
+    for field in ("start_line", "line_count"):
+        value = args.get(field)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("读取行范围无效")
+
+
+def _live_job(jobs, request):
+    with jobs.db() as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (request["job_id"],)).fetchone()
+    if (
+        not row
+        or row["status"] != "running"
+        or row["kind"] not in {"ask", "ask_agent", "daily", "weekly"}
+        or not hmac.compare_digest(row["claim_token"] or "", request["claim_token"])
+    ):
+        raise ValueError("检索任务已失效，请重新提交")
+    return row
 
 
 def job_context(jobs, store, tenants, request):
@@ -38,55 +95,12 @@ def job_context(jobs, store, tenants, request):
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
             raise ValueError("检索问题限1–500字")
     elif "sources" in request:
-        sources = request["sources"]
-        if not isinstance(sources, list) or len(sources) > 20:
-            raise ValueError("来源版本复核参数无效")
-        for source in sources:
-            if (
-                not isinstance(source, dict)
-                or set(source) != {"path", "sha256"}
-                or not isinstance(source["path"], str)
-                or len(source["path"]) > 500
-                or not isinstance(source["sha256"], str)
-                or not re.fullmatch("[a-f0-9]{64}", source["sha256"])
-            ):
-                raise ValueError("来源版本复核参数无效")
+        _validate_sources_arg(request["sources"])
     elif "search" in request:
-        args = request["search"]
-        if not isinstance(args, dict) or set(args) - {"query", "limit", "project", "doc_type"}:
-            raise ValueError("检索参数无效")
-        query = args.get("query")
-        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
-            raise ValueError("检索问题限1–500字")
-        limit = args.get("limit")
-        if limit is not None and (
-            isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 30
-        ):
-            raise ValueError("返回数量限1–30")
-        project = args.get("project", "")
-        if not isinstance(project, str) or len(project) > 60:
-            raise ValueError("项目参数无效")
-        if args.get("doc_type", "") not in {"", "case", "project", "requirement", "shared"}:
-            raise ValueError("无效文档类型")
+        _validate_search_arg(request["search"])
     else:
-        args = request["read"]
-        if not isinstance(args, dict) or set(args) - {"path", "start_line", "line_count"}:
-            raise ValueError("读取参数无效")
-        if not isinstance(args.get("path"), str) or not args["path"] or len(args["path"]) > 500:
-            raise ValueError("读取路径无效")
-        for field in ("start_line", "line_count"):
-            value = args.get(field)
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError("读取行范围无效")
-    with jobs.db() as db:
-        row = db.execute("SELECT * FROM jobs WHERE id=?", (request["job_id"],)).fetchone()
-    if (
-        not row
-        or row["status"] != "running"
-        or row["kind"] not in {"ask", "ask_agent", "daily", "weekly"}
-        or not hmac.compare_digest(row["claim_token"] or "", request["claim_token"])
-    ):
-        raise ValueError("检索任务已失效，请重新提交")
+        _validate_read_arg(request["read"])
+    row = _live_job(jobs, request)
     _, info, kb = tenants.retrieval_scope(row["owner"], row["company"])
     scope = {
         "projects": sorted(set(info["projects"].values())),
@@ -99,10 +113,11 @@ def job_context(jobs, store, tenants, request):
     if "sources" in request:
         from devpilot.knowledge.context import source_versions
 
-        return source_versions(kb, sources)
+        return source_versions(kb, request["sources"])
     from devpilot.knowledge.retrieval import company_config
 
     if "search" in request:
+        args = request["search"]
         project = args.get("project", "")
         if project and project not in info["projects"].values():
             raise ValueError("Unknown project")
@@ -117,12 +132,14 @@ def job_context(jobs, store, tenants, request):
             knowledge_path=row["company"],
         )
     if "read" in request:
+        args = request["read"]
         return dict(
             kb.read(args["path"], args.get("start_line", 1), args.get("line_count", 120)),
             knowledge_path=row["company"],
         )
     from devpilot.knowledge.context import retrieve_context
 
+    query = request["query"]
     return retrieve_context(kb, query.strip(), company_config(row["company"]))
 
 
@@ -131,6 +148,17 @@ def peer_uid(conn):
 
 
 @asynccontextmanager
+async def _respond(writer, response):
+    raw = json.dumps(response, ensure_ascii=False).encode()
+    if len(raw) > MAX_RESPONSE:
+        raw = b'{"error":"retrieval response too large"}'
+    try:
+        writer.write(struct.pack("!I", len(raw)) + raw)
+        await writer.drain()
+    except (ConnectionError, OSError):
+        pass
+
+
 async def serve(path, dispatch, worker_uid=None):
     """The runtime directory is service-owned; only worker identity gets a socket ACL."""
     path = Path(path)
@@ -165,19 +193,10 @@ async def serve(path, dispatch, worker_uid=None):
             response = {"error": "统一检索服务暂时不可用，请稍后重试"}
         finally:
             if "response" in locals():
-                raw = json.dumps(response, ensure_ascii=False).encode()
-                if len(raw) > MAX_RESPONSE:
-                    raw = b'{"error":"retrieval response too large"}'
-                try:
-                    writer.write(struct.pack("!I", len(raw)) + raw)
-                    await writer.drain()
-                except (ConnectionError, OSError):
-                    pass
+                await _respond(writer, response)
             writer.close()
-            try:
+            with suppress(ConnectionError, OSError):
                 await writer.wait_closed()
-            except (ConnectionError, OSError):
-                pass
             clients.discard(writer)
 
     # Bind before accepting connections so no request can race socket permissions.
@@ -219,20 +238,41 @@ def install(app, dispatch):
     app.router.lifespan_context = lifespan
 
 
+def _read_exact(conn, size):
+    parts = bytearray()
+    while len(parts) < size:
+        block = conn.recv(size - len(parts))
+        if not block:
+            raise ConnectionResetError(errno.ECONNRESET, "Retrieval connection closed")
+        parts.extend(block)
+    return bytes(parts)
+
+
+def _attempt_exchange(path, raw):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(TIMEOUT + 5)
+        conn.connect(path)
+        import pwd
+
+        if peer_uid(conn) != pwd.getpwnam(setting("SERVICE_USER", "devpilot")).pw_uid:
+            raise OSError("Invalid retrieval peer")
+        conn.sendall(struct.pack("!I", len(raw)) + raw)
+        size = struct.unpack("!I", _read_exact(conn, 4))[0]
+        if not 0 < size <= MAX_RESPONSE:
+            raise OSError("Invalid retrieval response size")
+        response = json.loads(_read_exact(conn, size))
+        if not isinstance(response, dict) or set(response) not in ({"result"}, {"error"}):
+            raise ValueError("Invalid retrieval response")
+        if "error" in response and not isinstance(response["error"], str):
+            raise ValueError("Invalid retrieval error")
+    return response
+
+
 def _exchange(job, payload):
     """Retry brief backend startup/restart gaps, never switch retrieval algorithms."""
     path = os.environ.get("KB_RETRIEVAL_SOCKET")
     if not path:
         raise ValueError("统一检索服务未配置，请管理员检查问答服务")
-
-    def read_exact(conn, size):
-        parts = bytearray()
-        while len(parts) < size:
-            block = conn.recv(size - len(parts))
-            if not block:
-                raise ConnectionResetError(errno.ECONNRESET, "Retrieval connection closed")
-            parts.extend(block)
-        return bytes(parts)
 
     raw = json.dumps(
         dict(job_id=job["id"], claim_token=job["claim_token"], **payload), ensure_ascii=False
@@ -242,22 +282,7 @@ def _exchange(job, payload):
     delays = (0.25, 0.5, 1, 2, 4)
     for attempt in range(len(delays) + 1):
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-                conn.settimeout(TIMEOUT + 5)
-                conn.connect(path)
-                import pwd
-
-                if peer_uid(conn) != pwd.getpwnam(setting("SERVICE_USER", "devpilot")).pw_uid:
-                    raise OSError("Invalid retrieval peer")
-                conn.sendall(struct.pack("!I", len(raw)) + raw)
-                size = struct.unpack("!I", read_exact(conn, 4))[0]
-                if not 0 < size <= MAX_RESPONSE:
-                    raise OSError("Invalid retrieval response size")
-                response = json.loads(read_exact(conn, size))
-                if not isinstance(response, dict) or set(response) not in ({"result"}, {"error"}):
-                    raise ValueError("Invalid retrieval response")
-                if "error" in response and not isinstance(response["error"], str):
-                    raise ValueError("Invalid retrieval error")
+            response = _attempt_exchange(path, raw)
             break
         except OSError as exc:
             if exc.errno in {
