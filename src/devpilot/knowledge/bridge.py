@@ -147,7 +147,6 @@ def peer_uid(conn):
     return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
 
 
-@asynccontextmanager
 async def _respond(writer, response):
     raw = json.dumps(response, ensure_ascii=False).encode()
     if len(raw) > MAX_RESPONSE:
@@ -159,6 +158,7 @@ async def _respond(writer, response):
         pass
 
 
+@asynccontextmanager
 async def serve(path, dispatch, worker_uid=None):
     """The runtime directory is service-owned; only worker identity gets a socket ACL."""
     path = Path(path)
