@@ -130,6 +130,58 @@ class LocalWorkspace:
         )
 
 
+def _maintain(local, roles, enabled):
+    local.artifacts.sweep(PERSONAL_COMPANY)
+    if enabled:
+        try:
+            roles.maintain(PERSONAL_COMPANY)
+        except Exception:
+            logging.getLogger(__name__).error("需求协调未完成，将在下轮重试")
+
+
+def _reap_loop(worker, stop):
+    while not stop.is_set():
+        try:
+            worker.queue.recover_expired(PERSONAL_COMPANY)
+            worker.reconcile_quarantined()
+        except Exception:
+            logging.getLogger(__name__).error("需求运行恢复暂不可用")
+        stop.wait(60)
+
+
+def _wire_runtime(local, runtime_config, roles, handlers, enabled):
+    from .docker_worker import DockerExecution
+
+    runtime = DockerExecution(local, runtime_config)
+    if enabled:
+        runtime.requirement_qa.triage = roles.triage
+    handlers.update(runtime.handlers)
+    suspend = runtime.suspend
+    if runtime.delivery_remote is not None:
+        remote = runtime.delivery_remote
+        ssh_command = (
+            f"ssh -i {remote['key']} -o UserKnownHostsFile={remote['known_hosts']}"
+            " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+        )
+
+        def fetch(source):
+            local.workspaces._run(
+                [
+                    "-c",
+                    f"core.sshCommand={ssh_command}",
+                    "-C",
+                    str(source),
+                    "fetch",
+                    "--prune",
+                    "origin",
+                ],
+                timeout=120,
+            )
+
+        local.fetch = fetch
+    return runtime, suspend
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("auth-dir", "rd-dir", "origin"):
@@ -161,37 +213,10 @@ def main(argv=None):
         "repository": local.repository,
         "cleanup": local.cleanup,
     }
+    runtime = None
     suspend = local.suspend
     if args.runtime_config is not None:
-        from .docker_worker import DockerExecution
-
-        runtime = DockerExecution(local, args.runtime_config)
-        if enabled:
-            runtime.requirement_qa.triage = roles.triage
-        handlers.update(runtime.handlers)
-        suspend = runtime.suspend
-        if runtime.delivery_remote is not None:
-            remote = runtime.delivery_remote
-            ssh_command = (
-                f"ssh -i {remote['key']} -o UserKnownHostsFile={remote['known_hosts']}"
-                " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
-            )
-
-            def fetch(source):
-                local.workspaces._run(
-                    [
-                        "-c",
-                        f"core.sshCommand={ssh_command}",
-                        "-C",
-                        str(source),
-                        "fetch",
-                        "--prune",
-                        "origin",
-                    ],
-                    timeout=120,
-                )
-
-            local.fetch = fetch
+        runtime, suspend = _wire_runtime(local, args.runtime_config, roles, handlers, enabled)
     reconcile = local.reconcile
     if args.runtime_config is not None:
         reconcile = runtime.reconcile
@@ -209,37 +234,22 @@ def main(argv=None):
         reconcile=reconcile,
     )
 
-    def maintain():
-        local.artifacts.sweep(PERSONAL_COMPANY)
-        if enabled:
-            try:
-                roles.maintain(PERSONAL_COMPANY)
-            except Exception:
-                logging.getLogger(__name__).error("需求协调未完成，将在下轮重试")
-
-    def reap(stop):
-        while not stop.is_set():
-            try:
-                worker.queue.recover_expired(PERSONAL_COMPANY)
-                worker.reconcile_quarantined()
-            except Exception:
-                logging.getLogger(__name__).error("需求运行恢复暂不可用")
-            stop.wait(60)
-
     if args.once:
         if enabled:
-            maintain()
+            _maintain(local, roles, enabled)
         worker.run_once()
         if enabled:
             worker.reconcile_quarantined()
-            maintain()
+            _maintain(local, roles, enabled)
         return
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_args: stop.set())
     if enabled:
-        threading.Thread(target=reap, args=(stop,), daemon=True).start()
+        threading.Thread(target=_reap_loop, args=(worker, stop), daemon=True).start()
     try:
-        worker.run(stop, idle_wait=args.idle_wait, maintenance=maintain)
+        worker.run(
+            stop, idle_wait=args.idle_wait, maintenance=lambda: _maintain(local, roles, enabled)
+        )
     except KeyboardInterrupt:
         stop.set()
 
