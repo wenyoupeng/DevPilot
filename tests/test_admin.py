@@ -76,49 +76,47 @@ async def test_login_security_and_accounts(accounts):
 @pytest.mark.asyncio
 async def test_key_only_mcp_and_revocation(accounts):
     s, a, b = accounts
-    async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
-        ) as c:
-            admin = {"id": a, "role": "admin", "username": "qa_admin"}
-            viewer_account = {"id": b, "role": "viewer", "username": "qa_viewer"}
-            h = headers(s.store.create_key(admin, "test")["token"])
-            request = {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}},
-            }
-            assert (
-                await c.post("/mcp", headers=headers("unbound-legacy-token"), json=request)
-            ).status_code == 401
-            assert (
-                await c.post("/mcp", headers=dict(h, Authorization=basic()), json=request)
-            ).status_code == 401
-            assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
-            assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
-            viewer = headers(s.store.create_key(viewer_account, "test")["token"])
-            write = {
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {"name": "kb_save", "arguments": {"path": "new.md", "content": "x"}},
-            }
-            r = await c.post("/mcp", headers=viewer, json=write)
-            assert r.json()["result"]["isError"]
-            s.store.set_user_enabled({"id": a, "role": "admin", "username": "qa_admin"}, b, False)
-            assert (await c.post("/mcp", headers=viewer, json=request)).status_code == 401
-            s.store.change_password(a, PASS, "Changed-Synthetic-password-2026")
-            assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
-            assert (
-                await c.post(
-                    "/mcp",
-                    headers=dict(
-                        h, Authorization=basic(password="Changed-Synthetic-password-2026")
-                    ),
-                    json=request,
-                )
-            ).status_code == 401
+    async with (
+        s.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c,
+    ):
+        admin = {"id": a, "role": "admin", "username": "qa_admin"}
+        viewer_account = {"id": b, "role": "viewer", "username": "qa_viewer"}
+        h = headers(s.store.create_key(admin, "test")["token"])
+        request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}},
+        }
+        assert (
+            await c.post("/mcp", headers=headers("unbound-legacy-token"), json=request)
+        ).status_code == 401
+        assert (
+            await c.post("/mcp", headers=dict(h, Authorization=basic()), json=request)
+        ).status_code == 401
+        assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
+        assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
+        viewer = headers(s.store.create_key(viewer_account, "test")["token"])
+        write = {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "kb_save", "arguments": {"path": "new.md", "content": "x"}},
+        }
+        r = await c.post("/mcp", headers=viewer, json=write)
+        assert r.json()["result"]["isError"]
+        s.store.set_user_enabled({"id": a, "role": "admin", "username": "qa_admin"}, b, False)
+        assert (await c.post("/mcp", headers=viewer, json=request)).status_code == 401
+        s.store.change_password(a, PASS, "Changed-Synthetic-password-2026")
+        assert (await c.post("/mcp", headers=h, json=request)).status_code == 200
+        assert (
+            await c.post(
+                "/mcp",
+                headers=dict(h, Authorization=basic(password="Changed-Synthetic-password-2026")),
+                json=request,
+            )
+        ).status_code == 401
     events = s.store.events()
     assert any(x["action"] == "kb_read" for x in events)
     assert PASS not in json.dumps(events) and "knowledge example" not in json.dumps(events)
@@ -126,7 +124,7 @@ async def test_key_only_mcp_and_revocation(accounts):
 
 @pytest.mark.asyncio
 async def test_viewer_csrf_and_tools(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
         r = await login(c, "qa_viewer")
         h = {"Origin": ORIGIN, "X-CSRF-Token": r.json()["csrf"]}
@@ -168,7 +166,7 @@ async def test_viewer_csrf_and_tools(accounts):
 
 
 def test_persistent_failure_limit(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     for _ in range(10):
         assert s.store.verify_password("qa_admin", "bad", "limited-ip") is None
     with pytest.raises(ValueError, match="尝试次数过多"):
@@ -190,7 +188,7 @@ def test_role_and_reset_immediately_affect_basic(accounts):
 
 
 def test_basic_normalized_bucket(accounts):
-    s, a, b = accounts
+    s, a, _b = accounts
     first = s.store.basic(basic("qa_admin")[6:], "ip")
     variant = s.store.basic(basic("  QA_ADMIN  ")[6:], "ip")
     assert first["bucket"] == variant["bucket"] == "user:" + str(a)
@@ -198,7 +196,7 @@ def test_basic_normalized_bucket(accounts):
 
 
 def test_password_race_cannot_create_cached_access_or_session(accounts, monkeypatch):
-    s, a, b = accounts
+    s, _a, _b = accounts
     original = s.store.verify_password
 
     def racing(*args, **kwargs):
@@ -218,7 +216,7 @@ def test_password_race_cannot_create_cached_access_or_session(accounts, monkeypa
 def test_self_password_change_cannot_overwrite_concurrent_reset(accounts, monkeypatch):
     from devpilot.auth import store as admin_auth
 
-    s, a, b = accounts
+    s, a, _b = accounts
     original = admin_auth.password_hash
 
     def concurrent(new):
@@ -287,4 +285,4 @@ def test_index_scripts_allowed_by_asset_whitelist():
         refs - allowed
     )
     missing = [name for name in refs if not (pkg / "web" / name).exists()]
-    assert not missing, "index.html references assets that do not exist: %s" % missing
+    assert not missing, f"index.html references assets that do not exist: {missing}"

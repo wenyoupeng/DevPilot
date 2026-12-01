@@ -39,7 +39,7 @@ def test_small_doc_merges_to_single_chunk():
 
 
 def test_fence_atomic_and_split_keeps_markers():
-    body = "\n".join("行内容 %03d" % i for i in range(200))
+    body = "\n".join(f"行内容 {i:03d}" for i in range(200))
     text = "# 标题\n\n## 代码\n前文。\n\n```python\n" + body + "\n```\n"
     out = chunk_markdown("a.md", text)
     fences = [c for c in out if "```" in c["text"]]
@@ -49,7 +49,7 @@ def test_fence_atomic_and_split_keeps_markers():
 
 
 def test_table_split_repeats_header():
-    rows = "\n".join("| 数据行 %d | 值 %d |" % (i, i) for i in range(120))
+    rows = "\n".join(f"| 数据行 {i} | 值 {i} |" for i in range(120))
     text = "# 标题\n\n## 表格\n\n| 列一 | 列二 |\n| --- | --- |\n" + rows + "\n"
     out = chunk_markdown("a.md", text)
     tables = [c for c in out if "| 列一 | 列二 |" in c["text"]]

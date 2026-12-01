@@ -6,6 +6,7 @@
 - 运行：KB_STATE=<临时目录> python -m pytest tests/test_index_milvus_live.py -v
 """
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -40,11 +41,9 @@ def live_env(tmp_path, monkeypatch):
     db_path = str(tmp_path / "index-tasks.sqlite3")
     monkeypatch.setenv("KB_INDEX_TASK_DB", db_path)
     for store in vectors.VectorStore._stores.values():
-        try:
+        with contextlib.suppress(Exception):
             if store._client is not None:
                 store._client.close()
-        except Exception:
-            pass
     vectors.VectorStore._stores.clear()
     return {"db": db_path, "tmp": tmp_path}
 
@@ -55,7 +54,7 @@ def test_real_milvus_publish_search_and_delete(live_env):
     store = vectors.VectorStore.get(COMPANY)
     store.ensure_collection(1.2, 0.75)
     assert store.ready()
-    doc_sha, keep, why, meta = vectors.scan_blocks(DOC_PATH, DOC.encode())
+    doc_sha, keep, _why, _meta = vectors.scan_blocks(DOC_PATH, DOC.encode())
     rows, entries = vectors.build_rows(DOC_PATH, doc_sha, keep, fake_embed)
     with store.write_lock:
         vectors.publish_document(store, DOC_PATH, doc_sha, entries, rows)
@@ -80,14 +79,13 @@ def test_second_process_cannot_open_milvus_dir(live_env):
     db_file = store.dir / "index.db"
     assert db_file.exists()
     script = textwrap.dedent(
-        """
+        f"""
         import sys
         from pymilvus import MilvusClient
-        MilvusClient(%r)
+        MilvusClient({str(db_file)!r})
         print("UNEXPECTED-OPEN-OK")
         sys.exit(0)
     """
-        % str(db_file)
     )
     proc = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
@@ -170,11 +168,11 @@ def test_dual_user_task_db_wal_permissions(live_env, tmp_path):
                 "--",
                 "bash",
                 "-c",
-                "umask 0007; exec %s -c %s" % (sys.executable, repr(code)),
+                f"umask 0007; exec {sys.executable} -c {code!r}",
             ],
             env={
                 "KB_INDEX_TASK_DB": db,
-                "PYTHONPATH": os.pathsep.join(sys.path[:1] + [os.path.abspath("src")]),
+                "PYTHONPATH": os.pathsep.join([*sys.path[:1], os.path.abspath("src")]),
             },
             capture_output=True,
             text=True,
@@ -182,14 +180,13 @@ def test_dual_user_task_db_wal_permissions(live_env, tmp_path):
         )
 
     writer = textwrap.dedent(
-        """
+        f"""
         from devpilot.knowledge import index_tasks
         db = index_tasks.connect()
-        index_tasks.apply_manifest(db, %r, {'项目/P/a.md': 'a' * 64})
+        index_tasks.apply_manifest(db, {COMPANY!r}, {{'项目/P/a.md': 'a' * 64}})
         db.close()
         print('WROTE')
     """
-        % COMPANY
     )
     proc = as_user("kbacceptw", writer)
     assert proc.returncode == 0 and "WROTE" in proc.stdout, proc.stderr

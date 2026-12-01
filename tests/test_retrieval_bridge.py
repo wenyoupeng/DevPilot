@@ -341,7 +341,7 @@ async def test_malformed_json_response_becomes_task_error(tmp_path, monkeypatch,
 
     server = await asyncio.start_unix_server(malformed, str(path))
     try:
-        with pytest.raises(ValueError, match="暂时不可用|无效证据"):
+        with pytest.raises(ValueError, match=r"暂时不可用|无效证据"):
             await asyncio.to_thread(
                 bridge.request_context, {"id": "a" * 32, "claim_token": "b" * 32}, "连接池"
             )

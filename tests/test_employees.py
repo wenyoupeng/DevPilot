@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import sys
+import typing
 from pathlib import Path
 
 import httpx
@@ -620,7 +621,7 @@ def test_apply_session_imports_cookies_once(tmp_path, monkeypatch):
     monkeypatch.setenv("KB_EMPLOYEE_QUEUE", str(queue))
 
     class Ctx:
-        added = []
+        added: typing.ClassVar = []
 
         async def add_cookies(self, c):
             self.added.append(c)

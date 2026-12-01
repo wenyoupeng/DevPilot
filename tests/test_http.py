@@ -75,79 +75,81 @@ async def test_auth_and_protocol(service):
     )
     TOKENS["read-token"] = service.store.create_key(service.store.identity(uid), "read")["token"]
     TOKENS["write-token"] = service.store.create_key(service.store.identity(uid), "write")["token"]
-    async with service.mcp.session_manager.run():
-        async with httpx.AsyncClient(
+    async with (
+        service.mcp.session_manager.run(),
+        httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.app), base_url="http://127.0.0.1:18765"
-        ) as c:
-            health = await c.get("/healthz")
-            assert health.status_code == 200 and health.json()["service"] == "devpilot"
-            unauthenticated = await c.post("/mcp", json={})
-            assert (
-                unauthenticated.status_code == 401
-                and unauthenticated.headers["WWW-Authenticate"] == 'Bearer realm="devpilot"'
-            )
-            assert (await c.post("/mcp", headers=headers("wrong"), json={})).status_code == 401
-            listed = await c.post(
-                "/mcp", headers=headers(), json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-            )
-            assert listed.status_code == 200, listed.text
-            names = {t["name"] for t in listed.json()["result"]["tools"]}
-            assert names == {
-                "kb_list",
-                "kb_resolve_project",
-                "kb_search",
-                "kb_read",
-                "kb_preview_save",
-                "kb_confirm_save",
-                "kb_save",
-                "kb_sync_status",
-                "kb_propose_update",
-            }
-            data = await call(c, "kb_read", {"path": "00-知识库首页.md"})
-            assert not data["result"].get("isError")
-            assert (await call(c, "kb_read", {"path": "test.md"}))["result"]["isError"]
-            denied = await call(c, "kb_save", {"path": "new.md", "content": "x"})
-            assert denied["result"]["isError"]
-            from test_workflow import case
+        ) as c,
+    ):
+        health = await c.get("/healthz")
+        assert health.status_code == 200 and health.json()["service"] == "devpilot"
+        unauthenticated = await c.post("/mcp", json={})
+        assert (
+            unauthenticated.status_code == 401
+            and unauthenticated.headers["WWW-Authenticate"] == 'Bearer realm="devpilot"'
+        )
+        assert (await c.post("/mcp", headers=headers("wrong"), json={})).status_code == 401
+        listed = await c.post(
+            "/mcp", headers=headers(), json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        )
+        assert listed.status_code == 200, listed.text
+        names = {t["name"] for t in listed.json()["result"]["tools"]}
+        assert names == {
+            "kb_list",
+            "kb_resolve_project",
+            "kb_search",
+            "kb_read",
+            "kb_preview_save",
+            "kb_confirm_save",
+            "kb_save",
+            "kb_sync_status",
+            "kb_propose_update",
+        }
+        data = await call(c, "kb_read", {"path": "00-知识库首页.md"})
+        assert not data["result"].get("isError")
+        assert (await call(c, "kb_read", {"path": "test.md"}))["result"]["isError"]
+        denied = await call(c, "kb_save", {"path": "new.md", "content": "x"})
+        assert denied["result"]["isError"]
+        from test_workflow import case
 
-            path = "项目/finance/故障案例/BUG-test.md"
-            content = case()
-            preview = await call(
-                c, "kb_preview_save", {"path": path, "content": content}, "write-token"
-            )
-            receipt = json.loads(preview["result"]["content"][0]["text"])["preview_id"]
-            saved = await call(
-                c,
-                "kb_save",
-                {"path": path, "content": content, "preview_id": receipt},
-                "write-token",
-            )
-            assert not saved["result"].get("isError")
-            queued = list((service.inbox.root / "acme-travel" / "MCP收件箱" / "提交").glob("*.md"))
-            assert len(queued) == 1 and queued[0].read_text().endswith(content)
-            assert not (service.kb.root / path).exists()
-            before = service.kb.raw("00-知识库首页.md")
-            denied_overwrite = await call(
-                c,
-                "kb_save",
-                {"path": "test.md", "content": "no", "preview_id": receipt},
-                "write-token",
-            )
-            assert denied_overwrite["result"]["isError"]
-            assert service.kb.raw("00-知识库首页.md") == before
-            denied_path = await call(c, "kb_read", {"path": "../outside.md"})
-            assert denied_path["result"]["isError"]
-            hostile = headers()
-            hostile["Host"] = "attacker.example"
-            r = await c.post("/mcp", headers=hostile, json={})
-            assert r.status_code == 421
-            hostile = headers()
-            hostile["Origin"] = "https://attacker.example"
-            r = await c.post("/mcp", headers=hostile, json={})
-            assert r.status_code == 403
-            assert (
-                await c.post("/mcp", headers=headers(), content=b"x" * (768 * 1024 + 1))
-            ).status_code == 413
+        path = "项目/finance/故障案例/BUG-test.md"
+        content = case()
+        preview = await call(
+            c, "kb_preview_save", {"path": path, "content": content}, "write-token"
+        )
+        receipt = json.loads(preview["result"]["content"][0]["text"])["preview_id"]
+        saved = await call(
+            c,
+            "kb_save",
+            {"path": path, "content": content, "preview_id": receipt},
+            "write-token",
+        )
+        assert not saved["result"].get("isError")
+        queued = list((service.inbox.root / "acme-travel" / "MCP收件箱" / "提交").glob("*.md"))
+        assert len(queued) == 1 and queued[0].read_text().endswith(content)
+        assert not (service.kb.root / path).exists()
+        before = service.kb.raw("00-知识库首页.md")
+        denied_overwrite = await call(
+            c,
+            "kb_save",
+            {"path": "test.md", "content": "no", "preview_id": receipt},
+            "write-token",
+        )
+        assert denied_overwrite["result"]["isError"]
+        assert service.kb.raw("00-知识库首页.md") == before
+        denied_path = await call(c, "kb_read", {"path": "../outside.md"})
+        assert denied_path["result"]["isError"]
+        hostile = headers()
+        hostile["Host"] = "attacker.example"
+        r = await c.post("/mcp", headers=hostile, json={})
+        assert r.status_code == 421
+        hostile = headers()
+        hostile["Origin"] = "https://attacker.example"
+        r = await c.post("/mcp", headers=hostile, json={})
+        assert r.status_code == 403
+        assert (
+            await c.post("/mcp", headers=headers(), content=b"x" * (768 * 1024 + 1))
+        ).status_code == 413
 
 
 @pytest.mark.asyncio

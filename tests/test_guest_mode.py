@@ -67,7 +67,7 @@ def csrf_headers(data):
 
 @pytest.mark.asyncio
 async def test_mode_off(service):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
     ) as c:
@@ -82,7 +82,7 @@ async def test_mode_off(service):
 
 @pytest.mark.asyncio
 async def test_login_companies_and_switch(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
@@ -128,7 +128,7 @@ async def test_login_companies_and_switch(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_session_guest_identity(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
@@ -206,7 +206,7 @@ FORBIDDEN_POST = [
 
 @pytest.mark.asyncio
 async def test_forbidden_actions(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
@@ -249,7 +249,7 @@ async def test_forbidden_actions(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_allowed_reads_and_tools(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN
@@ -309,7 +309,7 @@ async def test_allowed_reads_and_tools(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_rate_limits_and_normal_bypass(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     monkeypatch.setenv("DEMO_GUEST_DAILY_IP_LIMIT", "2")
     monkeypatch.setenv("DEMO_GUEST_DAILY_GLOBAL_LIMIT", "3")
@@ -374,7 +374,7 @@ async def test_rate_limits_and_normal_bypass(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_refund_on_submit_failure(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     transport = httpx.ASGITransport(app=module.app, client=("203.0.113.9", 1234))
     async with httpx.AsyncClient(transport=transport, base_url=ORIGIN) as c:
@@ -393,7 +393,7 @@ async def test_refund_on_submit_failure(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_daily_token_cap(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     monkeypatch.setenv("DEMO_GUEST_DAILY_TOKEN_LIMIT", "100")
     transport = httpx.ASGITransport(app=module.app, client=("203.0.113.10", 1234))
@@ -438,7 +438,7 @@ async def test_daily_token_cap(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_idor_isolation(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
 
     async def make_guest(client_addr):
@@ -448,7 +448,7 @@ async def test_idor_isolation(service, monkeypatch):
         assert r.status_code == 200
         return c, csrf_headers(r.json()), r.json()["user"]["username"]
 
-    c_a, headers_a, actor_a = await make_guest("203.0.113.11")
+    c_a, _headers_a, actor_a = await make_guest("203.0.113.11")
     c_b, headers_b, actor_b = await make_guest("203.0.113.12")
     if True:
         jobs = module.ai_jobs()
@@ -514,11 +514,11 @@ async def test_idor_isolation(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_guest_scope_isolation(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     session = module.guests.create("acme-travel", "203.0.113.20")
     actor = session["actor"]
-    company, info, kb = module.tenants.guest_scope(actor, "acme-travel")
+    company, _info, _kb = module.tenants.guest_scope(actor, "acme-travel")
     assert company == "acme-travel"
     with pytest.raises(ValueError):
         module.tenants.guest_scope(actor, "acme-hotel")
@@ -544,7 +544,7 @@ async def test_guest_scope_isolation(service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_normal_roles_regression_with_mode_on(service, monkeypatch):
-    module, owner, viewer = service
+    module, _owner, _viewer = service
     monkeypatch.setenv("DEMO_GUEST_MODE", "true")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=module.app), base_url=ORIGIN

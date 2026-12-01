@@ -283,7 +283,7 @@ def test_publish_crash_before_ledger_commit_retries_clean(env, monkeypatch):
     )
     ledger.commit()
     ledger.close()
-    new_sha, keep, why, meta = vectors.scan_blocks(path, DOC.encode())
+    new_sha, keep, _why, _meta = vectors.scan_blocks(path, DOC.encode())
     rows, entries = vectors.build_rows(path, new_sha, keep, fake_embed)
     # 第一次发布：插入新块后、账本提交前崩溃（_meta_db 抛错一次）
     real_db = vectors._meta_db
@@ -296,9 +296,8 @@ def test_publish_crash_before_ledger_commit_retries_clean(env, monkeypatch):
         return real_db()
 
     monkeypatch.setattr(vectors, "_meta_db", flaky)
-    with store.write_lock:
-        with pytest.raises(sqlite3.OperationalError):
-            vectors.publish_document(store, path, new_sha, entries, rows)
+    with store.write_lock, pytest.raises(sqlite3.OperationalError):
+        vectors.publish_document(store, path, new_sha, entries, rows)
     monkeypatch.setattr(vectors, "_meta_db", real_db)
     # 崩溃后：账本仍是旧版（新旧块并存，读侧 fresh 只放行旧块）
     assert vectors.ledger_doc_sha(COMPANY, path) == old_sha
@@ -314,7 +313,7 @@ def test_publish_partial_insert_resumes(env):
     """半截插入的幂等续插：只补缺失块，目标集合完整后才提交账本。"""
     path = DOC_PATH
     store = env["store"]
-    new_sha, keep, why, meta = vectors.scan_blocks(path, DOC.encode())
+    new_sha, keep, _why, _meta = vectors.scan_blocks(path, DOC.encode())
     rows, entries = vectors.build_rows(path, new_sha, keep, fake_embed)
     target = {cid for cid, _, _ in entries}
     # 模拟上次崩溃留下的半截插入（不在账本里的孤儿）
@@ -652,7 +651,7 @@ def test_same_doc_sha_different_index_fingerprint(env):
     path = DOC_PATH
     sha = hashlib.sha256(DOC.encode()).hexdigest()
     store = env["store"]
-    old_cid = hashlib.sha1(f"LEGACY_FP:{path}:{sha}:1".encode()).hexdigest()
+    old_cid = hashlib.sha1(f"LEGACY_FP:{path}:{sha}:1".encode(), usedforsecurity=False).hexdigest()
     store.rows[old_cid] = {"chunk_id": old_cid, "path": path, "doc_sha": sha}
     ledger = vectors._meta_db()
     ledger.execute("INSERT INTO docs VALUES(?,?,?,?)", (COMPANY, path, sha, 0))
@@ -683,9 +682,11 @@ def test_retrieval_uses_published_chunk_ids_in_cleanup_window(env, monkeypatch):
     from devpilot.knowledge import retrieval
 
     path = DOC_PATH
-    doc_sha, keep, why, meta = vectors.scan_blocks(path, DOC.encode())
+    doc_sha, keep, _why, _meta = vectors.scan_blocks(path, DOC.encode())
     new_ids = {vectors.chunk_id(path, doc_sha, b["start"]) for b in keep}
-    old_cid = hashlib.sha1(f"LEGACY_FP:{path}:{doc_sha}:1".encode()).hexdigest()
+    old_cid = hashlib.sha1(
+        f"LEGACY_FP:{path}:{doc_sha}:1".encode(), usedforsecurity=False
+    ).hexdigest()
     store = env["store"]
     # 窗口现场：账本已提交新清单（发布点），Milvus 中旧指纹块尚未删除
     store.rows[old_cid] = {"chunk_id": old_cid, "path": path, "doc_sha": doc_sha}
@@ -1081,7 +1082,7 @@ def test_visible_manifest_and_enqueue_missing_dry_run(tmp_path, capsys):
     ]
     assert index_tasks.main(args) == 0  # dry-run
     assert "missing_or_changed" in capsys.readouterr().out
-    assert index_tasks.main(args + ["--apply"]) == 0  # 实际入队
+    assert index_tasks.main([*args, "--apply"]) == 0  # 实际入队
     assert index_tasks.main(args) == 0
     report = json.loads(capsys.readouterr().out.split("dry-run 差异: ", 1)[1])
     assert report["missing_or_changed"] == []

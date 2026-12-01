@@ -47,9 +47,8 @@ def _nav_items_block() -> str:
 def test_nav_registry_covers_all_internal_views():
     block = _nav_items_block()
     views = {m for m in re.findall(r"view:'([a-z-]+)'", block)}
-    assert views == EXPECTED_VIEWS, "NAV_ITEMS views mismatch: missing %s, extra %s" % (
-        EXPECTED_VIEWS - views,
-        views - EXPECTED_VIEWS,
+    assert views == EXPECTED_VIEWS, (
+        f"NAV_ITEMS views mismatch: missing {EXPECTED_VIEWS - views}, extra {views - EXPECTED_VIEWS}"
     )
 
 
@@ -65,7 +64,7 @@ def test_nav_registry_ids_unique_and_categorized():
     block = _nav_items_block()
     ids = re.findall(r"id:'([a-z-]+)'", block)
     assert len(ids) == len(set(ids)), "duplicate NAV_ITEMS ids"
-    assert len(ids) == 19, "expected 19 navigation entries, got %d" % len(ids)
+    assert len(ids) == 19, f"expected 19 navigation entries, got {len(ids)}"
     cats = set(re.findall(r"id:'([a-z]+)',label", _app_source().split("const NAV_ITEMS")[0]))
     item_cats = set(re.findall(r"cat:'([a-z]+)'", block))
     assert item_cats <= cats | {"account"}, "items reference unknown categories: %s" % (
@@ -89,7 +88,7 @@ def test_index_assets_whitelisted_and_existing():
     allowed = set(re.findall(r"['\"]([\w.-]+)['\"]", ADMIN_PY.read_text(encoding="utf-8")))
     assert refs <= allowed, "assets missing from whitelist: %s" % (refs - allowed)
     missing = [name for name in refs if not (WEB / name).exists()]
-    assert not missing, "referenced assets do not exist: %s" % missing
+    assert not missing, f"referenced assets do not exist: {missing}"
     assert "nav.js" in refs
 
 
@@ -106,9 +105,9 @@ def test_nav_storage_namespaced_per_user_and_company():
     assert "devpilot-nav-v1:" in src
     assert "_platform" in src, "admin namespace must be account-scoped, not company-scoped"
     assert "innerHTML" not in src, "nav.js must not build DOM via innerHTML"
-    assert ".style." not in src and "style=" not in src.replace(
-        "styles", ""
-    ), "nav.js must not mutate inline styles"
+    assert ".style." not in src and "style=" not in src.replace("styles", ""), (
+        "nav.js must not mutate inline styles"
+    )
 
 
 def test_web_storage_migrates_legacy_wen_keys():

@@ -176,7 +176,7 @@ def test_invalid_query_rewrite_is_rejected(knowledge, tmp_path):
     job = dict(base_job(), context=json.dumps([{"question": "之前的问题"}]))
     for query in ["", None, True, "x" * 501]:
         with pytest.raises(ValueError, match="检索问题"):
-            process_job(job, infer=lambda *args: {"query": query})
+            process_job(job, infer=lambda *args, query=query: {"query": query})
 
 
 def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge, tmp_path):
@@ -209,7 +209,7 @@ def test_followup_retrieves_rewritten_query_and_keeps_diagnostics(knowledge, tmp
 
 @pytest.mark.asyncio
 async def test_ai_http_accounts_and_csrf(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
         assert (await c.get("/api/admin/ai/jobs")).status_code == 401
         r = await login(c, "qa_viewer")
@@ -236,7 +236,7 @@ async def test_ai_http_accounts_and_csrf(accounts):
 
 @pytest.mark.asyncio
 async def test_platform_admin_runs_company_scoped_chat(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
         signed = await login(c, "qa_platform")
         h = {
@@ -299,28 +299,28 @@ async def test_platform_admin_runs_company_scoped_chat(accounts):
 async def test_mcp_ai_uses_authenticated_principal(accounts):
     from test_http import headers
 
-    s, a, b = accounts
-    async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
-        ) as c:
-            h = headers(
-                s.store.create_key({"id": b, "username": "qa_viewer", "role": "viewer"}, "test")[
-                    "token"
-                ]
-            )
-            r = await c.post(
-                "/mcp",
-                headers=h,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {"name": "kb_ai_ask", "arguments": {"question": "如何对账？"}},
-                },
-            )
-            assert r.status_code == 200 and r.json()["result"].get("isError")
-            assert not s.ai_jobs().listing("qa_viewer")
+    s, _a, b = accounts
+    async with (
+        s.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c,
+    ):
+        h = headers(
+            s.store.create_key({"id": b, "username": "qa_viewer", "role": "viewer"}, "test")[
+                "token"
+            ]
+        )
+        r = await c.post(
+            "/mcp",
+            headers=h,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "kb_ai_ask", "arguments": {"question": "如何对账？"}},
+            },
+        )
+        assert r.status_code == 200 and r.json()["result"].get("isError")
+        assert not s.ai_jobs().listing("qa_viewer")
 
 
 def test_ask_confidence_uses_answerability_and_retrieval_score(caplog):

@@ -10,8 +10,7 @@ def git(cwd: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", *args],
         cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         check=True,
         text=True,
     )
@@ -135,8 +134,7 @@ def test_fetch_prunes_deleted_branches_and_updates_forced_branch(tmp_path):
     assert info["branches"] == ["main"]
     result = subprocess.run(
         ["git", "-C", str(cache), "rev-parse", "--verify", "refs/heads/feature"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     assert result.returncode != 0
 

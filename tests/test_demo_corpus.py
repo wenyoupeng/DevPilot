@@ -92,7 +92,7 @@ def paths(matches):
 
 
 def test_corpus_counts(seeded):
-    module, library, state = seeded
+    module, library, _state = seeded
     root = module.CORPUS_ROOT
     travel = list((root / "acme-travel").rglob("*.md"))
     hotel = list((root / "acme-hotel").rglob("*.md"))

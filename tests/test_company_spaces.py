@@ -22,7 +22,7 @@ def personal(s):
 
 @pytest.mark.asyncio
 async def test_company_endpoint_key_and_parameter_binding(accounts):
-    s, a, b = accounts
+    s, a, _b = accounts
     personal(s)
     owner = {"id": a, "username": "qa_admin", "role": "admin"}
     old = s.store.create_key(owner, "original")
@@ -38,32 +38,32 @@ async def test_company_endpoint_key_and_parameter_binding(accounts):
         "method": "tools/call",
         "params": {"name": "kb_read", "arguments": {"path": "00-知识库首页.md"}},
     }
-    async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
-        ) as c:
-            r = await c.post(endpoint, headers=headers(new["token"]), json=request)
-            assert r.status_code == 200 and not r.json()["result"].get("isError"), r.text
-            assert (
-                await c.post(endpoint, headers=headers(old["token"]), json=request)
-            ).status_code == 403
-            common = await c.post("/mcp", headers=headers(new["token"]), json=request)
-            assert common.status_code == 200 and not common.json()["result"].get("isError")
-            assert "personal only" in common.text
-            request["params"]["arguments"]["knowledge_path"] = "acme-travel"
-            r = await c.post(endpoint, headers=headers(new["token"]), json=request)
-            assert r.json()["result"]["isError"]
-            r = await c.get(
-                "/client/connection?knowledge_path=acme-travel", headers=headers(new["token"])
-            )
-            assert r.status_code == 403
-            await login(c, "qa_viewer")
-            assert [
-                r["name"] for r in (await c.get("/api/admin/companies")).json()["companies"]
-            ] == ["acme-travel"]
-            assert (
-                await c.get("/api/admin/overview", headers={"X-Knowledge-Path": "personal"})
-            ).status_code == 403
+    async with (
+        s.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c,
+    ):
+        r = await c.post(endpoint, headers=headers(new["token"]), json=request)
+        assert r.status_code == 200 and not r.json()["result"].get("isError"), r.text
+        assert (
+            await c.post(endpoint, headers=headers(old["token"]), json=request)
+        ).status_code == 403
+        common = await c.post("/mcp", headers=headers(new["token"]), json=request)
+        assert common.status_code == 200 and not common.json()["result"].get("isError")
+        assert "personal only" in common.text
+        request["params"]["arguments"]["knowledge_path"] = "acme-travel"
+        r = await c.post(endpoint, headers=headers(new["token"]), json=request)
+        assert r.json()["result"]["isError"]
+        r = await c.get(
+            "/client/connection?knowledge_path=acme-travel", headers=headers(new["token"])
+        )
+        assert r.status_code == 403
+        await login(c, "qa_viewer")
+        assert [r["name"] for r in (await c.get("/api/admin/companies")).json()["companies"]] == [
+            "acme-travel"
+        ]
+        assert (
+            await c.get("/api/admin/overview", headers={"X-Knowledge-Path": "personal"})
+        ).status_code == 403
 
 
 def test_company_models_secrets_and_revision_independent(tmp_path, monkeypatch):
@@ -236,7 +236,7 @@ def test_personal_sync_rejects_foreign_namespace(tmp_path):
 def test_legacy_key_migrates_only_to_original_company(accounts):
     from devpilot.auth.store import AuthStore
 
-    s, a, b = accounts
+    s, a, _b = accounts
     key = s.store.create_key({"id": a, "username": "qa_admin", "role": "admin"}, "legacy")
     with s.store.db() as db:
         db.execute("ALTER TABLE api_keys DROP COLUMN company")

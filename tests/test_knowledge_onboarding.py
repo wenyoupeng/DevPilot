@@ -34,120 +34,119 @@ async def test_plain_nested_markdown_pipeline_and_actionable_errors(accounts, tm
     source = tmp_path / "source"
     source.mkdir()
     info = s.store.company("qa_admin", COMPANY)
-    async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
-        ) as c:
-            p = decode(await call(c, "kb_preview_save", {"path": path, "content": raw}, key))
-            assert (
-                p["normalized"]
-                and "type: requirement" in p["content"]
-                and "保留原始需求正文。" in p["content"]
-            )
-            assert "\r" not in p["content"] and p["knowledge_path"] == COMPANY
-            args = {"path": path, "content": p["content"], "preview_id": p["preview_id"]}
-            queued = decode(await call(c, "kb_save", args, key))
-            assert decode(await call(c, "kb_save", dict(args, content=raw), key)) == queued
-            changed = await call(c, "kb_save", dict(args, content=p["content"] + "tampered"), key)
-            assert (
-                changed["result"]["isError"]
-                and "预览不一致" in changed["result"]["content"][0]["text"]
-            )
-            for bad_path, bad_body, message in [
-                ("项目/finance/任意目录/x.md", "# test", "目标目录不支持"),
-                ("项目/missing/需求规格/x.md", "# test", "未登记"),
-                ("项目/finance/需求规格/" + "a" * 100 + "/" + ("b" * 100) + ".md", "# test", "200"),
-                ("项目/finance/需求规格/x.md", "---\ntype: bug\n---\n# test", "不一致"),
-                ("项目/finance/需求规格/x.md", "# test\npassword=ActualSecretValue12345", "凭据"),
-                ("项目/finance/需求规格/x.md", "# test\n" + "kbm_" + "Z" * 43, "凭据"),
-                ("共享知识/" + "kbm_" + "Z" * 43 + ".md", "# test", "凭据"),
-                (
-                    "项目/finance/故障案例/x.md",
-                    "---\ntype: bug\nstatus: investigating\n---\n# unfinished",
-                    "案例标题",
-                ),
-            ]:
-                failed = await call(
-                    c,
-                    "kb_preview_save",
-                    {"knowledge_path": COMPANY, "path": bad_path, "content": bad_body},
-                    key,
-                )
-                assert failed["result"]["isError"]
-                text = failed["result"]["content"][0]["text"]
-                assert (
-                    text != "Error executing tool kb_preview_save"
-                    and message in text
-                    and "ActualSecretValue12345" not in text
-                )
-            override = await call(
+    async with (
+        s.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c,
+    ):
+        p = decode(await call(c, "kb_preview_save", {"path": path, "content": raw}, key))
+        assert (
+            p["normalized"]
+            and "type: requirement" in p["content"]
+            and "保留原始需求正文。" in p["content"]
+        )
+        assert "\r" not in p["content"] and p["knowledge_path"] == COMPANY
+        args = {"path": path, "content": p["content"], "preview_id": p["preview_id"]}
+        queued = decode(await call(c, "kb_save", args, key))
+        assert decode(await call(c, "kb_save", dict(args, content=raw), key)) == queued
+        changed = await call(c, "kb_save", dict(args, content=p["content"] + "tampered"), key)
+        assert (
+            changed["result"]["isError"] and "预览不一致" in changed["result"]["content"][0]["text"]
+        )
+        for bad_path, bad_body, message in [
+            ("项目/finance/任意目录/x.md", "# test", "目标目录不支持"),
+            ("项目/missing/需求规格/x.md", "# test", "未登记"),
+            ("项目/finance/需求规格/" + "a" * 100 + "/" + ("b" * 100) + ".md", "# test", "200"),
+            ("项目/finance/需求规格/x.md", "---\ntype: bug\n---\n# test", "不一致"),
+            ("项目/finance/需求规格/x.md", "# test\npassword=ActualSecretValue12345", "凭据"),
+            ("项目/finance/需求规格/x.md", "# test\n" + "kbm_" + "Z" * 43, "凭据"),
+            ("共享知识/" + "kbm_" + "Z" * 43 + ".md", "# test", "凭据"),
+            (
+                "项目/finance/故障案例/x.md",
+                "---\ntype: bug\nstatus: investigating\n---\n# unfinished",
+                "案例标题",
+            ),
+        ]:
+            failed = await call(
                 c,
                 "kb_preview_save",
-                {"knowledge_path": "personal", "path": path, "content": raw},
+                {"knowledge_path": COMPANY, "path": bad_path, "content": bad_body},
                 key,
             )
+            assert failed["result"]["isError"]
+            text = failed["result"]["content"][0]["text"]
             assert (
-                override["result"]["isError"]
-                and "Key 不属于此公司" in override["result"]["content"][0]["text"]
+                text != "Error executing tool kb_preview_save"
+                and message in text
+                and "ActualSecretValue12345" not in text
             )
-            shared = decode(
-                await call(
-                    c,
-                    "kb_preview_save",
-                    {
-                        "path": "共享知识/接口/团队规范.md",
-                        "content": "# 团队规范\n记录公共接口约定。",
-                    },
-                    key,
-                )
+        override = await call(
+            c,
+            "kb_preview_save",
+            {"knowledge_path": "personal", "path": path, "content": raw},
+            key,
+        )
+        assert (
+            override["result"]["isError"]
+            and "Key 不属于此公司" in override["result"]["content"][0]["text"]
+        )
+        shared = decode(
+            await call(
+                c,
+                "kb_preview_save",
+                {
+                    "path": "共享知识/接口/团队规范.md",
+                    "content": "# 团队规范\n记录公共接口约定。",
+                },
+                key,
             )
-            decode(
-                await call(
-                    c,
-                    "kb_save",
-                    {
-                        "path": shared["path"],
-                        "content": shared["content"],
-                        "preview_id": shared["preview_id"],
-                    },
-                    key,
-                )
+        )
+        decode(
+            await call(
+                c,
+                "kb_save",
+                {
+                    "path": shared["path"],
+                    "content": shared["content"],
+                    "preview_id": shared["preview_id"],
+                },
+                key,
             )
-            status = run(
-                source,
-                s.kb.root,
-                s.inbox.root / COMPANY,
-                tmp_path / "bridge",
-                tmp_path / "status.json",
-                info,
+        )
+        status = run(
+            source,
+            s.kb.root,
+            s.inbox.root / COMPANY,
+            tmp_path / "bridge",
+            tmp_path / "status.json",
+            info,
+        )
+        assert status["imported_notes"] == 2 and status["rejected_queue_entries"] == 0
+        assert (await call(c, "kb_read", {"path": path}, key))["result"]["isError"]
+        for candidate in (p, shared):
+            detail = reviews.detail(s.tenants, "qa_admin", COMPANY, candidate["preview_id"])
+            assert detail["mode"] == "create" and not detail["stale"]
+            reviews.decide(
+                s.tenants,
+                "qa_admin",
+                COMPANY,
+                candidate["preview_id"],
+                "approve",
+                detail["proposal_sha256"],
+                "",
             )
-            assert status["imported_notes"] == 2 and status["rejected_queue_entries"] == 0
-            assert (await call(c, "kb_read", {"path": path}, key))["result"]["isError"]
-            for candidate in (p, shared):
-                detail = reviews.detail(s.tenants, "qa_admin", COMPANY, candidate["preview_id"])
-                assert detail["mode"] == "create" and not detail["stale"]
-                reviews.decide(
-                    s.tenants,
-                    "qa_admin",
-                    COMPANY,
-                    candidate["preview_id"],
-                    "approve",
-                    detail["proposal_sha256"],
-                    "",
-                )
-            run(
-                source,
-                s.kb.root,
-                s.inbox.root / COMPANY,
-                tmp_path / "bridge",
-                tmp_path / "status.json",
-                info,
-            )
-            read = decode(await call(c, "kb_read", {"path": path}, key))
-            assert read["sha256"] == hashlib.sha256(p["content"].encode()).hexdigest()
-            assert decode(
-                await call(c, "kb_search", {"project": "finance", "query": "保留原始需求正文"}, key)
-            )["matches"]
+        run(
+            source,
+            s.kb.root,
+            s.inbox.root / COMPANY,
+            tmp_path / "bridge",
+            tmp_path / "status.json",
+            info,
+        )
+        read = decode(await call(c, "kb_read", {"path": path}, key))
+        assert read["sha256"] == hashlib.sha256(p["content"].encode()).hexdigest()
+        assert decode(
+            await call(c, "kb_search", {"project": "finance", "query": "保留原始需求正文"}, key)
+        )["matches"]
 
 
 def test_investigation_and_midnight_receipt_are_truthful(accounts, monkeypatch):
@@ -313,7 +312,7 @@ def test_review_conflicts_and_rejection_preserve_source(
     accounts, tmp_path, decision, conflict, status
 ):
     s, _, _ = accounts
-    source, path, old, new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
+    source, path, _old, _new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
     data = reviews.detail(s.tenants, "qa_admin", COMPANY, p["preview_id"])
     reviews.decide(
         s.tenants,
@@ -418,7 +417,7 @@ def test_review_source_replaced_before_history_crash_recovers(accounts, tmp_path
 
 def test_review_validation_failure_has_terminal_status(accounts, tmp_path):
     s, _, _ = accounts
-    source, path, old, new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
+    source, path, old, _new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
     data = reviews.detail(s.tenants, "qa_admin", COMPANY, p["preview_id"])
     reviews.decide(
         s.tenants,
@@ -442,7 +441,7 @@ def test_review_validation_failure_has_terminal_status(accounts, tmp_path):
 
 def test_bad_backup_is_terminal_and_never_overwrites(accounts, tmp_path):
     s, _, _ = accounts
-    source, path, old, new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
+    source, path, old, _new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
     data = reviews.detail(s.tenants, "qa_admin", COMPANY, p["preview_id"])
     d = reviews.decide(
         s.tenants,
@@ -467,7 +466,7 @@ def test_history_integrity_failure_retains_applied_status_and_deleted_draft(
     from devpilot.knowledge.core import Knowledge
 
     s, _, _ = accounts
-    source, path, old, new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
+    source, path, _old, new, p, info, bridge, statusfile = prepare_proposal(s, tmp_path)
     data = reviews.detail(s.tenants, "qa_admin", COMPANY, p["preview_id"])
     reviews.decide(
         s.tenants,
