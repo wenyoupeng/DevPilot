@@ -43,30 +43,35 @@ def file_path(value):
     return value
 
 
+def _normalize_item(item, seen):
+    if not isinstance(item, dict):
+        raise ValueError("文件需要路径和内容")
+    path = file_path(item.get("path"))
+    if path.casefold() in seen:
+        raise ValueError("包内存在重复文件路径")
+    seen.add(path.casefold())
+    if isinstance(item.get("text"), str) and "data" not in item:
+        raw = item["text"].encode("utf-8")
+        if len(raw) > MAX_TEXT:
+            raise ValueError("单个编辑文本不能超过256 KiB")
+    elif isinstance(item.get("data"), str) and "text" not in item:
+        if len(item["data"]) > (MAX_TOTAL * 4 // 3 + 4):
+            raise ValueError("文件过大")
+        try:
+            raw = base64.b64decode(item["data"], validate=True)
+        except (ValueError, TypeError):
+            raise ValueError("无效的文件编码") from None
+    else:
+        raise ValueError("文件需要 text 或 base64 data，不能同时提供")
+    return path, raw
+
+
 def normalize_files(files):
     if not isinstance(files, list) or not 1 <= len(files) <= MAX_FILES:
         raise ValueError("技能包需要1至300个文件")
     seen, result, total = set(), [], 0
     for item in files:
-        if not isinstance(item, dict):
-            raise ValueError("文件需要路径和内容")
-        path = file_path(item.get("path"))
-        if path.casefold() in seen:
-            raise ValueError("包内存在重复文件路径")
-        seen.add(path.casefold())
-        if isinstance(item.get("text"), str) and "data" not in item:
-            raw = item["text"].encode("utf-8")
-            if len(raw) > MAX_TEXT:
-                raise ValueError("单个编辑文本不能超过256 KiB")
-        elif isinstance(item.get("data"), str) and "text" not in item:
-            if len(item["data"]) > (MAX_TOTAL * 4 // 3 + 4):
-                raise ValueError("文件过大")
-            try:
-                raw = base64.b64decode(item["data"], validate=True)
-            except (ValueError, TypeError):
-                raise ValueError("无效的文件编码") from None
-        else:
-            raise ValueError("文件需要 text 或 base64 data，不能同时提供")
+        path, raw = _normalize_item(item, seen)
         total += len(raw)
         if total > MAX_TOTAL:
             raise ValueError("技能包解压后不能超过30 MiB")
@@ -203,6 +208,53 @@ def frontmatter(text):
     return value, text[match.end() :]
 
 
+def _link_warnings(snapshot_files):
+    warnings = []
+    paths = {f["path"] for f in snapshot_files}
+    for path, raw in iter_files(snapshot_files):
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeError:
+            continue
+        if path.endswith(".md"):
+            for target in re.findall(r"\]\(([^\s)#]+)(?:#[^\s)]*)?\)", content):
+                if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
+                    continue
+                from posixpath import normpath
+                from urllib.parse import unquote
+
+                ref = normpath(str(PurePosixPath(path).parent / unquote(target)))
+                if ref not in paths:
+                    warnings.append(path + " 引用了包外或不存在的文件：" + target)
+    return warnings
+
+
+def _skill_meta_errors(meta, body, slug):
+    errors = []
+    if meta.get("name") != slug:
+        errors.append("SKILL.md 的 name 应填写为：" + slug + "；可点击“修复入口标识”")
+    if (
+        not isinstance(meta.get("description"), str)
+        or not 1 <= len(meta["description"].strip()) <= 1024
+    ):
+        errors.append("description 需要1至1024个字符，描述用途及触发场景")
+    if not body.strip():
+        errors.append("SKILL.md 缺少操作说明")
+    if "compatibility" in meta and (
+        not isinstance(meta["compatibility"], str) or not 1 <= len(meta["compatibility"]) <= 500
+    ):
+        errors.append("compatibility 需要1至500个字符")
+    for field in ("license", "allowed-tools"):
+        if field in meta and not isinstance(meta[field], str):
+            errors.append(field + " 必须为字符串")
+    if "metadata" in meta and (
+        not isinstance(meta["metadata"], dict)
+        or not all(isinstance(k, str) and isinstance(v, str) for k, v in meta["metadata"].items())
+    ):
+        errors.append("metadata 必须是字符串到字符串的映射")
+    return errors
+
+
 def validate(snapshot):
     errors, warnings = credential_errors(snapshot), []
     files = {f["path"]: f for f in snapshot["files"]}
@@ -216,32 +268,7 @@ def validate(snapshot):
             raise ValueError("入口文档需为非空 UTF-8 文本且不超过256 KiB")
         if snapshot["kind"] == "skill":
             meta, body = frontmatter(text)
-            if meta.get("name") != snapshot["slug"]:
-                errors.append(
-                    "SKILL.md 的 name 应填写为：" + snapshot["slug"] + "；可点击“修复入口标识”"
-                )
-            if (
-                not isinstance(meta.get("description"), str)
-                or not 1 <= len(meta["description"].strip()) <= 1024
-            ):
-                errors.append("description 需要1至1024个字符，描述用途及触发场景")
-            if not body.strip():
-                errors.append("SKILL.md 缺少操作说明")
-            if "compatibility" in meta and (
-                not isinstance(meta["compatibility"], str)
-                or not 1 <= len(meta["compatibility"]) <= 500
-            ):
-                errors.append("compatibility 需要1至500个字符")
-            for field in ("license", "allowed-tools"):
-                if field in meta and not isinstance(meta[field], str):
-                    errors.append(field + " 必须为字符串")
-            if "metadata" in meta and (
-                not isinstance(meta["metadata"], dict)
-                or not all(
-                    isinstance(k, str) and isinstance(v, str) for k, v in meta["metadata"].items()
-                )
-            ):
-                errors.append("metadata 必须是字符串到字符串的映射")
+            errors.extend(_skill_meta_errors(meta, body, snapshot["slug"]))
         else:
             for section in ("输入", "步骤", "输出", "验收"):
                 if section not in text:
@@ -250,21 +277,7 @@ def validate(snapshot):
         errors.append("缺少入口文件 " + entry)
     except (ValueError, UnicodeError) as exc:
         errors.append(str(exc))
-    for path, raw in iter_files(snapshot["files"]):
-        try:
-            content = raw.decode("utf-8")
-        except UnicodeError:
-            continue
-        if path.endswith(".md"):
-            for target in re.findall(r"\]\(([^\s)#]+)(?:#[^\s)]*)?\)", content):
-                if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target) or target.startswith("#"):
-                    continue
-                from posixpath import normpath
-                from urllib.parse import unquote
-
-                ref = normpath(str(PurePosixPath(path).parent / unquote(target)))
-                if ref not in files:
-                    warnings.append(path + " 引用了包外或不存在的文件：" + target)
+    warnings.extend(_link_warnings(snapshot["files"]))
     if any(p.startswith("scripts/") for p in files):
         warnings.append("脚本未经平台执行验证；请在本地核对依赖、权限与结果")
     return {
