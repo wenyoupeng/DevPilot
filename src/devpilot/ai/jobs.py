@@ -1,5 +1,6 @@
 """Bounded account-owned AI jobs; separate from the authentication database."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -26,6 +27,192 @@ from devpilot.ai.providers import (
 from devpilot.config import setting
 
 MODEL = DEFAULTS["magpie_model"]
+
+
+def _store_credentials(db, company, credentials):
+    from devpilot.ai.credentials import encrypt
+
+    for provider, (supplied, clear) in credentials.items():
+        if type(clear) is not bool or (clear and supplied):
+            raise ValueError("不能同时保存与清除 API Key")
+        if supplied is not None and not isinstance(supplied, str):
+            raise ValueError("API Key 格式无效")
+        if supplied:
+            encrypted = encrypt(supplied, minimum=1 if provider == "magpie" else 8)
+            if provider == "magpie":
+                db.execute(
+                    "INSERT INTO ai_secrets VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",
+                    (provider, encrypted, secrets.token_hex(16)),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO company_secrets VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",
+                    (company, provider, encrypted, secrets.token_hex(16)),
+                )
+        elif clear:
+            if provider == "magpie":
+                db.execute("DELETE FROM ai_secrets WHERE provider='magpie'")
+            else:
+                db.execute(
+                    "DELETE FROM company_secrets WHERE company=? AND provider=?",
+                    (company, provider),
+                )
+
+
+def _key_exists(db, company, provider):
+    if provider == "magpie":
+        return db.execute("SELECT 1 FROM ai_secrets WHERE provider='magpie'").fetchone()
+    return db.execute(
+        "SELECT 1 FROM company_secrets WHERE company=? AND provider=?",
+        (company, provider),
+    ).fetchone()
+
+
+def _migrate_company_row(value):
+    changed = False
+    for key in GLOBAL_KEYS:
+        if key in value:
+            value.pop(key)
+            changed = True
+    model = value.get("magpie_model")
+    valid = isinstance(model, str) and re.fullmatch(MODEL_ID_PATTERN, model)
+    if "magpie_models" not in value:
+        value["magpie_models"] = [model if valid else DEFAULTS["magpie_model"]]
+        changed = True
+    if model is not None and not valid:
+        value["magpie_model"] = value["magpie_models"][0]
+        changed = True
+    return value, changed
+
+
+def _check_submit_quota(db, owner, now):
+    pages = (
+        db.execute("PRAGMA page_count").fetchone()[0]
+        - db.execute("PRAGMA freelist_count").fetchone()[0]
+    )
+    if pages * db.execute("PRAGMA page_size").fetchone()[0] > 320 * 1024 * 1024:
+        raise ValueError("AI 历史存储接近上限，请等待历史过期或联系管理员")
+    # 评测等内部账号可通过 KB_AI_UNLIMITED_OWNERS 声明豁免配额（逗号分隔用户名）；
+    # 输入校验与 1500 条历史硬上限仍然生效。
+    unlimited = owner in {
+        x.strip() for x in os.environ.get("KB_AI_UNLIMITED_OWNERS", "").split(",") if x.strip()
+    }
+    if db.execute("SELECT count(*) FROM jobs").fetchone()[0] >= 1500:
+        raise ValueError("任务历史已满，请稍后重试")
+    if unlimited:
+        return
+    if db.execute("SELECT count(*) FROM jobs WHERE created>?", (now - 86400,)).fetchone()[0] >= 50:
+        raise ValueError("今天的 AI 任务已达到 50 次上限")
+    if (
+        db.execute(
+            "SELECT count(*) FROM jobs WHERE owner=? AND created>?", (owner, now - 60)
+        ).fetchone()[0]
+        >= 3
+    ):
+        raise ValueError("每个账号每分钟最多提交 3 个任务")
+    if (
+        db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
+        >= 10
+    ):
+        raise ValueError("任务队列已满，请稍后重试")
+    if (
+        db.execute(
+            "SELECT count(*) FROM jobs WHERE owner=? AND status IN ('queued','running')",
+            (owner,),
+        ).fetchone()[0]
+        >= 2
+    ):
+        raise ValueError("你的待处理任务已达到上限，请等待完成")
+
+
+def _conversation_context(db, conversation_id, owner, source):
+    context = []
+    for row in reversed(
+        db.execute(
+            "SELECT question,work_notes,result FROM jobs WHERE conversation_id=? AND owner=? AND source=? AND status='done' ORDER BY created DESC LIMIT 12",
+            (conversation_id, owner, source),
+        ).fetchall()
+    ):
+        answer = json.loads(row["result"] or "{}")
+        context.append(
+            {
+                "question": row["question"],
+                "work_notes": row["work_notes"],
+                "answer": answer.get("markdown", "")[:8000],
+                "notice": "历史模型回答仅帮助理解指代，不是事实来源；必须重新检索核实",
+            }
+        )
+    while len(json.dumps(context, ensure_ascii=False)) > 32000:
+        context.pop(0)
+    return context
+
+
+def _validate_report_dates(kind, start_date, end_date):
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_date) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}", end_date
+        ):
+            raise ValueError("Noncanonical date")
+        start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    except ValueError:
+        raise ValueError("请使用 YYYY-MM-DD 日期") from None
+    if (end - start).days < 0 or (end - start).days > (0 if kind == "daily" else 6):
+        raise ValueError("日报请选择同一天，周报请选择不超过 7 天的范围")
+
+
+def _validate_submit(
+    owner,
+    kind,
+    question,
+    start_date,
+    end_date,
+    work_notes,
+    conversation_id,
+    request_id,
+    source,
+    expected_config_revision,
+    model,
+):
+    if source not in ("chat", "eval", "skill_factory"):
+        raise ValueError("无效任务来源")
+    if not isinstance(expected_config_revision, str) or (
+        expected_config_revision and not re.fullmatch("[a-f0-9]{64}", expected_config_revision)
+    ):
+        raise ValueError("无效模型配置版本")
+    if not isinstance(owner, str) or not re.fullmatch("[a-z0-9_.-]{3,48}", owner):
+        raise ValueError("需要有效的登录账号")
+    if kind not in {"ask", "ask_agent", "daily", "weekly", "skill_factory"}:
+        raise ValueError("不支持的任务类型")
+    if (kind == "skill_factory") != (source == "skill_factory"):
+        raise ValueError("工厂任务必须使用独立来源")
+    if not all(isinstance(x, str) for x in [question, start_date, end_date, work_notes]):
+        raise ValueError("任务参数必须是文字")
+    question, work_notes = question.strip(), work_notes.strip()
+    if (
+        len(question) > 2000
+        or len(work_notes) > (120000 if kind == "skill_factory" else 12000)
+        or (kind in ("ask", "ask_agent", "skill_factory") and not question)
+    ):
+        raise ValueError("问题限 2,000 字，工作记录限 12,000 字")
+    if kind in ("daily", "weekly"):
+        _validate_report_dates(kind, start_date, end_date)
+    else:
+        start_date = end_date = ""
+    if not isinstance(conversation_id, str) or (
+        conversation_id and not re.fullmatch("[a-f0-9]{32}", conversation_id)
+    ):
+        raise ValueError("无效会话编号")
+    if not isinstance(request_id, str) or (
+        request_id and not re.fullmatch("[a-zA-Z0-9_-]{8,80}", request_id)
+    ):
+        raise ValueError("无效请求编号")
+    if (
+        not isinstance(model, str)
+        or len(model) > 200
+        or (model and not re.fullmatch(MODEL_ID_PATTERN, model))
+    ):
+        raise ValueError("无效模型选择")
+    return question, work_notes, start_date, end_date
 
 
 class Jobs:
@@ -79,70 +266,8 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS company_retrieval(company TEXT PRIMARY KEY,value TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS ai_migrations(id INTEGER PRIMARY KEY);
             """)
-            if not db.execute("SELECT 1 FROM ai_migrations WHERE id=1").fetchone():
-                db.execute(
-                    "INSERT OR IGNORE INTO company_settings SELECT 'acme-travel',value FROM settings WHERE id=1"
-                )
-                db.execute(
-                    "INSERT OR IGNORE INTO company_secrets SELECT 'acme-travel',provider,ciphertext,revision FROM ai_secrets"
-                )
-                db.execute(
-                    "INSERT OR IGNORE INTO company_catalog SELECT 'acme-travel',provider,value,updated FROM model_catalog"
-                )
-                db.execute("INSERT INTO ai_migrations VALUES(1)")
-            if not db.execute("SELECT 1 FROM ai_migrations WHERE id=2").fetchone():
-                # 网关连接方式迁移为部署级全局配置（沿用遗留 settings/ai_secrets 表）；
-                # 各公司原 magpie_model 变成本公司白名单唯一项与默认模型。
-                rows = db.execute("SELECT company,value FROM company_settings").fetchall()
-                conn = {}
-                for row in sorted(rows, key=lambda r: 0 if r["company"] == "acme-travel" else 1):
-                    try:
-                        data = json.loads(row["value"])
-                    except ValueError:
-                        continue
-                    for key in GLOBAL_KEYS:
-                        if key not in conn and isinstance(data.get(key), str) and data[key]:
-                            conn[key] = data[key]
-                try:
-                    conn = global_settings(conn)
-                except ValueError:
-                    conn = {}
-                db.execute(
-                    "INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-                    (json.dumps(conn, ensure_ascii=False),),
-                )
-                secret = db.execute(
-                    "SELECT ciphertext,revision FROM company_secrets WHERE provider='magpie' ORDER BY company!='acme-travel' LIMIT 1"
-                ).fetchone()
-                if secret:
-                    db.execute(
-                        "INSERT OR IGNORE INTO ai_secrets VALUES('magpie',?,?)",
-                        (secret["ciphertext"], secret["revision"]),
-                    )
-                for row in rows:
-                    try:
-                        value = json.loads(row["value"])
-                    except ValueError:
-                        continue
-                    changed = False
-                    for key in GLOBAL_KEYS:
-                        if key in value:
-                            value.pop(key)
-                            changed = True
-                    model = value.get("magpie_model")
-                    valid = isinstance(model, str) and re.fullmatch(MODEL_ID_PATTERN, model)
-                    if "magpie_models" not in value:
-                        value["magpie_models"] = [model if valid else DEFAULTS["magpie_model"]]
-                        changed = True
-                    if model is not None and not valid:
-                        value["magpie_model"] = value["magpie_models"][0]
-                        changed = True
-                    if changed:
-                        db.execute(
-                            "UPDATE company_settings SET value=? WHERE company=?",
-                            (json.dumps(value, ensure_ascii=False), row["company"]),
-                        )
-                db.execute("INSERT INTO ai_migrations VALUES(2)")
+            self._migrate_v1(db)
+            self._migrate_v2(db)
             if "deleted_at" not in {
                 row[1] for row in db.execute("PRAGMA table_info(conversations)")
             }:
@@ -234,6 +359,108 @@ class Jobs:
         if entries != expected:
             raise ValueError("Unexpected queue ACL principals or permissions")
 
+    def _migrate_v1(self, db):
+        if db.execute("SELECT 1 FROM ai_migrations WHERE id=1").fetchone():
+            return
+        db.execute(
+            "INSERT OR IGNORE INTO company_settings SELECT 'acme-travel',value FROM settings WHERE id=1"
+        )
+        db.execute(
+            "INSERT OR IGNORE INTO company_secrets SELECT 'acme-travel',provider,ciphertext,revision FROM ai_secrets"
+        )
+        db.execute(
+            "INSERT OR IGNORE INTO company_catalog SELECT 'acme-travel',provider,value,updated FROM model_catalog"
+        )
+        db.execute("INSERT INTO ai_migrations VALUES(1)")
+
+    def _migrate_v2(self, db):
+        if db.execute("SELECT 1 FROM ai_migrations WHERE id=2").fetchone():
+            return
+        # 网关连接方式迁移为部署级全局配置（沿用遗留 settings/ai_secrets 表）；
+        # 各公司原 magpie_model 变成本公司白名单唯一项与默认模型。
+        rows = db.execute("SELECT company,value FROM company_settings").fetchall()
+        conn = {}
+        for row in sorted(rows, key=lambda r: 0 if r["company"] == "acme-travel" else 1):
+            try:
+                data = json.loads(row["value"])
+            except ValueError:
+                continue
+            for key in GLOBAL_KEYS:
+                if key not in conn and isinstance(data.get(key), str) and data[key]:
+                    conn[key] = data[key]
+        try:
+            conn = global_settings(conn)
+        except ValueError:
+            conn = {}
+        db.execute(
+            "INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+            (json.dumps(conn, ensure_ascii=False),),
+        )
+        secret = db.execute(
+            "SELECT ciphertext,revision FROM company_secrets WHERE provider='magpie' ORDER BY company!='acme-travel' LIMIT 1"
+        ).fetchone()
+        if secret:
+            db.execute(
+                "INSERT OR IGNORE INTO ai_secrets VALUES('magpie',?,?)",
+                (secret["ciphertext"], secret["revision"]),
+            )
+        for row in rows:
+            try:
+                value = json.loads(row["value"])
+            except ValueError:
+                continue
+            value, changed = _migrate_company_row(value)
+            if changed:
+                db.execute(
+                    "UPDATE company_settings SET value=? WHERE company=?",
+                    (json.dumps(value, ensure_ascii=False), row["company"]),
+                )
+        db.execute("INSERT INTO ai_migrations VALUES(2)")
+
+    def _dedup_submit(self, db, owner, request_id, company, source, access, legacy_scope_allowed):
+        old = db.execute(
+            "SELECT id,conversation_id,status,source,config,access_scope FROM jobs WHERE owner=? AND request_id=?",
+            (owner, request_id),
+        ).fetchone()
+        if not old:
+            return None
+        self._conversation(db, owner, old["conversation_id"], company)
+        if old["source"] != source:
+            raise ValueError("请求编号的任务来源不匹配")
+        if old["access_scope"] != access and not (not old["access_scope"] and legacy_scope_allowed):
+            raise ValueError("公司项目配置已变化，请新建会话")
+        snapshot = normalize_legacy(json.loads(old["config"] or "{}"))
+        provider = snapshot.get("provider", "magpie")
+        return {
+            "job_id": old["id"],
+            "conversation_id": old["conversation_id"],
+            "status": old["status"],
+            "provider": provider,
+            "model": snapshot.get(provider + "_model", MODEL),
+            "config_revision": snapshot.get("config_revision"),
+        }
+
+    def _select_config(self, db, company, expected_config_revision, model):
+        selected_config = self._settings(db, company)
+        public = self._public_settings(db, company)
+        if expected_config_revision and expected_config_revision != public["config_revision"]:
+            raise ValueError("模型配置已变化，请重新启动整次评测，避免混用引擎")
+        if not public["configured"]:
+            raise ValueError("请先配置当前公司的模型")
+        selected_config["config_revision"] = public["config_revision"]
+        if selected_config["provider"] in ("deepseek", "zhipu", "custom", "magpie"):
+            if not public[selected_config["provider"] + "_key_configured"]:
+                raise ValueError("请先在模型配置保存所选引擎的 API Key")
+            selected_config["credential_revision"] = public["credential_revision"]
+        if model:
+            if selected_config["provider"] != "magpie":
+                raise ValueError("当前引擎未启用模型白名单，不能指定模型")
+            if model not in selected_config["magpie_models"]:
+                raise ValueError("所选模型不在启用白名单中，请联系管理员添加")
+            selected_config["magpie_model"] = model
+        selected_config.pop("magpie_models", None)
+        return selected_config
+
     def submit(
         self,
         owner,
@@ -250,54 +477,19 @@ class Jobs:
         access_scope=None,
         model="",
     ):
-        if source not in ("chat", "eval", "skill_factory"):
-            raise ValueError("无效任务来源")
-        if not isinstance(expected_config_revision, str) or (
-            expected_config_revision and not re.fullmatch("[a-f0-9]{64}", expected_config_revision)
-        ):
-            raise ValueError("无效模型配置版本")
-        if not isinstance(owner, str) or not re.fullmatch("[a-z0-9_.-]{3,48}", owner):
-            raise ValueError("需要有效的登录账号")
-        if kind not in {"ask", "ask_agent", "daily", "weekly", "skill_factory"}:
-            raise ValueError("不支持的任务类型")
-        if (kind == "skill_factory") != (source == "skill_factory"):
-            raise ValueError("工厂任务必须使用独立来源")
-        if not all(isinstance(x, str) for x in [question, start_date, end_date, work_notes]):
-            raise ValueError("任务参数必须是文字")
-        question, work_notes = question.strip(), work_notes.strip()
-        if (
-            len(question) > 2000
-            or len(work_notes) > (120000 if kind == "skill_factory" else 12000)
-            or (kind in ("ask", "ask_agent", "skill_factory") and not question)
-        ):
-            raise ValueError("问题限 2,000 字，工作记录限 12,000 字")
-        if kind in ("daily", "weekly"):
-            try:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_date) or not re.fullmatch(
-                    r"\d{4}-\d{2}-\d{2}", end_date
-                ):
-                    raise ValueError("Noncanonical date")
-                start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
-            except ValueError:
-                raise ValueError("请使用 YYYY-MM-DD 日期") from None
-            if (end - start).days < 0 or (end - start).days > (0 if kind == "daily" else 6):
-                raise ValueError("日报请选择同一天，周报请选择不超过 7 天的范围")
-        else:
-            start_date = end_date = ""
-        if not isinstance(conversation_id, str) or (
-            conversation_id and not re.fullmatch("[a-f0-9]{32}", conversation_id)
-        ):
-            raise ValueError("无效会话编号")
-        if not isinstance(request_id, str) or (
-            request_id and not re.fullmatch("[a-zA-Z0-9_-]{8,80}", request_id)
-        ):
-            raise ValueError("无效请求编号")
-        if (
-            not isinstance(model, str)
-            or len(model) > 200
-            or (model and not re.fullmatch(MODEL_ID_PATTERN, model))
-        ):
-            raise ValueError("无效模型选择")
+        question, work_notes, start_date, end_date = _validate_submit(
+            owner,
+            kind,
+            question,
+            start_date,
+            end_date,
+            work_notes,
+            conversation_id,
+            request_id,
+            source,
+            expected_config_revision,
+            model,
+        )
         from devpilot.knowledge.tenants import segment
 
         segment(company)
@@ -312,28 +504,11 @@ class Jobs:
             db.execute("BEGIN IMMEDIATE")
             self._cleanup(db, now)
             if request_id:
-                old = db.execute(
-                    "SELECT id,conversation_id,status,source,config,access_scope FROM jobs WHERE owner=? AND request_id=?",
-                    (owner, request_id),
-                ).fetchone()
-                if old:
-                    self._conversation(db, owner, old["conversation_id"], company)
-                    if old["source"] != source:
-                        raise ValueError("请求编号的任务来源不匹配")
-                    if old["access_scope"] != access and not (
-                        not old["access_scope"] and legacy_scope_allowed
-                    ):
-                        raise ValueError("公司项目配置已变化，请新建会话")
-                    snapshot = normalize_legacy(json.loads(old["config"] or "{}"))
-                    provider = snapshot.get("provider", "magpie")
-                    return {
-                        "job_id": old["id"],
-                        "conversation_id": old["conversation_id"],
-                        "status": old["status"],
-                        "provider": provider,
-                        "model": snapshot.get(provider + "_model", MODEL),
-                        "config_revision": snapshot.get("config_revision"),
-                    }
+                reused = self._dedup_submit(
+                    db, owner, request_id, company, source, access, legacy_scope_allowed
+                )
+                if reused is not None:
+                    return reused
             if conversation_id:
                 info = self._conversation(db, owner, conversation_id, company)
                 if info["source"] != source:
@@ -358,87 +533,9 @@ class Jobs:
                     "UPDATE conversations SET company=?,source=? WHERE id=?",
                     (company, source, conversation_id),
                 )
-            context = []
-            for row in reversed(
-                db.execute(
-                    "SELECT question,work_notes,result FROM jobs WHERE conversation_id=? AND owner=? AND source=? AND status='done' ORDER BY created DESC LIMIT 12",
-                    (conversation_id, owner, source),
-                ).fetchall()
-            ):
-                answer = json.loads(row["result"] or "{}")
-                context.append(
-                    {
-                        "question": row["question"],
-                        "work_notes": row["work_notes"],
-                        "answer": answer.get("markdown", "")[:8000],
-                        "notice": "历史模型回答仅帮助理解指代，不是事实来源；必须重新检索核实",
-                    }
-                )
-            while len(json.dumps(context, ensure_ascii=False)) > 32000:
-                context.pop(0)
-            selected_config = self._settings(db, company)
-            public = self._public_settings(db, company)
-            if expected_config_revision and expected_config_revision != public["config_revision"]:
-                raise ValueError("模型配置已变化，请重新启动整次评测，避免混用引擎")
-            if not public["configured"]:
-                raise ValueError("请先配置当前公司的模型")
-            selected_config["config_revision"] = public["config_revision"]
-            if selected_config["provider"] in ("deepseek", "zhipu", "custom", "magpie"):
-                if not public[selected_config["provider"] + "_key_configured"]:
-                    raise ValueError("请先在模型配置保存所选引擎的 API Key")
-                selected_config["credential_revision"] = public["credential_revision"]
-            if model:
-                if selected_config["provider"] != "magpie":
-                    raise ValueError("当前引擎未启用模型白名单，不能指定模型")
-                if model not in selected_config["magpie_models"]:
-                    raise ValueError("所选模型不在启用白名单中，请联系管理员添加")
-                selected_config["magpie_model"] = model
-            selected_config.pop("magpie_models", None)
-            pages = (
-                db.execute("PRAGMA page_count").fetchone()[0]
-                - db.execute("PRAGMA freelist_count").fetchone()[0]
-            )
-            if pages * db.execute("PRAGMA page_size").fetchone()[0] > 320 * 1024 * 1024:
-                raise ValueError("AI 历史存储接近上限，请等待历史过期或联系管理员")
-            # 评测等内部账号可通过 KB_AI_UNLIMITED_OWNERS 声明豁免配额（逗号分隔用户名）；
-            # 输入校验与 1500 条历史硬上限仍然生效。
-            unlimited = owner in {
-                x.strip()
-                for x in os.environ.get("KB_AI_UNLIMITED_OWNERS", "").split(",")
-                if x.strip()
-            }
-            if db.execute("SELECT count(*) FROM jobs").fetchone()[0] >= 1500:
-                raise ValueError("任务历史已满，请稍后重试")
-            if not unlimited:
-                if (
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE created>?", (now - 86400,)
-                    ).fetchone()[0]
-                    >= 50
-                ):
-                    raise ValueError("今天的 AI 任务已达到 50 次上限")
-                if (
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE owner=? AND created>?", (owner, now - 60)
-                    ).fetchone()[0]
-                    >= 3
-                ):
-                    raise ValueError("每个账号每分钟最多提交 3 个任务")
-                if (
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE status IN ('queued','running')"
-                    ).fetchone()[0]
-                    >= 10
-                ):
-                    raise ValueError("任务队列已满，请稍后重试")
-                if (
-                    db.execute(
-                        "SELECT count(*) FROM jobs WHERE owner=? AND status IN ('queued','running')",
-                        (owner,),
-                    ).fetchone()[0]
-                    >= 2
-                ):
-                    raise ValueError("你的待处理任务已达到上限，请等待完成")
+            context = _conversation_context(db, conversation_id, owner, source)
+            selected_config = self._select_config(db, company, expected_config_revision, model)
+            _check_submit_quota(db, owner, now)
             db.execute(
                 "INSERT INTO jobs(id,owner,kind,question,start_date,end_date,work_notes,status,created) "
                 "VALUES(?,?,?,?,?,?,?,'queued',?)",
@@ -465,7 +562,7 @@ class Jobs:
             "status": "queued",
             "provider": selected_config["provider"],
             "model": selected_config[selected_config["provider"] + "_model"],
-            "config_revision": public["config_revision"],
+            "config_revision": selected_config["config_revision"],
             "next_step": "使用 kb_ai_result 查询结果；生成内容是草稿，不会自动保存或推送 Git",
         }
 
@@ -794,12 +891,10 @@ class Jobs:
                         (company, provider),
                     ).fetchone()
                 )
-                try:
+                with contextlib.suppress(Exception):
                     from devpilot.ai.credentials import decrypt
 
                     flags[provider + "_key_hint"] = "…" + decrypt(row["ciphertext"])[-4:]
-                except Exception:
-                    pass
         return dict(
             config,
             **flags,
@@ -842,47 +937,11 @@ class Jobs:
                         "INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
                         (json.dumps(merged_conn, ensure_ascii=False),),
                     )
-                for provider, (supplied, clear) in credentials.items():
-                    if type(clear) is not bool or (clear and supplied):
-                        raise ValueError("不能同时保存与清除 API Key")
-                    if supplied is not None and not isinstance(supplied, str):
-                        raise ValueError("API Key 格式无效")
-                    if supplied:
-                        from devpilot.ai.credentials import encrypt
-
-                        encrypted = encrypt(supplied, minimum=1 if provider == "magpie" else 8)
-                        if provider == "magpie":
-                            db.execute(
-                                "INSERT INTO ai_secrets VALUES(?,?,?) ON CONFLICT(provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",
-                                (provider, encrypted, secrets.token_hex(16)),
-                            )
-                        else:
-                            db.execute(
-                                "INSERT INTO company_secrets VALUES(?,?,?,?) ON CONFLICT(company,provider) DO UPDATE SET ciphertext=excluded.ciphertext,revision=excluded.revision",
-                                (company, provider, encrypted, secrets.token_hex(16)),
-                            )
-                    elif clear:
-                        if provider == "magpie":
-                            db.execute("DELETE FROM ai_secrets WHERE provider='magpie'")
-                        else:
-                            db.execute(
-                                "DELETE FROM company_secrets WHERE company=? AND provider=?",
-                                (company, provider),
-                            )
-                if selected["provider"] in credentials:
-                    if selected["provider"] == "magpie":
-                        exists = db.execute(
-                            "SELECT 1 FROM ai_secrets WHERE provider='magpie'"
-                        ).fetchone()
-                    else:
-                        exists = db.execute(
-                            "SELECT 1 FROM company_secrets WHERE company=? AND provider=?",
-                            (company, selected["provider"]),
-                        ).fetchone()
-                    if not exists:
-                        raise ValueError(
-                            "选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎"
-                        )
+                _store_credentials(db, company, credentials)
+                if selected["provider"] in credentials and not _key_exists(
+                    db, company, selected["provider"]
+                ):
+                    raise ValueError("选择该 API 引擎前请保存对应 API Key；清除时请切换到其他引擎")
                 db.execute(
                     "INSERT INTO company_settings VALUES(?,?) ON CONFLICT(company) DO UPDATE SET value=excluded.value",
                     (
