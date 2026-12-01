@@ -11,7 +11,7 @@ import json
 import secrets
 import subprocess
 import time
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -60,6 +60,35 @@ with store.db() as db:
     db.execute('UPDATE users SET enabled=0 WHERE username=?',(data['username'],))
 print(json.dumps({'disabled':True}))
 """
+
+
+def _await_job(api, active_job):
+    deadline = time.monotonic() + 240
+    last_report = 0
+    while True:
+        result = api("skill-factory/job?id=" + active_job)
+        if result["status"] in ("done", "failed", "cancelled"):
+            return result
+        if time.monotonic() > deadline:
+            raise RuntimeError("真实生成验收超时")
+        if time.monotonic() - last_report > 15:
+            print("真实模型任务：" + result["status"], flush=True)
+            last_report = time.monotonic()
+        time.sleep(2)
+
+
+def _await_push(api, draft):
+    deadline = time.monotonic() + 120
+    while True:
+        current = api("skills/draft?id=" + draft["id"])
+        release = current["releases"][0]
+        if release["status"] == "pushed":
+            return
+        if release["status"] == "failed":
+            raise RuntimeError("Gitee同步失败：" + release["error"])
+        if time.monotonic() > deadline:
+            raise RuntimeError("Gitee推送确认超时")
+        time.sleep(2)
 
 
 def main():
@@ -131,18 +160,7 @@ def main():
             },
         )
         active_job = job["job_id"]
-        deadline = time.monotonic() + 240
-        last_report = 0
-        while True:
-            result = api("skill-factory/job?id=" + active_job)
-            if result["status"] in ("done", "failed", "cancelled"):
-                break
-            if time.monotonic() > deadline:
-                raise RuntimeError("真实生成验收超时")
-            if time.monotonic() - last_report > 15:
-                print("真实模型任务：" + result["status"], flush=True)
-                last_report = time.monotonic()
-            time.sleep(2)
+        result = _await_job(api, active_job)
         if result["status"] != "done":
             raise RuntimeError("真实模型任务未完成：" + str(result.get("error"))[:300])
         if not result["result"].get("changes"):
@@ -166,17 +184,7 @@ def main():
             },
         )
         print("真实生成、明确应用与审核通过；等待私有 Gitee 推送确认。", flush=True)
-        deadline = time.monotonic() + 120
-        while True:
-            current = api("skills/draft?id=" + draft["id"])
-            release = current["releases"][0]
-            if release["status"] == "pushed":
-                break
-            if release["status"] == "failed":
-                raise RuntimeError("Gitee同步失败：" + release["error"])
-            if time.monotonic() > deadline:
-                raise RuntimeError("Gitee推送确认超时")
-            time.sleep(2)
+        _await_push(api, draft)
         key = api("keys", {"name": "skills-live-acceptance"})
         machine = ORIGIN + "/client/skills/" + draft["id"] + "/versions/1/manifest"
         response = client.get(machine, headers={"Authorization": "Bearer " + key["token"]})
@@ -242,12 +250,10 @@ def main():
         print(json.dumps(report, ensure_ascii=False), flush=True)
     finally:
         if active_job:
-            try:
+            with suppress(httpx.HTTPError):
                 client.post(
                     "/api/admin/skill-factory/cancel", headers=headers, json={"job_id": active_job}
                 )
-            except httpx.HTTPError:
-                pass
         client.close()
         if created:
             remote(CLEANUP, {"username": username})
