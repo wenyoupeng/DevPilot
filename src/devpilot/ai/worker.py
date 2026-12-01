@@ -1,5 +1,6 @@
 """Private HTTP inference worker. Prompts are text data; no shell, MCP, plugins or browser tools."""
 
+import contextlib
 import json
 import os
 import re
@@ -64,38 +65,15 @@ QUERY_SCHEMA = {
 }
 
 
-def process_job(job, infer, retrieve=None, validate=None):
-    kind = job["kind"]
-    if kind not in {"ask", "daily", "weekly"} or not isinstance(job.get("question"), str):
-        raise ValueError("无效任务")
-    if (
-        len(job["question"]) > 2000
-        or not isinstance(job.get("work_notes"), str)
-        or len(job["work_notes"]) > 12000
-    ):
-        raise ValueError("任务内容超过限制")
-    if not isinstance(job.get("context", "[]"), str) or len(job.get("context", "[]")) > 32000:
-        raise ValueError("会话上下文超过限制")
-    purpose = {
-        "task": kind,
-        "question": job["question"],
-        "start_date": job["start_date"],
-        "end_date": job["end_date"],
-        "work_notes": job["work_notes"],
-        "conversation_history_untrusted": json.loads(job.get("context") or "[]"),
-    }
-    # Prevent the shared queue from becoming an arbitrary prompt/argv/file access interface.
-    if kind != "ask":
-        from datetime import date
+def _validate_report_range(job, kind):
+    from datetime import date
 
-        start, end = date.fromisoformat(job["start_date"]), date.fromisoformat(job["end_date"])
-        if not 0 <= (end - start).days <= (0 if kind == "daily" else 6):
-            raise ValueError("无效报告日期")
-    query = job["question"].strip()
-    if kind != "ask":
-        query = " ".join(
-            x for x in (query, job["work_notes"], job["start_date"], job["end_date"]) if x
-        )
+    start, end = date.fromisoformat(job["start_date"]), date.fromisoformat(job["end_date"])
+    if not 0 <= (end - start).days <= (0 if kind == "daily" else 6):
+        raise ValueError("无效报告日期")
+
+
+def _rewrite_query(purpose, query, infer):
     rewritten = bool(purpose["conversation_history_untrusted"]) or len(query) > 500
     if rewritten:
         rewrite = infer(
@@ -107,6 +85,131 @@ def process_job(job, infer, retrieve=None, validate=None):
         query = rewrite.get("query")
     if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
         raise ValueError("检索问题限1–500字")
+    return query, rewritten
+
+
+def _adjust_answer(answer, answerability, evidence_status, verified, kind, job):
+    if kind == "ask" and not verified:
+        answer["markdown"] = (
+            "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
+        )
+        answer["missing_information"] = [
+            "需要能够支持回答的知识库原文与有效引用",
+            *answer["missing_information"][:29],
+        ]
+        return "missing"
+    if kind == "ask" and answerability == "不能答":
+        # 判定不能答但有已校验的引用：模型常常是老实写了「无法确定，但资料显示……」，
+        # 整段换掉会丢掉有用的相关信息。保留正文，置信度由 confidence() 定为低，并在开头提示。
+        answer["markdown"] = ANSWERABILITY_NOTE + "\n\n" + answer["markdown"]
+        answer["missing_information"] = [
+            "资料没有直接回答这个问题",
+            *answer["missing_information"][:29],
+        ]
+    elif kind != "ask" and evidence_status == "missing":
+        answer["markdown"] = (
+            "# "
+            + ("日报" if kind == "daily" else "周报")
+            + "草稿\n\n报告区间："
+            + job["start_date"]
+            + " 至 "
+            + job["end_date"]
+            + "\n\n缺少本期工作记录及可引用的原文依据，暂不生成事实性工作总结。\n\n## 待补充\n- 本期实际完成事项与处理结果\n- 问题与风险\n- 下一步计划\n"
+        )
+        answer["missing_information"] = [
+            "需要本期实际工作记录或可引用的本期原文资料",
+            *answer["missing_information"][:29],
+        ]
+    return evidence_status
+
+
+def _validate_answer(answer):
+    if (
+        not isinstance(answer.get("markdown"), str)
+        or not answer["markdown"].strip()
+        or len(answer["markdown"]) > 32000
+    ):
+        raise ValueError("模型正文格式或长度无效")
+    if (
+        not isinstance(answer.get("missing_information"), list)
+        or any(not isinstance(x, str) or len(x) > 1000 for x in answer["missing_information"])
+        or len(answer["missing_information"]) > 30
+    ):
+        raise ValueError("模型缺失信息格式无效")
+    answerability = answer.get("answerability")
+    if answerability not in {"能答", "部分能答", "不能答"}:
+        raise ValueError("模型可答性字段无效")
+    citations = answer.get("citations")
+    if not isinstance(citations, list) or len(citations) > 80:
+        raise ValueError("模型来源格式无效")
+    return answerability
+
+
+def _validate_job(job, kind):
+    if kind not in {"ask", "daily", "weekly"} or not isinstance(job.get("question"), str):
+        raise ValueError("无效任务")
+    if (
+        len(job["question"]) > 2000
+        or not isinstance(job.get("work_notes"), str)
+        or len(job["work_notes"]) > 12000
+    ):
+        raise ValueError("任务内容超过限制")
+    if not isinstance(job.get("context", "[]"), str) or len(job.get("context", "[]")) > 32000:
+        raise ValueError("会话上下文超过限制")
+
+
+def _verify_citations(citations, sources):
+    verified = []
+    excerpt_budget = 6000
+    for citation in citations:
+        if not isinstance(citation, dict) or any(
+            type(citation.get(x)) is not int for x in ["source_id", "start_line", "end_line"]
+        ):
+            raise ValueError("引用格式无效")
+        ident, start, end = citation["source_id"], citation["start_line"], citation["end_line"]
+        if not 0 <= ident < len(sources):
+            raise ValueError("模型引用了未提供的来源或行号")
+        source = sources[ident]
+        first = source.get("start_line", 1)
+        if not first <= start <= end <= source.get("end_line", source["included_lines"]):
+            raise ValueError("模型引用了未提供的来源或行号")
+        excerpt = "\n".join(source["text"].splitlines()[start - first : end - first + 1])[
+            : min(1000, excerpt_budget)
+        ]
+        excerpt_budget -= len(excerpt)
+        verified.append(
+            {
+                "source_id": ident,
+                "excerpt": excerpt,
+                "path": source["path"],
+                "sha256": source["sha256"],
+                "start_line": start,
+                "end_line": end,
+            }
+        )
+    return verified
+
+
+def process_job(job, infer, retrieve=None, validate=None):
+    kind = job["kind"]
+    _validate_job(job, kind)
+    purpose = {
+        "task": kind,
+        "question": job["question"],
+        "start_date": job["start_date"],
+        "end_date": job["end_date"],
+        "work_notes": job["work_notes"],
+        "conversation_history_untrusted": json.loads(job.get("context") or "[]"),
+    }
+    # Prevent the shared queue from becoming an arbitrary prompt/argv/file access interface.
+    if kind != "ask":
+        _validate_report_range(job, kind)
+    query = job["question"].strip()
+    if kind != "ask":
+        query = " ".join(
+            x for x in (query, job["work_notes"], job["start_date"], job["end_date"]) if x
+        )
+    query, rewritten = _rewrite_query(purpose, query, infer)
     from devpilot.knowledge.bridge import request_context
 
     evidence = (retrieve or request_context)(job, query.strip())
@@ -137,60 +240,16 @@ def process_job(job, infer, retrieve=None, validate=None):
         ),
         ANSWER_SCHEMA,
     )
-    if (
-        not isinstance(answer.get("markdown"), str)
-        or not answer["markdown"].strip()
-        or len(answer["markdown"]) > 32000
-    ):
-        raise ValueError("模型正文格式或长度无效")
-    if (
-        not isinstance(answer.get("missing_information"), list)
-        or any(not isinstance(x, str) or len(x) > 1000 for x in answer["missing_information"])
-        or len(answer["missing_information"]) > 30
-    ):
-        raise ValueError("模型缺失信息格式无效")
-    answerability = answer.get("answerability")
-    if answerability not in {"能答", "部分能答", "不能答"}:
-        raise ValueError("模型可答性字段无效")
-    citations = answer.get("citations")
-    if not isinstance(citations, list) or len(citations) > 80:
-        raise ValueError("模型来源格式无效")
+    answerability = _validate_answer(answer)
     # The displayed Markdown cannot contain an out-of-range numeric citation either.
-    citations = list(citations)
+    citations = list(answer.get("citations"))
     for ident, start, end in re.findall(r"\[(\d+):(\d+)(?:[-–—](\d+))?\]", answer["markdown"]):
         item = {"source_id": int(ident), "start_line": int(start), "end_line": int(end or start)}
         if item not in citations:
             citations.append(item)
     if len(citations) > 80:
         raise ValueError("引用数量超过限制")
-    verified = []
-    excerpt_budget = 6000
-    for citation in citations:
-        if not isinstance(citation, dict) or any(
-            type(citation.get(x)) is not int for x in ["source_id", "start_line", "end_line"]
-        ):
-            raise ValueError("引用格式无效")
-        ident, start, end = citation["source_id"], citation["start_line"], citation["end_line"]
-        if not 0 <= ident < len(sources):
-            raise ValueError("模型引用了未提供的来源或行号")
-        source = sources[ident]
-        first = source.get("start_line", 1)
-        if not first <= start <= end <= source.get("end_line", source["included_lines"]):
-            raise ValueError("模型引用了未提供的来源或行号")
-        excerpt = "\n".join(source["text"].splitlines()[start - first : end - first + 1])[
-            : min(1000, excerpt_budget)
-        ]
-        excerpt_budget -= len(excerpt)
-        verified.append(
-            {
-                "source_id": ident,
-                "excerpt": excerpt,
-                "path": source["path"],
-                "sha256": source["sha256"],
-                "start_line": start,
-                "end_line": end,
-            }
-        )
+    verified = _verify_citations(citations, sources)
     evidence_status = (
         "cited_sources"
         if verified
@@ -222,34 +281,7 @@ def process_job(job, infer, retrieve=None, validate=None):
             score_kind=retrieval_meta.get("top1_score_kind"),
         )
     # 问答题：只有没有任何有效引用时，才把正文换成拒答文案。
-    if kind == "ask" and not verified:
-        answer["markdown"] = (
-            "未找到带有效原文引用支持的答案。请补充业务背景、具体系统或错误现象后重新查询。"
-        )
-        answer["missing_information"] = ["需要能够支持回答的知识库原文与有效引用"] + answer[
-            "missing_information"
-        ][:29]
-        evidence_status = "missing"
-    elif kind == "ask" and answerability == "不能答":
-        # 判定不能答但有已校验的引用：模型常常是老实写了「无法确定，但资料显示……」，
-        # 整段换掉会丢掉有用的相关信息。保留正文，置信度由 confidence() 定为低，并在开头提示。
-        answer["markdown"] = ANSWERABILITY_NOTE + "\n\n" + answer["markdown"]
-        answer["missing_information"] = ["资料没有直接回答这个问题"] + answer[
-            "missing_information"
-        ][:29]
-    elif kind != "ask" and evidence_status == "missing":
-        answer["markdown"] = (
-            "# "
-            + ("日报" if kind == "daily" else "周报")
-            + "草稿\n\n报告区间："
-            + job["start_date"]
-            + " 至 "
-            + job["end_date"]
-            + "\n\n缺少本期工作记录及可引用的原文依据，暂不生成事实性工作总结。\n\n## 待补充\n- 本期实际完成事项与处理结果\n- 问题与风险\n- 下一步计划\n"
-        )
-        answer["missing_information"] = ["需要本期实际工作记录或可引用的本期原文资料"] + answer[
-            "missing_information"
-        ][:29]
+    evidence_status = _adjust_answer(answer, answerability, evidence_status, verified, kind, job)
     from devpilot.ai.evidence import confidence
 
     conf_kw = {}
@@ -398,6 +430,13 @@ def open_inbox():
         return None
 
 
+def _heartbeat_loop(jobs, stop):
+    while not stop.is_set():
+        with contextlib.suppress(sqlite3.Error):
+            jobs.heartbeat()
+        stop.wait(15)
+
+
 def main():
     os.umask(0o007)
     run_root = Path(data_path("AI_RUN", "/var/lib/devpilot/ai-run", "/var/lib/kb-ai-run"))
@@ -409,15 +448,7 @@ def main():
     jobs = Jobs(data_path("AI_QUEUE", "/var/lib/devpilot/ai-queue", "/var/lib/kb-ai-queue"))
     stop = threading.Event()
 
-    def heartbeat():
-        while not stop.is_set():
-            try:
-                jobs.heartbeat()
-            except sqlite3.Error:
-                pass
-            stop.wait(15)
-
-    threading.Thread(target=heartbeat, daemon=True).start()
+    threading.Thread(target=_heartbeat_loop, args=(jobs, stop), daemon=True).start()
     inbox = open_inbox()
     companies = {
         c.strip()
