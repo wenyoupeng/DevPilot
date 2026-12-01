@@ -163,22 +163,25 @@ class CliRuntime:
                 )
             if provider == "devin":
                 transport.close_input()
-            while True:
-                authorize()
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise CliRuntimeError("CLI 执行超时")
-                try:
-                    exit_code = transport.wait(min(1.0, remaining))
-                    break
-                except (TimeoutError, subprocess.TimeoutExpired):
-                    continue
+            exit_code = self._await_exit(transport, deadline, authorize)
             if exit_code != 0:
                 raise CliRuntimeError("CLI 进程执行失败")
             return CliResult(session_id, exit_code)
         except BaseException:
             transport.stop_and_confirm()
             raise
+
+    @staticmethod
+    def _await_exit(transport, deadline, authorize):
+        while True:
+            authorize()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CliRuntimeError("CLI 执行超时")
+            try:
+                return transport.wait(min(1.0, remaining))
+            except (TimeoutError, subprocess.TimeoutExpired):
+                continue
 
     @staticmethod
     def _codex(transport, reader, prompt, session_id, on_session, on_event):

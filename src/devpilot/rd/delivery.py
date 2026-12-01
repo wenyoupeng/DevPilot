@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -126,11 +127,9 @@ def deliver_task_branch(
     authorize()
     if identity() != current:
         return DeliveryResult("blocked", "交付前代码或执行环境发生变化")
-    try:
+    # The remote could have accepted the push before the reply was lost.
+    with contextlib.suppress(TimeoutError, OSError):
         create_ref(ref, current.sha)
-    except (TimeoutError, OSError):
-        # The remote could have accepted the push before the reply was lost.
-        pass
     try:
         authorize()
         remote = read_ref(ref)

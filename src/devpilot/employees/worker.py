@@ -1,6 +1,7 @@
 """Dedicated serial browser worker, entirely separate from AI conversation history."""
 
 import asyncio
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -79,10 +80,8 @@ async def apply_session(context, profile):
         await context.add_cookies(cookies)
     except Exception:
         return
-    try:
+    with contextlib.suppress(OSError):
         pending.rename(pending.with_suffix(".applied"))
-    except OSError:
-        pass
 
 
 async def run(tasks, row):
@@ -288,19 +287,15 @@ async def main():
         now = dt.datetime.now(ZONE)
         if inbox and now.timestamp() - attached >= 10:
             attached = now.timestamp()
-            try:
+            with contextlib.suppress(Exception):  # 合并失败不能拖垮采集主循环
                 attach_judgements(tasks, inbox)
-            except Exception:
-                pass  # 合并失败不能拖垮采集主循环
         if now.timestamp() - checked >= CHECK_AFTER:
             checked = now.timestamp()
             schedule(tasks, now)
         if now.timestamp() - probed >= 120:
             probed = now.timestamp()
-            try:
+            with contextlib.suppress(Exception):
                 await probe(tasks, now)
-            except Exception:
-                pass
         await asyncio.sleep(2)
 
 

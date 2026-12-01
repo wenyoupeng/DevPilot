@@ -204,56 +204,9 @@ def _rrf_merge(leg_hits, k):
     return [(first[c], score[c], legs[c]) for c in order]
 
 
-def _hybrid(kb, company, query, limit, project, doc_type, cfg):
-    """Chunk-level three-leg recall -> RRF -> post-processing -> doc collapse.
-
-    coverage_floor is deliberately NOT applied here: paraphrased queries share
-    few literal terms and depend on the dense leg; a literal floor would remove
-    exactly the wins hybrid adds. Coverage stays a score boost only."""
+def _score_fused(fused, content_terms, qcf, dense_only_floor, cfg):
     import re
-    import time
 
-    from devpilot.knowledge import vectors
-    from devpilot.knowledge.search import tokens
-
-    store = vectors.VectorStore.get(company)
-    if not store.available():
-        raise ValueError("向量索引不可用")
-    expr = vectors.filter_expr(kb, project, doc_type)
-    timings = {}
-    t0 = time.time()
-    qv = vectors.embed_query(company, query, cfg["embedding_timeout_s"])
-    timings["embed_ms"] = round((time.time() - t0) * 1000, 1)
-
-    t0 = time.time()
-    legs = {
-        "dense": store.search_leg("dense", [qv], expr, cfg["dense_candidates"]),
-        "bm25": store.search_leg("sparse_text", [query], expr, cfg["bm25_candidates"]),
-        "ident": store.search_leg("sparse_ident", [query], expr, cfg["bm25_candidates"]),
-    }
-    timings["legs_ms"] = round((time.time() - t0) * 1000, 1)
-
-    # 严格新鲜度：命中必须属于账本已发布的 chunk_id 集合（账本提交点即发布点）。
-    # 仅核对 doc_sha 不够：指纹换代后同 sha 旧块在清理完成前仍留在 Milvus；
-    # 账本读取异常向上抛出走降级。
-    fresh = vectors.fresh_doc_shas(company)
-    published = vectors.published_chunks(
-        company, {h["path"] for hits in legs.values() for h in hits}
-    )
-    legs = {
-        k: [
-            h
-            for h in hits
-            if fresh.get(h["path"]) == h["doc_sha"]
-            and h.get("chunk_id") in published.get(h["path"], ())
-        ]
-        for k, hits in legs.items()
-    }
-    fused = _rrf_merge(legs, cfg["rrf_k"])
-
-    content_terms = [t for t in tokens(query)[:40] if len(t) >= 2]
-    qcf = query.casefold()
-    dense_only_floor = cfg["dense_min_similarity"]
     scored = []
     for h, rrf, marks in fused[:200]:
         haystack = (h["path"] + " " + h.get("text", "") + " " + h.get("heading", "")).casefold()
@@ -298,6 +251,65 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
             }
         )
     scored.sort(key=lambda r: (-r["score"], r["hit"]["path"]))
+    return scored
+
+
+def _filter_fresh_legs(vectors, company, legs):
+    fresh = vectors.fresh_doc_shas(company)
+    published = vectors.published_chunks(
+        company, {h["path"] for hits in legs.values() for h in hits}
+    )
+    filtered = {
+        k: [
+            h
+            for h in hits
+            if fresh.get(h["path"]) == h["doc_sha"]
+            and h.get("chunk_id") in published.get(h["path"], ())
+        ]
+        for k, hits in legs.items()
+    }
+    return filtered, fresh
+
+
+def _hybrid(kb, company, query, limit, project, doc_type, cfg):
+    """Chunk-level three-leg recall -> RRF -> post-processing -> doc collapse.
+
+    coverage_floor is deliberately NOT applied here: paraphrased queries share
+    few literal terms and depend on the dense leg; a literal floor would remove
+    exactly the wins hybrid adds. Coverage stays a score boost only."""
+    import re
+    import time
+
+    from devpilot.knowledge import vectors
+    from devpilot.knowledge.search import tokens
+
+    store = vectors.VectorStore.get(company)
+    if not store.available():
+        raise ValueError("向量索引不可用")
+    expr = vectors.filter_expr(kb, project, doc_type)
+    timings = {}
+    t0 = time.time()
+    qv = vectors.embed_query(company, query, cfg["embedding_timeout_s"])
+    timings["embed_ms"] = round((time.time() - t0) * 1000, 1)
+
+    t0 = time.time()
+    legs = {
+        "dense": store.search_leg("dense", [qv], expr, cfg["dense_candidates"]),
+        "bm25": store.search_leg("sparse_text", [query], expr, cfg["bm25_candidates"]),
+        "ident": store.search_leg("sparse_ident", [query], expr, cfg["bm25_candidates"]),
+    }
+    timings["legs_ms"] = round((time.time() - t0) * 1000, 1)
+
+    # 严格新鲜度：命中必须属于账本已发布的 chunk_id 集合（账本提交点即发布点）。
+    # 仅核对 doc_sha 不够：指纹换代后同 sha 旧块在清理完成前仍留在 Milvus；
+    # 账本读取异常向上抛出走降级。
+    legs, fresh = _filter_fresh_legs(vectors, company, legs)
+    fused = _rrf_merge(legs, cfg["rrf_k"])
+
+    content_terms = [t for t in tokens(query)[:40] if len(t) >= 2]
+    qcf = query.casefold()
+    dense_only_floor = cfg["dense_min_similarity"]
+    scored = _score_fused(fused, content_terms, qcf, dense_only_floor, cfg)
 
     rerank_state = "off"
     rerank_on = cfg["mode"] == "hybrid_rerank" or cfg["rerank_enabled"]

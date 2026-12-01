@@ -33,7 +33,7 @@ def normalize_base(value):
             try:
                 ip = ipaddress.ip_address(host)
             except ValueError:
-                raise ValueError("loopback only")
+                raise ValueError("loopback only") from None
             if not ip.is_loopback:
                 raise ValueError("loopback only")
         authority = ("[" + host + "]" if ":" in host else host) + (

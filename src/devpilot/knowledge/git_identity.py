@@ -4,6 +4,23 @@ import re
 from urllib.parse import urlsplit
 
 
+def _parse_url_remote(value):
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in ("https", "ssh") or not parsed.hostname:
+            raise ValueError("仅支持 HTTPS 和 SSH Git 地址")
+        if parsed.query or parsed.fragment or parsed.password is not None:
+            raise ValueError("Git 地址不能包含凭据、查询参数或片段")
+        if parsed.scheme.lower() == "https" and parsed.username is not None:
+            raise ValueError("HTTPS Git 地址不能包含用户信息")
+        host, port, path = parsed.hostname.lower(), parsed.port, parsed.path
+        if port == (443 if parsed.scheme.lower() == "https" else 22):
+            port = None
+    except ValueError:
+        raise ValueError("Git 地址格式无效或包含不支持的信息") from None
+    return host, port, path
+
+
 def normalize_git_remote(value):
     """Return (host, port, path), or reject an ambiguous or unsafe remote.
 
@@ -20,19 +37,7 @@ def normalize_git_remote(value):
     if scp and "://" not in value:
         host, port, path = scp.group(2).lower(), None, scp.group(3)
     else:
-        try:
-            parsed = urlsplit(value)
-            if parsed.scheme.lower() not in ("https", "ssh") or not parsed.hostname:
-                raise ValueError("仅支持 HTTPS 和 SSH Git 地址")
-            if parsed.query or parsed.fragment or parsed.password is not None:
-                raise ValueError("Git 地址不能包含凭据、查询参数或片段")
-            if parsed.scheme.lower() == "https" and parsed.username is not None:
-                raise ValueError("HTTPS Git 地址不能包含用户信息")
-            host, port, path = parsed.hostname.lower(), parsed.port, parsed.path
-            if port == (443 if parsed.scheme.lower() == "https" else 22):
-                port = None
-        except ValueError:
-            raise ValueError("Git 地址格式无效或包含不支持的信息") from None
+        host, port, path = _parse_url_remote(value)
     path = path.strip("/")
     if path.endswith(".git"):
         path = path[:-4]

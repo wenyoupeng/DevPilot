@@ -21,17 +21,19 @@ def model_rows(items, id_key="id", label_key="name", pattern="[a-z0-9][a-z0-9._-
 
 
 def fetch_models(url, key, deadline):
-    with httpx.Client(trust_env=False, follow_redirects=False, timeout=10) as client:
-        with client.stream("GET", url, headers={"Authorization": "Bearer " + key}) as response:
-            if response.status_code != 200:
-                raise ValueError("目录获取失败")
-            raw = b""
-            for chunk in response.iter_bytes():
-                if time.monotonic() > deadline:
-                    raise ValueError("目录读取超时")
-                raw += chunk
-                if len(raw) > 1024 * 1024:
-                    raise ValueError("目录体积超限")
+    with (
+        httpx.Client(trust_env=False, follow_redirects=False, timeout=10) as client,
+        client.stream("GET", url, headers={"Authorization": "Bearer " + key}) as response,
+    ):
+        if response.status_code != 200:
+            raise ValueError("目录获取失败")
+        raw = b""
+        for chunk in response.iter_bytes():
+            if time.monotonic() > deadline:
+                raise ValueError("目录读取超时")
+            raw += chunk
+            if len(raw) > 1024 * 1024:
+                raise ValueError("目录体积超限")
     return json.loads(raw).get("data", [])
 
 

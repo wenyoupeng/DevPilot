@@ -70,12 +70,10 @@ class Knowledge:
             for index, component in enumerate(root_parts + list(components)):
                 if create and index >= len(root_parts):
                     self.check_name(fd, component)
-                    try:
-                        # Group/setgid inheritance comes from the provisioned parent.
-                        # Requesting setgid here is blocked by RestrictSUIDSGID.
+                    # Group/setgid inheritance comes from the provisioned parent.
+                    # Requesting setgid here is blocked by RestrictSUIDSGID.
+                    with contextlib.suppress(FileExistsError):
                         os.mkdir(component, 0o770, dir_fd=fd)
-                    except FileExistsError:
-                        pass
                 child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
                 fd = child
@@ -211,6 +209,23 @@ class Knowledge:
 
         return retrieve(self, query, limit, project, doc_type, config)
 
+    def _atomic_publish(self, fd, name, data, temp):
+        f = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd)
+        with os.fdopen(f, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # No-clobber publication, including a concurrent Git/editor writer.
+        os.link(temp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+        os.unlink(temp, dir_fd=fd)
+        os.fsync(fd)
+        try:
+            self.check_name(fd, name)
+        except ValueError:
+            # Retain both writers' content; existing Git sync will refuse an unsafe push.
+            return True
+        return False
+
     def save(self, path, content, expected_sha256=""):
         """Create only. Existing documents are NEVER replaced, even with a matching hash."""
         p = parts(path)
@@ -244,28 +259,10 @@ class Knowledge:
                     )
                 temp = ".mcp-write-" + secrets.token_hex(12)
                 try:
-                    f = os.open(
-                        temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o660, dir_fd=fd
-                    )
-                    with os.fdopen(f, "wb") as stream:
-                        stream.write(data)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                    # No-clobber publication, including a concurrent Git/editor writer.
-                    os.link(temp, p[-1], src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
-                    os.unlink(temp, dir_fd=fd)
-                    os.fsync(fd)
-                    case_conflict = False
-                    try:
-                        self.check_name(fd, p[-1])
-                    except ValueError:
-                        # Retain both writers' content; existing Git sync will refuse an unsafe push.
-                        case_conflict = True
+                    case_conflict = self._atomic_publish(fd, p[-1], data, temp)
                 finally:
-                    try:
+                    with contextlib.suppress(FileNotFoundError):
                         os.unlink(temp, dir_fd=fd)
-                    except FileNotFoundError:
-                        pass
             result = {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "created": True}
             if case_conflict:
                 result["case_conflict"] = True

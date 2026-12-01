@@ -508,7 +508,8 @@ class RequirementStore:
         )
 
     def public(self, row: sqlite3.Row | dict[str, Any]) -> str:
-        req_id = str(row["req_id"] if "req_id" in row.keys() else row["id"])
+        row_columns = row.keys()
+        req_id = str(row["req_id"] if "req_id" in row_columns else row["id"])
         manifest = str(row["manifest"])
         return (self.folder(req_id) / manifest / "public" / "spec.md").read_text(encoding="utf-8")
 

@@ -27,6 +27,65 @@ def _literal(value: Any, label: str, limit: int) -> str:
     return value
 
 
+def _validate_api_case(item: dict, case: dict) -> None:
+    if set(item) - {
+        "type",
+        "public_expectation",
+        "method",
+        "path",
+        "body",
+        "status",
+        "json_equals",
+    }:
+        raise ValueError("API 断言包含未知字段")
+    method, status = item.get("method"), item.get("status")
+    path = _text(item.get("path"), "请求路径", limit=1000)
+    parsed = urlsplit(path)
+    if (
+        not isinstance(method, str)
+        or method not in METHODS
+        or type(status) is not int
+        or not 100 <= status <= 599
+        or not path.startswith("/")
+        or path.startswith("//")
+        or parsed.netloc
+        or parsed.fragment
+        or any(ord(char) < 33 or char == "\\" for char in path)
+    ):
+        raise ValueError("API 断言需要本地请求路径、有效方法和 HTTP 状态码")
+    case.update(method=method, path=path, status=status)
+    for key in ("body", "json_equals"):
+        if key in item:
+            case[key] = _json_data(item[key])
+
+
+def _validate_cli_case(item: dict, case: dict) -> None:
+    if set(item) - {
+        "type",
+        "public_expectation",
+        "args",
+        "stdin",
+        "exit_code",
+        "stdout_contains",
+    }:
+        raise ValueError("CLI 断言包含未知字段")
+    code = item.get("exit_code")
+    args = item.get("args", [])
+    if (
+        type(code) is not int
+        or not 0 <= code <= 255
+        or not isinstance(args, list)
+        or len(args) > 32
+    ):
+        raise ValueError("CLI 断言需要有效退出码和参数列表")
+    case.update(exit_code=code, args=[_literal(arg, "CLI 参数", 1000) for arg in args])
+    for key in ("stdin", "stdout_contains"):
+        if key in item:
+            case[key] = _literal(item[key], key, 8000)
+            if key == "stdout_contains" and not case[key]:
+                raise ValueError("预期输出不能为空")
+
+
 def scenarios(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not 1 <= len(value) <= 20:
         raise ValueError("请提供 1–20 条结构化 API 或 CLI 断言")
@@ -37,60 +96,9 @@ def scenarios(value: Any) -> list[dict[str, Any]]:
         public = _text(item.get("public_expectation"), "公开验收条件", limit=500)
         case = {"spec_id": f"SPEC-{number:02}", "type": item["type"], "public_expectation": public}
         if item["type"] == "API":
-            if set(item) - {
-                "type",
-                "public_expectation",
-                "method",
-                "path",
-                "body",
-                "status",
-                "json_equals",
-            }:
-                raise ValueError("API 断言包含未知字段")
-            method, status = item.get("method"), item.get("status")
-            path = _text(item.get("path"), "请求路径", limit=1000)
-            parsed = urlsplit(path)
-            if (
-                not isinstance(method, str)
-                or method not in METHODS
-                or type(status) is not int
-                or not 100 <= status <= 599
-                or not path.startswith("/")
-                or path.startswith("//")
-                or parsed.netloc
-                or parsed.fragment
-                or any(ord(char) < 33 or char == "\\" for char in path)
-            ):
-                raise ValueError("API 断言需要本地请求路径、有效方法和 HTTP 状态码")
-            case.update(method=method, path=path, status=status)
-            for key in ("body", "json_equals"):
-                if key in item:
-                    case[key] = _json_data(item[key])
+            _validate_api_case(item, case)
         else:
-            if set(item) - {
-                "type",
-                "public_expectation",
-                "args",
-                "stdin",
-                "exit_code",
-                "stdout_contains",
-            }:
-                raise ValueError("CLI 断言包含未知字段")
-            code = item.get("exit_code")
-            args = item.get("args", [])
-            if (
-                type(code) is not int
-                or not 0 <= code <= 255
-                or not isinstance(args, list)
-                or len(args) > 32
-            ):
-                raise ValueError("CLI 断言需要有效退出码和参数列表")
-            case.update(exit_code=code, args=[_literal(arg, "CLI 参数", 1000) for arg in args])
-            for key in ("stdin", "stdout_contains"):
-                if key in item:
-                    case[key] = _literal(item[key], key, 8000)
-                    if key == "stdout_contains" and not case[key]:
-                        raise ValueError("预期输出不能为空")
+            _validate_cli_case(item, case)
         result.append(case)
     return result
 

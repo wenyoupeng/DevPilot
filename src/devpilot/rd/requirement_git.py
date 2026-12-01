@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -112,7 +113,8 @@ class RequirementGit:
         branch = tracked or branch
         if branch not in state["branches"]:
             raise ConflictError("远端未公布默认分支，请选择一个现有分支")
-        assert branch is not None
+        if branch is None:
+            raise RuntimeError("branch resolution invariant violated")
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "repo.git"
             self.manager._run(
@@ -169,7 +171,7 @@ class RequirementGit:
             sha = self.rev(source, "HEAD")
             if not probe_remote(remote, credentials)["empty"]:
                 raise ConflictError("远端已变化，请重新绑定并核对默认分支")
-            try:
+            with contextlib.suppress(WorkspaceError, subprocess.TimeoutExpired):
                 self.manager._run(
                     [
                         *ssh_prefix(credentials),
@@ -184,8 +186,6 @@ class RequirementGit:
                     cwd=source,
                     timeout=60,
                 )
-            except (WorkspaceError, subprocess.TimeoutExpired):
-                pass
             readback = self.manager._run(
                 [
                     *ssh_prefix(credentials),
