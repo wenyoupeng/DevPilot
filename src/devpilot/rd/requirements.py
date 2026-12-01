@@ -229,6 +229,19 @@ class RequirementStore:
                 continue
         return specs
 
+    def active_requirements(self, company: str, project_id: str) -> list[dict[str, Any]]:
+        with self.store._db() as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    """SELECT q.id,q.objective,q.status,q.revision,q.updated FROM rd_requirements q
+                    JOIN rd_repositories r ON r.id=q.repo_id
+                    WHERE q.company=? AND r.project_id=? AND q.status NOT IN (?,?,?)
+                    ORDER BY q.updated DESC,q.id LIMIT 20""",
+                    (company, project_id, *TERMINAL),
+                )
+            ]
+
     def _req(self, db: sqlite3.Connection, company: str, req_id: str) -> sqlite3.Row:
         row = db.execute(
             """SELECT q.*, r.project_id, r.branch, r.remote, r.summary, r.workspace_id FROM rd_requirements q
