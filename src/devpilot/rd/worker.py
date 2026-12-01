@@ -201,31 +201,144 @@ class Worker:
         self.queue.confirm_exit(lease)
         self.queue.release(lease, checkpointed=True, stopped=True)
 
+    def _complete_node(self, task, lease, attempt, result, expired, lost, infrastructure_failure):
+        task_id = task["id"]
+        if lost.is_set():
+            return "held"
+        if expired and result.status != "cancelled":
+            result = NodeResult(status="failed", outcome="timeout", error="当前尝试无执行进展")
+        if result.outcome == "timeout" or result.status == "cancelled" or infrastructure_failure:
+            return self._finish_terminal(task, lease, attempt, result, infrastructure_failure)
+        if result.pause_kind:
+            return self._pause_node(task, lease, attempt, result)
+        self.store.finish_attempt(
+            self.company,
+            task_id,
+            attempt["id"],
+            status=result.status,
+            outcome=result.outcome,
+            error=result.error,
+            result=result.evidence,
+            lease=lease,
+        )
+        return "continue"
+
+    def _invoke_handler(self, handler, context, prepare, task, lease, authorize, cancelling, lost):
+        infrastructure_failure = False
+        try:
+            authorize()
+            if prepare:
+                self.prepare(task, lease)
+                authorize()
+            result = handler(context)
+        except PermissionError:
+            result = NodeResult(
+                pause_kind="authorization_revoked",
+                evidence={"message": "执行中的授权发生变化，等待人工处理"},
+            )
+        except TimeoutError:
+            result = NodeResult(status="failed", outcome="timeout", error="当前尝试执行超时")
+        except ConflictError:
+            if lost.is_set() or not cancelling():
+                raise
+            result = NodeResult(status="cancelled", error="用户请求取消")
+        except NodePause as pause:
+            result = NodeResult(pause_kind=pause.kind, evidence=pause.evidence)
+        except Exception as error:
+            infrastructure_failure = True
+            LOG.warning(
+                "研发节点执行异常 task=%s node=%s error_type=%s",
+                task["id"],
+                task["current_node"],
+                type(error).__name__,
+                exc_info=True,
+            )
+            result = NodeResult(
+                status="failed",
+                outcome="infrastructure_failure",
+                error=f"节点执行异常（{type(error).__name__}），已保留现场",
+            )
+        return result, infrastructure_failure
+
+    def _unavailable_node(self, task, lease, node):
+        task_id = task["id"]
+        if node == "cleanup":
+            return "stop"
+        saved = self.suspend(task, lease)
+        if not saved.checkpointed or not saved.stopped:
+            self.store.record_event(
+                self.company,
+                task_id,
+                "checkpoint_blocked",
+                {"message": "无法保存现场或确认退出，暂不释放执行名额"},
+                lease=lease,
+            )
+            return "held"
+        self.store.request_human(
+            self.company,
+            task_id,
+            kind="execution_unavailable",
+            context={"message": "当前环境未配置此节点的执行能力"},
+            lease=lease,
+        )
+        self._release(lease)
+        return "released"
+
+    def _finish_terminal(self, task, lease, attempt, result, infrastructure_failure):
+        task_id = task["id"]
+        saved = self.suspend(task, lease)
+        if not saved.checkpointed or not saved.stopped:
+            self.store.record_event(
+                self.company,
+                task_id,
+                "checkpoint_blocked",
+                {"message": "无法保存现场或确认退出，暂不释放执行名额"},
+                lease=lease,
+            )
+            return "held"
+        self.store.finish_attempt(
+            self.company,
+            task_id,
+            attempt["id"],
+            status=result.status,
+            outcome=result.outcome,
+            error=result.error,
+            process_stopped=True,
+            lease=lease,
+        )
+        if result.status == "cancelled":
+            return "continue"
+        self._release(lease)
+        return "released"
+
+    def _pause_node(self, task, lease, attempt, result):
+        task_id = task["id"]
+        saved = self.suspend(task, lease)
+        if not saved.checkpointed or not saved.stopped:
+            self.store.record_event(
+                self.company,
+                task_id,
+                "checkpoint_blocked",
+                {"message": "无法保存现场或确认退出，暂不释放执行名额"},
+                lease=lease,
+            )
+            return "held"
+        self.store.pause_attempt(
+            self.company,
+            task_id,
+            attempt["id"],
+            lease=lease,
+            kind=result.pause_kind,
+            context=result.evidence,
+        )
+        self._release(lease)
+        return "released"
+
     def _run_node(self, task, lease, stop, lost, deadline, *, prepare):
         task_id, node = task["id"], task["current_node"]
         handler = self.handlers.get(node)
         if handler is None:
-            if node == "cleanup":
-                return "stop"
-            saved = self.suspend(task, lease)
-            if not saved.checkpointed or not saved.stopped:
-                self.store.record_event(
-                    self.company,
-                    task_id,
-                    "checkpoint_blocked",
-                    {"message": "无法保存现场或确认退出，暂不释放执行名额"},
-                    lease=lease,
-                )
-                return "held"
-            self.store.request_human(
-                self.company,
-                task_id,
-                kind="execution_unavailable",
-                context={"message": "当前环境未配置此节点的执行能力"},
-                lease=lease,
-            )
-            self._release(lease)
-            return "released"
+            return self._unavailable_node(task, lease, node)
         try:
             attempt = self.store.begin_attempt(
                 self.company, task_id, node=node, auth_check=self.authorize, lease=lease
@@ -279,100 +392,11 @@ class Worker:
             deadline[0] = None if idle_seconds is None else time.monotonic() + idle_seconds
 
         context = ExecutionContext(task, attempt, lease, progress, authorize, stop_requested)
-        infrastructure_failure = False
-        try:
-            authorize()
-            if prepare:
-                self.prepare(task, lease)
-                authorize()
-            result = handler(context)
-        except PermissionError:
-            result = NodeResult(
-                pause_kind="authorization_revoked",
-                evidence={"message": "执行中的授权发生变化，等待人工处理"},
-            )
-        except TimeoutError:
-            result = NodeResult(status="failed", outcome="timeout", error="当前尝试执行超时")
-        except ConflictError:
-            if lost.is_set() or not cancelling():
-                raise
-            result = NodeResult(status="cancelled", error="用户请求取消")
-        except NodePause as pause:
-            result = NodeResult(pause_kind=pause.kind, evidence=pause.evidence)
-        except Exception as error:
-            infrastructure_failure = True
-            LOG.warning(
-                "研发节点执行异常 task=%s node=%s error_type=%s",
-                task_id,
-                node,
-                type(error).__name__,
-                exc_info=True,
-            )
-            result = NodeResult(
-                status="failed",
-                outcome="infrastructure_failure",
-                error=f"节点执行异常（{type(error).__name__}），已保留现场",
-            )
+        result, infrastructure_failure = self._invoke_handler(
+            handler, context, prepare, task, lease, authorize, cancelling, lost
+        )
         expired = timed_out()
         deadline[0] = None
-        if lost.is_set():
-            return "held"
-        if expired and result.status != "cancelled":
-            result = NodeResult(status="failed", outcome="timeout", error="当前尝试无执行进展")
-        if result.outcome == "timeout" or result.status == "cancelled" or infrastructure_failure:
-            saved = self.suspend(task, lease)
-            if not saved.checkpointed or not saved.stopped:
-                self.store.record_event(
-                    self.company,
-                    task_id,
-                    "checkpoint_blocked",
-                    {"message": "无法保存现场或确认退出，暂不释放执行名额"},
-                    lease=lease,
-                )
-                return "held"
-            self.store.finish_attempt(
-                self.company,
-                task_id,
-                attempt["id"],
-                status=result.status,
-                outcome=result.outcome,
-                error=result.error,
-                process_stopped=True,
-                lease=lease,
-            )
-            if result.status == "cancelled":
-                return "continue"
-            self._release(lease)
-            return "released"
-        if result.pause_kind:
-            saved = self.suspend(task, lease)
-            if not saved.checkpointed or not saved.stopped:
-                self.store.record_event(
-                    self.company,
-                    task_id,
-                    "checkpoint_blocked",
-                    {"message": "无法保存现场或确认退出，暂不释放执行名额"},
-                    lease=lease,
-                )
-                return "held"
-            self.store.pause_attempt(
-                self.company,
-                task_id,
-                attempt["id"],
-                lease=lease,
-                kind=result.pause_kind,
-                context=result.evidence,
-            )
-            self._release(lease)
-            return "released"
-        self.store.finish_attempt(
-            self.company,
-            task_id,
-            attempt["id"],
-            status=result.status,
-            outcome=result.outcome,
-            error=result.error,
-            result=result.evidence,
-            lease=lease,
+        return self._complete_node(
+            task, lease, attempt, result, expired, lost, infrastructure_failure
         )
-        return "continue"
