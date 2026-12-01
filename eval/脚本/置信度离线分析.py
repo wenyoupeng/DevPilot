@@ -182,7 +182,7 @@ def target(r):  # 期望：不能答=low，部分=medium，能答全中=high，�
     return "high" if r["coverage"] == 1 else "medium"
 
 
-Ts = sorted({round(r["top1"], 4) for r in rows}) + [0.0]
+Ts = [*sorted({round(r["top1"], 4) for r in rows}), 0.0]
 best = None
 for T, M, P in itertools.product(Ts, range(0, 4), range(1, 8)):
     pred = [rule(r, T, M, P) for r in rows]

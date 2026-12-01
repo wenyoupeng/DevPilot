@@ -121,7 +121,7 @@ def pct(values, p):
     if not values:
         return None
     values = sorted(values)
-    idx = min(len(values) - 1, max(0, int(round((p / 100) * (len(values) - 1)))))
+    idx = min(len(values) - 1, max(0, round((p / 100) * (len(values) - 1))))
     return values[idx]
 
 
