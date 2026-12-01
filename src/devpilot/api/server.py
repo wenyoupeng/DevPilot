@@ -81,6 +81,141 @@ mcp = MCPServer(
 )
 
 
+def _replayer(chunks, receive):
+    async def replay():
+        return chunks.pop(0) if chunks else await receive()
+
+    return replay
+
+
+def _observer(send, response_body, status_box):
+    async def observed(message):
+        if message["type"] == "http.response.start":
+            status_box[0] = message["status"]
+        if message["type"] == "http.response.body" and len(response_body) < 768 * 1024:
+            response_body.extend(message.get("body", b"")[: 768 * 1024 - len(response_body)])
+        await send(message)
+
+    return observed
+
+
+def _mcp_company(scope, bound):
+    try:
+        requested = store.company_name(scope["path"][5:])
+    except ValueError:
+        return scope, ("Company not found", 404)
+    if requested != bound:
+        return scope, ("Key company mismatch", 403)
+    return dict(scope, path="/mcp", raw_path=b"/mcp"), None
+
+
+def _client_host_check(headers):
+    hosts = [v.decode("latin1") for k, v in headers if k.lower() == b"host"]
+    origins = [v.decode("latin1") for k, v in headers if k.lower() == b"origin"]
+    if len(hosts) != 1 or hosts[0] not in security.allowed_hosts:
+        return "Invalid host", 421
+    if origins and (len(origins) != 1 or origins[0] not in security.allowed_origins):
+        return "Invalid origin", 403
+    return None
+
+
+def _rpc_payload(chunks):
+    rpc_id, action, search_arguments, method = None, None, None, None
+    try:
+        payload = json.loads(b"".join(m.get("body", b"") for m in chunks))
+        rpc_id = payload.get("id") if isinstance(payload, dict) else None
+        method = payload.get("method") if isinstance(payload, dict) else None
+        if isinstance(payload, dict) and payload.get("method") == "tools/call":
+            candidate = payload.get("params", {}).get("name")
+            if candidate in TOOLS or candidate == "kb_confirm_save":
+                action = candidate
+                if action == "kb_search":
+                    search_arguments = payload.get("params", {}).get("arguments", {})
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return rpc_id, action, search_arguments, method
+
+
+async def _bounded_body(receive):
+    chunks, size = [], 0
+    while True:
+        msg = await receive()
+        if msg["type"] == "http.disconnect":
+            return None, False
+        size += len(msg.get("body", b""))
+        if size > 768 * 1024:
+            return chunks, True
+        chunks.append(msg)
+        if not msg.get("more_body", False):
+            return chunks, False
+
+
+async def _authenticate(headers):
+    auths = [v for k, v in headers if k.lower() == b"authorization"]
+    granted, actor, is_legacy, identity, digest = "none", "unknown", False, None, ""
+    if len(auths) == 1 and auths[0].startswith(b"Bearer ") and len(auths[0]) < 512:
+        try:
+            identity = await run_in_threadpool(store.bearer, auths[0][7:].decode("ascii"))
+            if identity:
+                granted, digest = identity["role"], identity["bucket"]
+                is_legacy = identity["id"].startswith("legacy-")
+                actor = ("legacy_" + digest[:24]) if is_legacy else identity["actor"]
+        except (OSError, ValueError, KeyError, UnicodeError):
+            granted = "none"
+    return granted, actor, is_legacy, identity, digest
+
+
+def _final_result(response_body, rpc_id):
+    if response_body.lstrip().startswith(b"{"):
+        return json.loads(response_body)
+    replies = []
+    for line in response_body.splitlines():
+        if not line.startswith(b"data:"):
+            continue
+        try:
+            item = json.loads(line[5:].strip())
+        except ValueError:
+            continue
+        if item.get("id") == rpc_id and ("result" in item or "error" in item):
+            replies.append(item)
+    if not replies:
+        raise ValueError("No final RPC response")
+    return replies[-1]
+
+
+def _search_match_count(result):
+    try:
+        response = result.get("result", {})
+        data = response.get("structuredContent")
+        if not isinstance(data, dict):
+            data = json.loads(response["content"][0]["text"])
+        matches = data.get("matches")
+        if isinstance(matches, list) and not data.get("incomplete"):
+            return len(matches)
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+        pass
+    return None
+
+
+def _audit_action(
+    store, actor, bound, action, status, response_body, rpc_id, search_arguments, started
+):
+    ok = status == 200
+    search_matches = None
+    result = None
+    try:
+        result = _final_result(response_body, rpc_id)
+        ok = ok and "error" not in result and not result.get("result", {}).get("isError")
+    except (ValueError, TypeError, AttributeError):
+        ok = False
+    if ok and action == "kb_search":
+        search_matches = _search_match_count(result)
+    if action == "kb_search" and isinstance(search_arguments, dict):
+        detail = result if result is not None else {"recording_status": "response_unavailable"}
+        store.record_search_detail(actor, bound, search_arguments, detail)
+    store.audit(actor, action, ok, int((time.monotonic() - started) * 1000), search_matches)
+
+
 def knowledge_call(fn):
     """Expected validation failures must reach clients, rather than SDK-masked exceptions."""
 
@@ -309,7 +444,7 @@ async def kb_confirm_save(
 @knowledge_call
 def kb_sync_status(knowledge_path: str = "") -> dict[str, Any]:
     """Read company-scoped import/mirror and Git snapshots; never pull, push or resolve conflicts."""
-    company, info, _ = tenants.scope(principal.get(), knowledge_path)
+    company, _info, _ = tenants.scope(principal.get(), knowledge_path)
     try:
         suffix = (
             ""
@@ -522,7 +657,7 @@ async def client_eval(request: Request):
         actor = principal.get()
         account = next((u for u in store.users() if u["username"] == actor and u["enabled"]), None)
         company = unquote(request.headers.get("x-knowledge-path", ""))
-        company, info, _ = tenants.scope(actor, company)
+        company, _info, _ = tenants.scope(actor, company)
         if not account or account["role"] != "owner":
             return JSONResponse({"error": "评测需要公司负责人权限"}, 403)
         action = request.path_params["action"]
@@ -641,6 +776,19 @@ class BearerGate:
         self.request_windows = {}
         self.password_slots = asyncio.Semaphore(2)
 
+    def _throttled(self, digest):
+        now = time.monotonic()
+        window = [t for t in self.request_windows.get(digest, []) if t > now - 60]
+        if len(window) >= 120:
+            return True
+        window.append(now)
+        self.request_windows[digest] = window
+        if len(self.request_windows) > 1024:
+            self.request_windows = {
+                k: v for k, v in self.request_windows.items() if v[-1] > now - 60
+            }
+        return False
+
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.wrapped(scope, receive, send)
@@ -648,23 +796,10 @@ class BearerGate:
             return await self.wrapped(scope, receive, send)
         headers = scope.get("headers", [])
         if scope["path"].startswith("/client/"):
-            hosts = [v.decode("latin1") for k, v in headers if k.lower() == b"host"]
-            origins = [v.decode("latin1") for k, v in headers if k.lower() == b"origin"]
-            if len(hosts) != 1 or hosts[0] not in security.allowed_hosts:
-                return await JSONResponse({"error": "Invalid host"}, 421)(scope, receive, send)
-            if origins and (len(origins) != 1 or origins[0] not in security.allowed_origins):
-                return await JSONResponse({"error": "Invalid origin"}, 403)(scope, receive, send)
-        auths = [v for k, v in headers if k.lower() == b"authorization"]
-        granted, actor, is_legacy = "none", "unknown", False
-        if len(auths) == 1 and auths[0].startswith(b"Bearer ") and len(auths[0]) < 512:
-            try:
-                identity = await run_in_threadpool(store.bearer, auths[0][7:].decode("ascii"))
-                if identity:
-                    granted, digest = identity["role"], identity["bucket"]
-                    is_legacy = identity["id"].startswith("legacy-")
-                    actor = ("legacy_" + digest[:24]) if is_legacy else identity["actor"]
-            except (OSError, ValueError, KeyError, UnicodeError):
-                granted = "none"
+            denied = _client_host_check(headers)
+            if denied:
+                return await JSONResponse({"error": denied[0]}, denied[1])(scope, receive, send)
+        granted, actor, is_legacy, identity, digest = await _authenticate(headers)
         if granted == "none":
             return await JSONResponse(
                 {"error": "unauthorized"},
@@ -675,126 +810,54 @@ class BearerGate:
         # The common endpoint also uses the authenticated Key's company. A URL or
         # tool argument can narrow/check that binding, never select another company.
         if scope["path"].startswith("/mcp/"):
-            try:
-                requested = store.company_name(scope["path"][5:])
-            except ValueError:
-                return await JSONResponse({"error": "Company not found"}, 404)(scope, receive, send)
-            if requested != bound:
-                return await JSONResponse({"error": "Key company mismatch"}, 403)(
-                    scope, receive, send
-                )
-            scope = dict(scope, path="/mcp", raw_path=b"/mcp")
-        now = time.monotonic()
-        window = [t for t in self.request_windows.get(digest, []) if t > now - 60]
-        if len(window) >= 120:
+            narrowed, error = _mcp_company(scope, bound)
+            if error:
+                return await JSONResponse({"error": error[0]}, error[1])(scope, receive, send)
+            scope = narrowed
+        if self._throttled(digest):
             return await JSONResponse({"error": "rate_limited"}, 429)(scope, receive, send)
-        window.append(now)
-        self.request_windows[digest] = window
-        if len(self.request_windows) > 1024:
-            self.request_windows = {
-                k: v for k, v in self.request_windows.items() if v[-1] > now - 60
-            }
         # Bound request bodies before passing to the SDK (including chunked requests).
-        chunks, size = [], 0
-        while True:
-            msg = await receive()
-            if msg["type"] == "http.disconnect":
-                return
-            size += len(msg.get("body", b""))
-            if size > 768 * 1024:
-                return await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, send)
-            chunks.append(msg)
-            if not msg.get("more_body", False):
-                break
+        chunks, oversized = await _bounded_body(receive)
+        if chunks is None:
+            return
+        if oversized:
+            return await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, send)
 
-        async def replay():
-            return chunks.pop(0) if chunks else await receive()
+        replay = _replayer(chunks, receive)
 
         company_token = key_company.set(bound)
         token = role.set(granted)
         actor_token = principal.set(actor)
         legacy_token = legacy_principal.set(is_legacy)
-        started, action, response_body, status = time.monotonic(), None, bytearray(), 500
+        started, action, response_body = time.monotonic(), None, bytearray()
+        status_box = [500]
         rpc_id = None
         search_arguments = None
         scope = dict(scope, devpilot_key_digest=digest)
-        try:
-            payload = json.loads(b"".join(m.get("body", b"") for m in chunks))
-            rpc_id = payload.get("id") if isinstance(payload, dict) else None
-            scope = dict(
-                scope,
-                devpilot_key_digest=digest,
-                devpilot_rpc_method=payload.get("method") if isinstance(payload, dict) else None,
-            )
-            if isinstance(payload, dict) and payload.get("method") == "tools/call":
-                candidate = payload.get("params", {}).get("name")
-                if candidate in TOOLS or candidate == "kb_confirm_save":
-                    action = candidate
-                    if action == "kb_search":
-                        search_arguments = payload.get("params", {}).get("arguments", {})
-        except (ValueError, TypeError, AttributeError):
-            pass
+        rpc_id, action, search_arguments, rpc_method = _rpc_payload(chunks)
+        scope = dict(scope, devpilot_key_digest=digest, devpilot_rpc_method=rpc_method)
 
-        async def observed(message):
-            nonlocal status
-            if message["type"] == "http.response.start":
-                status = message["status"]
-            if message["type"] == "http.response.body" and len(response_body) < 768 * 1024:
-                response_body.extend(message.get("body", b"")[: 768 * 1024 - len(response_body)])
-            await send(message)
+        observed = _observer(send, response_body, status_box)
 
         try:
             await self.wrapped(scope, replay, observed)
         finally:
+            status = status_box[0]
             key_company.reset(company_token)
             role.reset(token)
             principal.reset(actor_token)
             legacy_principal.reset(legacy_token)
             if action:
-                ok = status == 200
-                search_matches = None
-                try:
-                    if response_body.lstrip().startswith(b"{"):
-                        result = json.loads(response_body)
-                    else:
-                        replies = []
-                        for line in response_body.splitlines():
-                            if not line.startswith(b"data:"):
-                                continue
-                            try:
-                                item = json.loads(line[5:].strip())
-                            except ValueError:
-                                continue
-                            if item.get("id") == rpc_id and ("result" in item or "error" in item):
-                                replies.append(item)
-                        if not replies:
-                            raise ValueError("No final RPC response")
-                        result = replies[-1]
-                    ok = (
-                        ok and "error" not in result and not result.get("result", {}).get("isError")
-                    )
-                except (ValueError, TypeError, AttributeError):
-                    ok = False
-                if ok and action == "kb_search":
-                    try:
-                        response = result.get("result", {})
-                        data = response.get("structuredContent")
-                        if not isinstance(data, dict):
-                            data = json.loads(response["content"][0]["text"])
-                        matches = data.get("matches")
-                        if isinstance(matches, list) and not data.get("incomplete"):
-                            search_matches = len(matches)
-                    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
-                        pass
-                if action == "kb_search" and isinstance(search_arguments, dict):
-                    detail = (
-                        result
-                        if "result" in locals()
-                        else {"recording_status": "response_unavailable"}
-                    )
-                    store.record_search_detail(actor, bound, search_arguments, detail)
-                store.audit(
-                    actor, action, ok, int((time.monotonic() - started) * 1000), search_matches
+                _audit_action(
+                    store,
+                    actor,
+                    bound,
+                    action,
+                    status,
+                    response_body,
+                    rpc_id,
+                    search_arguments,
+                    started,
                 )
 
 
