@@ -1,6 +1,7 @@
 import base64
 import contextvars
 import os
+import typing
 
 import httpx
 import pytest
@@ -19,7 +20,7 @@ PASSWORD = "Synthetic-Skills-Password-2026"
 
 
 class Wrapped:
-    request_windows: dict[str, list[float]] = {}
+    request_windows: typing.ClassVar[dict[str, list[float]]] = {}
 
     async def __call__(self, scope, receive, send):
         await JSONResponse({"error": "not found"}, 404)(scope, receive, send)
@@ -74,7 +75,7 @@ async def login(client, username):
 
 @pytest.mark.asyncio
 async def test_web_drafts_review_csrf_and_version_download(skills_app, tmp_path):
-    web, auth, jobs = skills_app
+    web, _auth, _jobs = skills_app
     transport = httpx.ASGITransport(app=web)
     async with (
         httpx.AsyncClient(transport=transport, base_url=ORIGIN) as alice,
@@ -141,7 +142,7 @@ async def test_web_drafts_review_csrf_and_version_download(skills_app, tmp_path)
 
 @pytest.mark.asyncio
 async def test_factory_queue_isolation_and_explicit_application(skills_app):
-    web, auth, jobs = skills_app
+    web, _auth, jobs = skills_app
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web), base_url=ORIGIN) as client:
         headers = await login(client, "alice")
         draft = (
@@ -191,7 +192,7 @@ async def test_factory_queue_isolation_and_explicit_application(skills_app):
 
 @pytest.mark.asyncio
 async def test_import_above_old_http_limit_and_safe_assets(skills_app):
-    web, auth, jobs = skills_app
+    web, _auth, _jobs = skills_app
     from test_skills import make_zip
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=web), base_url=ORIGIN) as client:
@@ -363,19 +364,19 @@ async def test_key_reading_rechecks_company_membership_and_revocation(tmp_path, 
     draft = store.create("personal", "skill_admin", content())
     approve(store, draft, "personal", "skill_admin")
     process_one(store.outbox, publisher(tmp_path))
-    async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
-        ) as client:
-            h = {"Authorization": "Bearer " + key["token"]}
-            endpoint = "/client/skills/" + draft["id"] + "/versions/1"
-            manifest = await client.get(endpoint + "/manifest", headers=h)
-            assert manifest.status_code == 200, manifest.text
-            response = await client.get(endpoint + "/files/SKILL.md", headers=h)
-            assert response.status_code == 200 and "nosniff" in response.headers.values()
-            assert (await client.get(endpoint + "/download", headers=h)).status_code == 200
-            assert (
-                await client.get("/client/skills?knowledge_path=" + quote("acme-travel"), headers=h)
-            ).status_code == 403
-            s.store.revoke_key(account, key["id"])
-            assert (await client.get(endpoint + "/manifest", headers=h)).status_code == 401
+    async with (
+        s.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as client,
+    ):
+        h = {"Authorization": "Bearer " + key["token"]}
+        endpoint = "/client/skills/" + draft["id"] + "/versions/1"
+        manifest = await client.get(endpoint + "/manifest", headers=h)
+        assert manifest.status_code == 200, manifest.text
+        response = await client.get(endpoint + "/files/SKILL.md", headers=h)
+        assert response.status_code == 200 and "nosniff" in response.headers.values()
+        assert (await client.get(endpoint + "/download", headers=h)).status_code == 200
+        assert (
+            await client.get("/client/skills?knowledge_path=" + quote("acme-travel"), headers=h)
+        ).status_code == 403
+        s.store.revoke_key(account, key["id"])
+        assert (await client.get(endpoint + "/manifest", headers=h)).status_code == 401

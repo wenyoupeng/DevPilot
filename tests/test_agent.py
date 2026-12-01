@@ -83,7 +83,7 @@ def executor(search=None, read=None, retries=1):
 
 
 def test_whitelist_rejects_unknown_tool():
-    payload, status, args, code = executor().dispatch("shell_exec", {"cmd": "x"})
+    payload, status, _args, code = executor().dispatch("shell_exec", {"cmd": "x"})
     assert status == "rejected" and code == "unknown_tool"
     assert payload["error"]["code"] == "unknown_tool" and not payload["error"]["retryable"]
 
@@ -121,7 +121,7 @@ def test_permission_denied_is_not_retried():
         hits.append(1)
         raise ValueError("无权访问此项目文档")
 
-    payload, status, args, code = executor(read=denied, retries=3).dispatch(
+    payload, status, _args, code = executor(read=denied, retries=3).dispatch(
         "kb_read", {"path": "项目/邻区项目/需求规格/门禁改造方案.md"}
     )
     assert code == "permission_denied" and status == "error"
@@ -138,7 +138,7 @@ def test_transient_failure_retries_limited_times():
             raise ValueError("知识库检索暂时不可用")
         return dict(READ_RESULT)
 
-    payload, status, args, code = executor(read=flaky, retries=2).dispatch(
+    _payload, status, _args, code = executor(read=flaky, retries=2).dispatch(
         "kb_read", {"path": "项目/p/说明.md"}
     )
     assert status == "ok" and len(hits) == 2
@@ -148,7 +148,7 @@ def test_transient_failure_retries_limited_times():
         hits.append(1)
         raise ValueError("知识库检索暂时不可用")
 
-    payload, status, args, code = executor(read=always_down, retries=2).dispatch(
+    _payload, status, _args, code = executor(read=always_down, retries=2).dispatch(
         "kb_read", {"path": "项目/p/说明.md"}
     )
     assert code == "unavailable" and len(hits) == 3  # 1 + 2 retries，不无限重试
@@ -412,7 +412,7 @@ def test_sources_capped_and_disclosed():
     many = dict(
         SEARCH_RESULT,
         matches=[
-            dict(SEARCH_RESULT["matches"][0], path="项目/p/d%03d.md" % i, excerpt="L1\nL2")
+            dict(SEARCH_RESULT["matches"][0], path=f"项目/p/d{i:03d}.md", excerpt="L1\nL2")
             for i in range(100)
         ],
     )

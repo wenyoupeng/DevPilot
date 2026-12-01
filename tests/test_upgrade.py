@@ -429,18 +429,18 @@ async def test_legacy_revocation_is_enforced_by_mcp_gate(accounts, monkeypatch):
 
     server, admin_id, _ = accounts
     monkeypatch.setenv("KB_LEGACY_BEARER", "1")
-    async with server.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN
-        ) as client:
-            request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-            assert (
-                await client.post("/mcp", headers=headers("write-token"), json=request)
-            ).status_code == 200
-            server.store.revoke_key(
-                server.store.identity(admin_id),
-                server.store.keys(admin_id, company="acme-travel")[0]["id"],
-            )
-            assert (
-                await client.post("/mcp", headers=headers("write-token"), json=request)
-            ).status_code == 401
+    async with (
+        server.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url=ORIGIN) as client,
+    ):
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert (
+            await client.post("/mcp", headers=headers("write-token"), json=request)
+        ).status_code == 200
+        server.store.revoke_key(
+            server.store.identity(admin_id),
+            server.store.keys(admin_id, company="acme-travel")[0]["id"],
+        )
+        assert (
+            await client.post("/mcp", headers=headers("write-token"), json=request)
+        ).status_code == 401

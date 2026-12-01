@@ -26,8 +26,7 @@ def git(cwd: Path, *args: str, input_bytes: bytes | None = None) -> str:
         ["git", *args],
         cwd=str(cwd),
         input=input_bytes,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         shell=False,
         check=True,
     )
@@ -252,7 +251,7 @@ def test_reopen_rejects_tampered_clone_identity(origin: Path, manager: Workspace
 def test_invalid_baseline_failure_does_not_leave_partial_task_directory(
     origin: Path, manager: WorkspaceManager
 ):
-    with pytest.raises(Exception):
+    with pytest.raises((RuntimeError, OSError, ValueError)):
         manager.prepare("failed-clone", origin, "does-not-exist")
     assert not (manager.tasks_root / "failed-clone").exists()
     assert not list(manager.tasks_root.glob(".failed-clone.staging-*"))

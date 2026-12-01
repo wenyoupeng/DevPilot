@@ -142,9 +142,12 @@ def test_repo_lock_idempotency_and_holdout_visibility(tmp_path):
     assert req["id"] == create(local, repo, employee)["id"]
     with pytest.raises(ConflictError, match="仓库已有"):
         create(local, other, employee, request_id="submission-2")
-    with local.requirements.initializing("physical"), pytest.raises(ConflictError, match="初始化"):
-        with local.requirements.initializing("physical"):
-            pytest.fail("第二个仓库绑定已获得初始化资格")
+    with (
+        local.requirements.initializing("physical"),
+        pytest.raises(ConflictError, match="初始化"),
+        local.requirements.initializing("physical"),
+    ):
+        pytest.fail("第二个仓库绑定已获得初始化资格")
     local.requirements.control(COMPANY, req["id"], "cancel")
     local.requirements.expire(COMPANY)
     assert create(local, other, employee, request_id="submission-2")["repo_id"] == other["id"]

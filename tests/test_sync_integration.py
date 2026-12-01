@@ -13,9 +13,7 @@ REAL_GIT = sync.git
 
 
 def command(repo, *args, data=None):
-    p = subprocess.run(
-        ["git", "-C", str(repo), *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
+    p = subprocess.run(["git", "-C", str(repo), *args], input=data, capture_output=True)
     if p.returncode:
         raise AssertionError((args[0], p.stderr.decode(errors="replace")))
     return p.stdout.decode().strip()

@@ -24,7 +24,7 @@ def notes(s):
 
 
 def test_company_member_sees_all_projects_and_shared(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     notes(s)
     company, info, kb = s.tenants.scope("qa_viewer", "acme-travel")
     assert {"finance", "channel-integration"} <= set(info["projects"].values())
@@ -44,7 +44,7 @@ def test_company_member_sees_all_projects_and_shared(accounts):
 
 @pytest.mark.asyncio
 async def test_mcp_key_company_write_and_revocation(accounts):
-    s, a, b = accounts
+    s, _a, b = accounts
     notes(s)
     account = {"id": b, "username": "qa_viewer", "role": "viewer"}
     key = s.store.create_key(account, "local")
@@ -54,33 +54,33 @@ async def test_mcp_key_company_write_and_revocation(accounts):
     assert key["token"].encode() not in s.store.path.read_bytes()
     path = "项目/finance/故障案例/new.md"
     body = case().replace("Fixture case", "Unique key permission case")
-    async with s.mcp.session_manager.run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
-        ) as c:
-            assert (
-                await c.post("/mcp", headers=dict(headers(), Authorization=basic()), json={})
-            ).status_code == 401
-            result = await call(
-                c,
-                "kb_preview_save",
-                {"path": path, "content": body, "knowledge_path": "acme-travel"},
-                key["token"],
+    async with (
+        s.mcp.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c,
+    ):
+        assert (
+            await c.post("/mcp", headers=dict(headers(), Authorization=basic()), json={})
+        ).status_code == 401
+        result = await call(
+            c,
+            "kb_preview_save",
+            {"path": path, "content": body, "knowledge_path": "acme-travel"},
+            key["token"],
+        )
+        receipt = json.loads(result["result"]["content"][0]["text"])["preview_id"]
+        args = {
+            "path": path,
+            "content": body,
+            "preview_id": receipt,
+            "knowledge_path": "acme-travel",
+        }
+        assert not (await call(c, "kb_save", args, key["token"]))["result"].get("isError")
+        s.store.revoke_key(account, key["id"])
+        assert (
+            await c.get(
+                "/client/connection?knowledge_path=acme-travel", headers=headers(key["token"])
             )
-            receipt = json.loads(result["result"]["content"][0]["text"])["preview_id"]
-            args = {
-                "path": path,
-                "content": body,
-                "preview_id": receipt,
-                "knowledge_path": "acme-travel",
-            }
-            assert not (await call(c, "kb_save", args, key["token"]))["result"].get("isError")
-            s.store.revoke_key(account, key["id"])
-            assert (
-                await c.get(
-                    "/client/connection?knowledge_path=acme-travel", headers=headers(key["token"])
-                )
-            ).status_code == 401
+        ).status_code == 401
 
 
 @pytest.mark.asyncio
@@ -140,7 +140,7 @@ async def test_account_api_permissions_keys_and_filtered_catalog(accounts):
 async def test_key_eval_adapter_cannot_manage_settings_or_create_sessions(accounts):
     from urllib.parse import quote
 
-    s, a, b = accounts
+    s, a, _b = accounts
     key = s.store.create_key({"id": a, "username": "qa_admin", "role": "admin"}, "eval")
     h = dict(headers(key["token"]), **{"X-Knowledge-Path": quote("acme-travel")})
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN) as c:
@@ -216,7 +216,7 @@ async def test_disabled_user_still_manageable(accounts):
 
 
 def test_new_accounts_get_company_access_and_old_grants_are_ignored(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     s.store.create_user(
         "new_user", "Synthetic-password-only-2026", "viewer", "acme-travel", s.store.identity(1)
     )
@@ -230,7 +230,7 @@ def test_new_accounts_get_company_access_and_old_grants_are_ignored(accounts):
 
 
 def test_shared_marker_reserved_and_mapping_edit_preserves_company_access(accounts):
-    s, a, b = accounts
+    s, _a, _b = accounts
     for mapping in ({"alias": "@shared"}, {"@shared": "finance"}):
         with pytest.raises(ValueError, match="保留"):
             s.store.configure_company("qa_platform", "acme-travel", mapping)

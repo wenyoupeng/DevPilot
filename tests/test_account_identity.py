@@ -40,7 +40,7 @@ async def login(client, user):
 
 @pytest.mark.asyncio
 async def test_delete_account_revokes_access_and_reserves_identity(identities):
-    s, admin, owner, member, other = identities
+    s, admin, owner, member, _other = identities
     key = s.store.create_key(member, "delete test")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=s.app), base_url=ORIGIN
@@ -114,7 +114,7 @@ async def test_delete_account_permission_and_last_owner_protection(identities):
 
 
 def test_delete_disabled_account_and_survives_restart(identities):
-    s, admin, owner, member, other = identities
+    s, admin, owner, member, _other = identities
     s.store.set_user_enabled(owner, member["id"], False)
     s.store.delete_user(owner, member["id"])
     restarted = AuthStore(s.store.path.parent, s.store.legacy_file)
@@ -282,7 +282,7 @@ def test_migration_requires_mapping_preserves_history_and_revokes(tmp_path):
 
 
 def test_migration_rolls_back_all_databases_on_destination_conflict(tmp_path):
-    store, paths = legacy_database(tmp_path)
+    _store, paths = legacy_database(tmp_path)
     with sqlite3.connect(paths["jobs"]) as db:
         db.execute(
             "CREATE TRIGGER migration_failure BEFORE UPDATE ON conversations BEGIN SELECT RAISE(ABORT,'conflict'); END"
