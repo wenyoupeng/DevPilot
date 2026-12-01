@@ -6,6 +6,7 @@ Milvus Lite 单进程约束决定了消费者必须是本进程的一个线程�
 检索请求路径不触发任何索引动作。
 """
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -58,7 +59,9 @@ class Consumer:
         self._now = now
         self._stop = threading.Event()
         self._thread = None
-        self.worker_id = "%s:%s:%s" % (platform.node() or "host", os.getpid(), secrets.token_hex(4))
+        self.worker_id = "{}:{}:{}".format(
+            platform.node() or "host", os.getpid(), secrets.token_hex(4)
+        )
 
     @staticmethod
     def _default_embedder(company):
@@ -132,12 +135,10 @@ class Consumer:
                     )
             except Exception as inner:
                 _log.error("任务失败回写失败 id=%s err=%s", task["id"], inner)
-        try:
+        with contextlib.suppress(Exception):
             db = index_tasks.connect(self.db_path)
             index_tasks.worker_beat(db, self.worker_id, self._now(), ok=ok)
             db.close()
-        except Exception:
-            pass
 
     def _finish(self, db, task, result):
         if not index_tasks.finish(db, task["id"], task["claim_token"], result, self._now()):
@@ -164,6 +165,59 @@ class Consumer:
         if not index_tasks.heartbeat(db, task["id"], task["claim_token"], self._now()):
             raise _LeaseLost()
 
+    def _finish_skipped(self, db, task, store, path, doc_sha, skipped_reason):
+        with store.write_lock:
+            if not self._expected_current(db, task):
+                self._finish(db, task, "superseded")
+                return
+            vectors.publish_document(store, path, doc_sha, [], [], skipped_reason=skipped_reason)
+            self._finish(db, task, "skipped_" + skipped_reason)
+
+    def _finish_indexed(self, db, task, store, path, doc_sha, entries, target_ids):
+        with store.write_lock:
+            if not self._expected_current(db, task):
+                self._finish(db, task, "superseded")
+                return True
+            if target_ids <= set(vectors._path_rows(store, path)):
+                vectors.publish_document(store, path, doc_sha, entries, [])
+                self._finish(db, task, "already_indexed")
+                return True
+            # 目标块集合不完整（指纹换代/半截历史）：走完整重新发布。
+            return False
+
+    def _publish_final(self, db, task, store, kb, path, doc_sha, generation, entries, rows):
+        with store.write_lock:
+            if not self._expected_current(db, task):
+                self._finish(db, task, "superseded")
+                return
+            try:
+                raw2 = kb.raw(path)
+            except (OSError, ValueError):
+                self._requeue_drift(db, task, "read_error")
+                return
+            if hashlib.sha256(raw2).hexdigest() != task["target_sha"]:
+                self._requeue_drift(db, task, "content_drift")
+                return
+            current_gen = vectors.collection_generation(store)
+            if current_gen != generation:
+                # 物理 collection 换代但 embedding 指纹（模型/维度/版本）未变：
+                # 已备好的向量仍有效，新集合同样需要本文档，继续发布。
+                _log.info("索引代际变化 path=%s %s→%s，继续发布", path, generation, current_gen)
+            vectors.publish_document(store, path, doc_sha, entries, rows)
+            self._finish(db, task, "ok")
+
+    def _execute_delete(self, db, task, store, exp, company, path):
+        if not exp["deleted"]:
+            self._finish(db, task, "superseded")
+            return
+        with store.write_lock:
+            if not self._expected_current(db, task):
+                self._finish(db, task, "superseded")
+                return
+            store.delete_path(path)
+            vectors.ledger_forget(company, path)
+            self._finish(db, task, "deleted")
+
     def _execute(self, task):
         company, path, op = task["company"], task["doc_path"], task["op"]
         db = index_tasks.connect(self.db_path)
@@ -174,16 +228,7 @@ class Consumer:
                 return
             store = vectors.VectorStore.get(company)
             if op == "delete":
-                if not exp["deleted"]:
-                    self._finish(db, task, "superseded")
-                    return
-                with store.write_lock:
-                    if not self._expected_current(db, task):
-                        self._finish(db, task, "superseded")
-                        return
-                    store.delete_path(path)
-                    vectors.ledger_forget(company, path)
-                    self._finish(db, task, "deleted")
+                self._execute_delete(db, task, store, exp, company, path)
                 return
             if exp["deleted"]:
                 self._finish(db, task, "superseded")
@@ -210,25 +255,12 @@ class Consumer:
             with store.write_lock:
                 store.ensure_collection(cfg.get("bm25_k1", 1.2), cfg.get("bm25_b", 0.75))
             if skipped_reason:
-                with store.write_lock:
-                    if not self._expected_current(db, task):
-                        self._finish(db, task, "superseded")
-                        return
-                    vectors.publish_document(
-                        store, path, doc_sha, [], [], skipped_reason=skipped_reason
-                    )
-                    self._finish(db, task, "skipped_" + skipped_reason)
+                self._finish_skipped(db, task, store, path, doc_sha, skipped_reason)
                 return
-            if vectors.ledger_doc_sha(company, path) == task["target_sha"]:
-                with store.write_lock:
-                    if not self._expected_current(db, task):
-                        self._finish(db, task, "superseded")
-                        return
-                    if target_ids <= set(vectors._path_rows(store, path)):
-                        vectors.publish_document(store, path, doc_sha, entries, [])
-                        self._finish(db, task, "already_indexed")
-                        return
-                    # 目标块集合不完整（指纹换代/半截历史）：走完整重新发布。
+            if vectors.ledger_doc_sha(company, path) == task["target_sha"] and self._finish_indexed(
+                db, task, store, path, doc_sha, entries, target_ids
+            ):
+                return
             generation = vectors.collection_generation(store)
             embedder = self.embedder_for(company)
             [b["text"][:8000] for b in keep]
@@ -245,25 +277,7 @@ class Consumer:
             rows, entries = vectors.build_rows(path, doc_sha, keep, embed, meta.get("status", ""))
             target_ids = {cid for cid, _, _ in entries}
             self._beat(db, task)
-            with store.write_lock:
-                if not self._expected_current(db, task):
-                    self._finish(db, task, "superseded")
-                    return
-                try:
-                    raw2 = kb.raw(path)
-                except (OSError, ValueError):
-                    self._requeue_drift(db, task, "read_error")
-                    return
-                if hashlib.sha256(raw2).hexdigest() != task["target_sha"]:
-                    self._requeue_drift(db, task, "content_drift")
-                    return
-                current_gen = vectors.collection_generation(store)
-                if current_gen != generation:
-                    # 物理 collection 换代但 embedding 指纹（模型/维度/版本）未变：
-                    # 已备好的向量仍有效，新集合同样需要本文档，继续发布。
-                    _log.info("索引代际变化 path=%s %s→%s，继续发布", path, generation, current_gen)
-                vectors.publish_document(store, path, doc_sha, entries, rows)
-                self._finish(db, task, "ok")
+            self._publish_final(db, task, store, kb, path, doc_sha, generation, entries, rows)
         finally:
             db.close()
 
