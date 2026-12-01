@@ -72,27 +72,149 @@ def check(results, name, ok, detail):
     print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}", flush=True)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--kb", required=True, type=Path)
-    ap.add_argument("--db", required=True, type=Path)
-    ap.add_argument("--set", type=Path, help="评测集 JSON；给出时测 BM25 路 R@k")
-    ap.add_argument("--limit", type=int, default=0)
-    args = ap.parse_args()
+def reset_db(db):
+    if db.is_dir():  # Milvus Lite 3.x 数据库是目录
+        shutil.rmtree(db)
+    elif db.exists():
+        db.unlink()
 
-    from pymilvus import AnnSearchRequest, DataType, Function, FunctionType, MilvusClient, RRFRanker
 
-    chunks = collect_chunks(args.kb)
-    rng = random.Random(0)
-    results, notes = {}, []
-    base_rss = rss_mb()
-    print(f"分块 {len(chunks)} 段，起始 VmRSS {base_rss}MB", flush=True)
+def build_rows(chunks, rng):
+    rows = []
+    for c in chunks:
+        proj, dtype = meta_of(c["path"])
+        rows.append(
+            {
+                "chunk_id": hashlib.sha1(f"{c['path']}:{c['start']}".encode()).hexdigest(),
+                "text": c["text"][:8000],
+                "ident": ident_text(c["text"])[:4000],
+                "dense": rand_vec(rng),
+                "path": c["path"],
+                "project": proj,
+                "doc_type": dtype,
+                "start_line": c["start"],
+                "end_line": c["end"],
+            }
+        )
+    return rows
 
-    if args.db.is_dir():  # Milvus Lite 3.x 数据库是目录
-        shutil.rmtree(args.db)
-    elif args.db.exists():
-        args.db.unlink()
-    client = MilvusClient(str(args.db))
+
+def spike_scalar_filter(client, rows, sample_q, results):
+    try:
+        some_proj = next((r["project"] for r in rows if r["project"]), "")
+        exprs = []
+        if some_proj:
+            exprs.append(f'project == "{some_proj}"')
+        exprs.append('doc_type == "bug"')
+        exprs.append('path like "项目/%"')
+        counts = {}
+        for e in exprs:
+            h = client.search(
+                "chunks",
+                data=[sample_q[0]],
+                anns_field="sparse_text",
+                search_params={"metric_type": "BM25"},
+                limit=50,
+                filter=e,
+                output_fields=["path", "project", "doc_type"],
+            )
+            counts[e] = len(h[0]) if h else 0
+        # 过滤后应 <= 未过滤，且至少一个过滤表达式生效（条数不同或全部满足条件）
+        unfiltered = client.search(
+            "chunks",
+            data=[sample_q[0]],
+            anns_field="sparse_text",
+            search_params={"metric_type": "BM25"},
+            limit=50,
+            output_fields=["path"],
+        )
+        counts["<无过滤>"] = len(unfiltered[0]) if unfiltered else 0
+        ok = all(v <= counts["<无过滤>"] for k, v in counts.items() if k != "<无过滤>")
+        check(results, "scalar_filter", ok, json.dumps(counts, ensure_ascii=False))
+    except Exception as exc:
+        check(results, "scalar_filter", False, repr(exc)[:300])
+
+
+def spike_alias_switch(client, rows, sample_q, schema, ip, results):
+    try:
+        client.create_collection(collection_name="chunks_v2", schema=schema, index_params=ip)
+        client.insert("chunks_v2", [rows[0]])
+        client.flush("chunks_v2")
+        client.create_alias(collection_name="chunks", alias="chunks_alias")
+        a = client.search(
+            "chunks_alias",
+            data=[sample_q[0]],
+            anns_field="sparse_text",
+            search_params={"metric_type": "BM25"},
+            limit=5,
+            output_fields=["path"],
+        )
+        client.alter_alias(collection_name="chunks_v2", alias="chunks_alias")
+        b = client.search(
+            "chunks_alias",
+            data=[sample_q[0]],
+            anns_field="sparse_text",
+            search_params={"metric_type": "BM25"},
+            limit=5,
+            output_fields=["path"],
+        )
+        client.drop_alias("chunks_alias")
+        client.drop_collection("chunks_v2")
+        ok = bool(a and a[0]) and len(b[0] if b else []) <= 1
+        check(
+            results,
+            "alias_switch",
+            ok,
+            f"切换前 {len(a[0]) if a else 0} 条 → 切换后 {len(b[0]) if b else 0} 条",
+        )
+    except Exception as exc:
+        check(results, "alias_switch", False, repr(exc)[:300])
+
+
+def spike_latency(client, sample_q, notes):
+    from pymilvus import AnnSearchRequest, RRFRanker
+
+    lat = {"bm25": [], "hybrid": []}
+    qv = rand_vec(random.Random(2))
+    try:
+        for i in range(30):
+            q = sample_q[i % len(sample_q)]
+            t0 = time.time()
+            client.search(
+                "chunks",
+                data=[q],
+                anns_field="sparse_text",
+                search_params={"metric_type": "BM25"},
+                limit=10,
+                output_fields=["path"],
+            )
+            lat["bm25"].append((time.time() - t0) * 1000)
+            t0 = time.time()
+            client.hybrid_search(
+                "chunks",
+                reqs=[
+                    AnnSearchRequest(
+                        data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=50
+                    ),
+                    AnnSearchRequest(
+                        data=[q], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=50
+                    ),
+                    AnnSearchRequest(
+                        data=[q], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=50
+                    ),
+                ],
+                ranker=RRFRanker(60),
+                limit=10,
+                output_fields=["path"],
+            )
+            lat["hybrid"].append((time.time() - t0) * 1000)
+    except Exception as exc:
+        notes.append("延迟采样中断: " + repr(exc)[:200])
+    return lat
+
+
+def make_schema():
+    from pymilvus import DataType, Function, FunctionType, MilvusClient
 
     schema = MilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
     schema.add_field(
@@ -135,11 +257,15 @@ def main():
             output_field_names=["sparse_ident"],
         )
     )
+    return schema
 
-    def sparse_index(ip, idx_type, params):
-        for f in ("sparse_text", "sparse_ident"):
-            ip.add_index(field_name=f, index_type=idx_type, metric_type="BM25", params=params)
 
+def sparse_index(ip, idx_type, params):
+    for f in ("sparse_text", "sparse_ident"):
+        ip.add_index(field_name=f, index_type=idx_type, metric_type="BM25", params=params)
+
+
+def create_chunks_collection(client, schema):
     ip = client.prepare_index_params()
     ip.add_index(field_name="dense", index_type="FLAT", metric_type="COSINE")
     try:
@@ -152,32 +278,10 @@ def main():
         sparse_index(ip, "AUTOINDEX", {})
         client.create_collection(collection_name="chunks", schema=schema, index_params=ip)
         idx_note = f"AUTOINDEX（SPARSE_INVERTED_INDEX 被拒: {exc}）"
-    notes.append("sparse 索引: " + idx_note)
-    print(idx_note, flush=True)
+    return ip, idx_note
 
-    rows = []
-    for c in chunks:
-        proj, dtype = meta_of(c["path"])
-        rows.append(
-            {
-                "chunk_id": hashlib.sha1(f"{c['path']}:{c['start']}".encode()).hexdigest(),
-                "text": c["text"][:8000],
-                "ident": ident_text(c["text"])[:4000],
-                "dense": rand_vec(rng),
-                "path": c["path"],
-                "project": proj,
-                "doc_type": dtype,
-                "start_line": c["start"],
-                "end_line": c["end"],
-            }
-        )
-    for i in range(0, len(rows), 100):
-        client.insert("chunks", rows[i : i + 100])
-    client.flush("chunks")
-    print(f"写入 {len(rows)} 块，建库后 VmRSS {rss_mb()}MB", flush=True)
 
-    # 1) Jieba + BM25 中文检索
-    sample_q = ["发票开具流程", "酒店订单取消政策", "出票失败"]
+def spike_jieba_bm25(client, sample_q, results):
     try:
         hits = client.search(
             "chunks",
@@ -193,7 +297,10 @@ def main():
     except Exception as exc:
         check(results, "jieba_bm25_search", False, repr(exc)[:300])
 
-    # 2) 两稀疏 + 一稠密 hybrid_search + RRFRanker
+
+def spike_hybrid_rrf(client, sample_q, results):
+    from pymilvus import AnnSearchRequest, RRFRanker
+
     try:
         qv = rand_vec(random.Random(1))
         reqs = [
@@ -220,75 +327,49 @@ def main():
     except Exception as exc:
         check(results, "hybrid_search_rrf", False, repr(exc)[:300])
 
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--kb", required=True, type=Path)
+    ap.add_argument("--db", required=True, type=Path)
+    ap.add_argument("--set", type=Path, help="评测集 JSON；给出时测 BM25 路 R@k")
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args()
+
+    from pymilvus import MilvusClient
+
+    chunks = collect_chunks(args.kb)
+    rng = random.Random(0)
+    results, notes = {}, []
+    base_rss = rss_mb()
+    print(f"分块 {len(chunks)} 段，起始 VmRSS {base_rss}MB", flush=True)
+
+    reset_db(args.db)
+    client = MilvusClient(str(args.db))
+
+    schema = make_schema()
+    ip, idx_note = create_chunks_collection(client, schema)
+    notes.append("sparse 索引: " + idx_note)
+    print(idx_note, flush=True)
+
+    rows = build_rows(chunks, rng)
+    for i in range(0, len(rows), 100):
+        client.insert("chunks", rows[i : i + 100])
+    client.flush("chunks")
+    print(f"写入 {len(rows)} 块，建库后 VmRSS {rss_mb()}MB", flush=True)
+
+    # 1) Jieba + BM25 中文检索
+    sample_q = ["发票开具流程", "酒店订单取消政策", "出票失败"]
+    spike_jieba_bm25(client, sample_q, results)
+
+    # 2) 两稀疏 + 一稠密 hybrid_search + RRFRanker
+    spike_hybrid_rrf(client, sample_q, results)
+
     # 3) 标量过滤
-    try:
-        some_proj = next((r["project"] for r in rows if r["project"]), "")
-        exprs = []
-        if some_proj:
-            exprs.append(f'project == "{some_proj}"')
-        exprs.append('doc_type == "bug"')
-        exprs.append('path like "项目/%"')
-        counts = {}
-        for e in exprs:
-            h = client.search(
-                "chunks",
-                data=[sample_q[0]],
-                anns_field="sparse_text",
-                search_params={"metric_type": "BM25"},
-                limit=50,
-                filter=e,
-                output_fields=["path", "project", "doc_type"],
-            )
-            counts[e] = len(h[0]) if h else 0
-        # 过滤后应 <= 未过滤，且至少一个过滤表达式生效（条数不同或全部满足条件）
-        unfiltered = client.search(
-            "chunks",
-            data=[sample_q[0]],
-            anns_field="sparse_text",
-            search_params={"metric_type": "BM25"},
-            limit=50,
-            output_fields=["path"],
-        )
-        counts["<无过滤>"] = len(unfiltered[0]) if unfiltered else 0
-        ok = all(v <= counts["<无过滤>"] for k, v in counts.items() if k != "<无过滤>")
-        check(results, "scalar_filter", ok, json.dumps(counts, ensure_ascii=False))
-    except Exception as exc:
-        check(results, "scalar_filter", False, repr(exc)[:300])
+    spike_scalar_filter(client, rows, sample_q, results)
 
     # 4) 别名切换
-    try:
-        client.create_collection(collection_name="chunks_v2", schema=schema, index_params=ip)
-        client.insert("chunks_v2", [rows[0]])
-        client.flush("chunks_v2")
-        client.create_alias(collection_name="chunks", alias="chunks_alias")
-        a = client.search(
-            "chunks_alias",
-            data=[sample_q[0]],
-            anns_field="sparse_text",
-            search_params={"metric_type": "BM25"},
-            limit=5,
-            output_fields=["path"],
-        )
-        client.alter_alias(collection_name="chunks_v2", alias="chunks_alias")
-        b = client.search(
-            "chunks_alias",
-            data=[sample_q[0]],
-            anns_field="sparse_text",
-            search_params={"metric_type": "BM25"},
-            limit=5,
-            output_fields=["path"],
-        )
-        client.drop_alias("chunks_alias")
-        client.drop_collection("chunks_v2")
-        ok = bool(a and a[0]) and len(b[0] if b else []) <= 1
-        check(
-            results,
-            "alias_switch",
-            ok,
-            f"切换前 {len(a[0]) if a else 0} 条 → 切换后 {len(b[0]) if b else 0} 条",
-        )
-    except Exception as exc:
-        check(results, "alias_switch", False, repr(exc)[:300])
+    spike_alias_switch(client, rows, sample_q, schema, ip, results)
 
     # 5) 内存
     peak_rss = rss_mb()
@@ -300,42 +381,7 @@ def main():
     )
 
     # 6) 延迟：BM25 路 + 混合路（随机向量占位）
-    lat = {"bm25": [], "hybrid": []}
-    qv = rand_vec(random.Random(2))
-    try:
-        for i in range(30):
-            q = sample_q[i % len(sample_q)]
-            t0 = time.time()
-            client.search(
-                "chunks",
-                data=[q],
-                anns_field="sparse_text",
-                search_params={"metric_type": "BM25"},
-                limit=10,
-                output_fields=["path"],
-            )
-            lat["bm25"].append((time.time() - t0) * 1000)
-            t0 = time.time()
-            client.hybrid_search(
-                "chunks",
-                reqs=[
-                    AnnSearchRequest(
-                        data=[qv], anns_field="dense", param={"metric_type": "COSINE"}, limit=50
-                    ),
-                    AnnSearchRequest(
-                        data=[q], anns_field="sparse_text", param={"metric_type": "BM25"}, limit=50
-                    ),
-                    AnnSearchRequest(
-                        data=[q], anns_field="sparse_ident", param={"metric_type": "BM25"}, limit=50
-                    ),
-                ],
-                ranker=RRFRanker(60),
-                limit=10,
-                output_fields=["path"],
-            )
-            lat["hybrid"].append((time.time() - t0) * 1000)
-    except Exception as exc:
-        notes.append("延迟采样中断: " + repr(exc)[:200])
+    lat = spike_latency(client, sample_q, notes)
 
     def pct(v, p):
         return round(sorted(v)[min(len(v) - 1, int(len(v) * p))], 1) if v else -1

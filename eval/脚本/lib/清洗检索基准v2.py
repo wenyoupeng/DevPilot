@@ -53,6 +53,13 @@ def locate_lines(text, needle):
     return [max(1, start - 1), min(len(lines), end + 1)]
 
 
+def renumber(kept):
+    seq = Counter()
+    for case in kept:
+        seq[case["qtype"]] += 1
+        case["id"] = f"V3-{case['qtype'][:1].upper()}-{seq[case['qtype']]:03d}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kb", required=True, type=Path)
@@ -100,10 +107,7 @@ def main():
         else:
             unlocated.append({"id": case["id"], "reason": "行号定位失败"})
 
-    seq = Counter()
-    for case in kept:
-        seq[case["qtype"]] += 1
-        case["id"] = f"V3-{case['qtype'][:1].upper()}-{seq[case['qtype']]:03d}"
+    renumber(kept)
 
     args.out.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
     stats = {

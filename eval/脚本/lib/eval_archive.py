@@ -38,6 +38,51 @@ def fail(code, msg):
     sys.exit(code)
 
 
+def check_manifest_fields(manifest, run_id):
+    if not isinstance(manifest, dict) or not MANIFEST_FIELDS.issubset(manifest.keys()):
+        fail(4, "manifest 缺少必填字段")
+    if manifest["run_id"] != run_id:
+        fail(4, "manifest run_id 与目录不一致")
+    if manifest.get("sanitized") is not True:
+        fail(4, "默认仅接受脱敏摘要归档（manifest.sanitized 必须为 true）")
+    if not re.fullmatch(r"[a-f0-9]{64}", str(manifest.get("test_set_sha256", ""))):
+        fail(4, "manifest 测试集 sha256 格式无效")
+
+
+def import_details(base, inbox, runs, dest, args, raw):
+    original = verified_bundle(Path(base) / "runs" / args.run)
+    old = validate_manifest(parse_json(original["manifest.json"]), args.run)
+    data = validate_cases(parse_json(raw["cases.json"]), args.run, company_of(old))
+    if (
+        not company_of(old)
+        or data.get("source_manifest_sha256")
+        != hashlib.sha256(original["manifest.json"]).hexdigest()
+    ):
+        fail(4, "补充详情不匹配原归档")
+    os.makedirs(runs, exist_ok=True)
+    try:
+        commit_folder(inbox, dest)
+    except FileExistsError:
+        fail(3, "逐题详情已存在，未覆盖")
+    print("逐题详情已补充，原归档未修改：" + args.run)
+
+
+def archive_paths(base, args):
+    inbox = os.path.join(base, "details-inbox" if args.details else "inbox", args.run)
+    runs = os.path.join(base, "details" if args.details else "runs")
+    dest = os.path.join(runs, args.run)
+    if os.path.realpath(inbox) != inbox or not inbox.startswith(base + os.sep):
+        fail(5, "inbox 路径越界")
+    if os.path.realpath(dest) != dest or not dest.startswith(base + os.sep):
+        fail(5, "runs 路径越界")
+    if os.path.lexists(dest):
+        print("重复：runs/" + args.run + " 已存在，未覆盖、未重复导入", file=sys.stderr)
+        sys.exit(3)
+    if not os.path.isdir(inbox) or os.path.islink(inbox):
+        fail(4, "inbox 中不存在该运行目录")
+    return inbox, runs, dest
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", required=True)
@@ -64,37 +109,12 @@ def main():
         import fcntl
 
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
-    inbox = os.path.join(base, "details-inbox" if args.details else "inbox", args.run)
-    runs = os.path.join(base, "details" if args.details else "runs")
-    dest = os.path.join(runs, args.run)
-    if os.path.realpath(inbox) != inbox or not inbox.startswith(base + os.sep):
-        fail(5, "inbox 路径越界")
-    if os.path.realpath(dest) != dest or not dest.startswith(base + os.sep):
-        fail(5, "runs 路径越界")
-    if os.path.lexists(dest):
-        print("重复：runs/" + args.run + " 已存在，未覆盖、未重复导入", file=sys.stderr)
-        sys.exit(3)
-    if not os.path.isdir(inbox) or os.path.islink(inbox):
-        fail(4, "inbox 中不存在该运行目录")
+    inbox, runs, dest = archive_paths(base, args)
 
     try:
         raw = verified_bundle(Path(inbox), args.details)
         if args.details:
-            original = verified_bundle(Path(base) / "runs" / args.run)
-            old = validate_manifest(parse_json(original["manifest.json"]), args.run)
-            data = validate_cases(parse_json(raw["cases.json"]), args.run, company_of(old))
-            if (
-                not company_of(old)
-                or data.get("source_manifest_sha256")
-                != hashlib.sha256(original["manifest.json"]).hexdigest()
-            ):
-                fail(4, "补充详情不匹配原归档")
-            os.makedirs(runs, exist_ok=True)
-            try:
-                commit_folder(inbox, dest)
-            except FileExistsError:
-                fail(3, "逐题详情已存在，未覆盖")
-            print("逐题详情已补充，原归档未修改：" + args.run)
+            import_details(base, inbox, runs, dest, args, raw)
             return
         manifest_check = validate_manifest(parse_json(raw["manifest.json"]), args.run)
         if manifest_check.get("schema_version") == 2:
@@ -107,14 +127,7 @@ def main():
     entries = sorted(raw)
 
     manifest = manifest_check
-    if not isinstance(manifest, dict) or not MANIFEST_FIELDS.issubset(manifest.keys()):
-        fail(4, "manifest 缺少必填字段")
-    if manifest["run_id"] != args.run:
-        fail(4, "manifest run_id 与目录不一致")
-    if manifest.get("sanitized") is not True:
-        fail(4, "默认仅接受脱敏摘要归档（manifest.sanitized 必须为 true）")
-    if not re.fullmatch(r"[a-f0-9]{64}", str(manifest.get("test_set_sha256", ""))):
-        fail(4, "manifest 测试集 sha256 格式无效")
+    check_manifest_fields(manifest, args.run)
 
     os.makedirs(runs, exist_ok=True)
     flags = (

@@ -103,6 +103,19 @@ def compare(prev_rows, rows):
     }
 
 
+def build_index(kb, kb_path, config):
+    import os
+
+    state = os.environ.get("KB_STATE", "")
+    if not state or state.startswith("/var/lib/devpilot"):
+        sys.exit("拒绝建索引：KB_STATE 未设置或指向线上目录，请设成临时目录")
+    from devpilot.knowledge import vectors
+    from devpilot.knowledge.retrieval import _merged
+
+    stats = vectors.build_index(kb, Path(kb_path).name, _merged(config), rebuild=True)
+    print("向量索引已建好：" + json.dumps(stats, ensure_ascii=False))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--src", required=True)
@@ -128,16 +141,7 @@ def main():
     kb = Knowledge(args.kb, args.state)
     config = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else None
     if args.build_index:
-        import os
-
-        state = os.environ.get("KB_STATE", "")
-        if not state or state.startswith("/var/lib/devpilot"):
-            sys.exit("拒绝建索引：KB_STATE 未设置或指向线上目录，请设成临时目录")
-        from devpilot.knowledge import vectors
-        from devpilot.knowledge.retrieval import _merged
-
-        stats = vectors.build_index(kb, Path(args.kb).name, _merged(config), rebuild=True)
-        print("向量索引已建好：" + json.dumps(stats, ensure_ascii=False))
+        build_index(kb, args.kb, config)
     rows = []
     for case in json.loads(Path(args.set).read_text(encoding="utf-8")):
         if case["kind"] not in ("hit", "no_result"):

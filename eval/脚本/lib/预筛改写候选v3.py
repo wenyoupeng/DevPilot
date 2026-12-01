@@ -57,6 +57,42 @@ def doc_lines(root, rel):
     return len(f.read_text(encoding="utf-8-sig").splitlines())
 
 
+def problems_for(c, q, qg, kb, doc_cache, seen, base_grams):
+    problems = []
+    if c.get("kind") == "no_result":
+        if len(q) < 8:
+            problems.append("query_too_short")
+    else:
+        rel = c.get("expected_path", "")
+        if rel not in doc_cache:
+            doc_cache[rel] = doc_lines(kb, rel)
+        total = doc_cache[rel]
+        if total is None:
+            problems.append("missing_expected_path")
+        else:
+            lines = c.get("expected_lines") or []
+            if lines and max(lines) > total:
+                problems.append("lines_out_of_range")
+        if not (8 <= len(q) <= 60):
+            problems.append("length_out_of_bounds")
+        seg = c.get("source_segment", "")
+        j = jaccard(qg, bigrams(seg))
+        if j >= COPY_THRESHOLD:
+            problems.append(f"copies_source({j:.2f})")
+
+    for prev_id, prev_g, _prev_q in seen:
+        j = jaccard(qg, prev_g)
+        if j >= DUP_THRESHOLD:
+            problems.append(f"dup_candidate:{prev_id}({j:.2f})")
+            break
+    for bid, (bg, _bq) in base_grams.items():
+        j = jaccard(qg, bg)
+        if j >= DUP_THRESHOLD:
+            problems.append(f"dup_baseline:{bid}({j:.2f})")
+            break
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kb", required=True, type=Path, help="知识库公司根目录")
@@ -75,41 +111,10 @@ def main():
     seen = []
     rows, counts = [], {}
     for c in cands:
-        problems = []
         q = c.get("query", "").strip()
         qg = bigrams(q)
 
-        if c.get("kind") == "no_result":
-            if len(q) < 8:
-                problems.append("query_too_short")
-        else:
-            rel = c.get("expected_path", "")
-            if rel not in doc_cache:
-                doc_cache[rel] = doc_lines(args.kb, rel)
-            total = doc_cache[rel]
-            if total is None:
-                problems.append("missing_expected_path")
-            else:
-                lines = c.get("expected_lines") or []
-                if lines and max(lines) > total:
-                    problems.append("lines_out_of_range")
-            if not (8 <= len(q) <= 60):
-                problems.append("length_out_of_bounds")
-            seg = c.get("source_segment", "")
-            j = jaccard(qg, bigrams(seg))
-            if j >= COPY_THRESHOLD:
-                problems.append(f"copies_source({j:.2f})")
-
-        for prev_id, prev_g, prev_q in seen:
-            j = jaccard(qg, prev_g)
-            if j >= DUP_THRESHOLD:
-                problems.append(f"dup_candidate:{prev_id}({j:.2f})")
-                break
-        for bid, (bg, bq) in base_grams.items():
-            j = jaccard(qg, bg)
-            if j >= DUP_THRESHOLD:
-                problems.append(f"dup_baseline:{bid}({j:.2f})")
-                break
+        problems = problems_for(c, q, qg, args.kb, doc_cache, seen, base_grams)
 
         severity = (
             "ok"
