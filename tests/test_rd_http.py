@@ -563,3 +563,100 @@ async def test_profile_draft_route_returns_model_fields_and_failures(rd_app, mon
 
         unknown = await browser.post(RD + "profiles/not-a-project/draft", headers=headers, json={})
         assert unknown.status_code == 403
+
+
+async def test_intake_route_classification_and_failures(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    store = RdStore(os.environ["KB_RD_ROOT"])
+    requirements = RequirementStore(store)
+    requirements.bind(
+        PERSONAL,
+        "需求试点",
+        project_id,
+        "sample",
+        "git@example.invalid:sample.git",
+        "main",
+        "a" * 40,
+        {"source_count": 1},
+        initialized=False,
+    )
+    monkeypatch.setenv("RD_REQUIREMENT_COMPANIES", "personal")
+
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        result = {
+            "kind": "FEATURE",
+            "project_id": project_id,
+            "alternative_project_id": "",
+            "cross_project": False,
+            "reason": "属于该项目能力范围",
+        }
+        monkeypatch.setattr(
+            "devpilot.rd.requirement_worker.RequirementRoles.infer",
+            lambda *args: dict(result),
+        )
+        empty = await browser.post(
+            RD + "requirements/intake", headers=headers, json={"text": "批量创建订单"}
+        )
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["intake"] is None and "画像" in empty.json()["message"]
+
+        from devpilot.rd.profiles import ProfileStore
+
+        ProfileStore(requirements).save(
+            PERSONAL,
+            project_id,
+            "rd_owner",
+            {
+                "positioning": "订单履约中台",
+                "capabilities": "- 创建订单",
+                "boundaries": "- 不做页面",
+                "relations": "向结算项目提供语义",
+                "version": 0,
+                "confirm": True,
+            },
+        )
+        classified = await browser.post(
+            RD + "requirements/intake", headers=headers, json={"text": "批量创建订单"}
+        )
+        assert classified.status_code == 200, classified.text
+        intake = classified.json()["intake"]
+        assert intake["kind"] == "FEATURE" and intake["project_id"] == project_id
+        assert intake["project_name"] == "演示项目" and intake["reason"]
+
+        unknown = await browser.post(RD + "requirements/intake", headers=headers, json={"text": ""})
+        assert unknown.status_code == 400
+
+        from devpilot.ai.providers import InferenceError
+
+        def failing(*args):
+            raise InferenceError("API Key 未配置", "magpie")
+
+        monkeypatch.setattr("devpilot.rd.requirement_worker.RequirementRoles.infer", failing)
+        failed = await browser.post(
+            RD + "requirements/intake", headers=headers, json={"text": "需求"}
+        )
+        assert failed.status_code == 502 and "API Key" in failed.json()["error"]
+
+        monkeypatch.setattr(
+            "devpilot.rd.requirement_worker.RequirementRoles.infer",
+            lambda *args: {**result, "kind": "MAYBE"},
+        )
+        rejected = await browser.post(
+            RD + "requirements/intake", headers=headers, json={"text": "需求"}
+        )
+        assert rejected.status_code == 502 and "校验" in rejected.json()["error"]
+
+        await login(browser, "rd_member")
+        denied = await browser.post(
+            RD + "requirements/intake", headers=headers, json={"text": "需求"}
+        )
+        assert denied.status_code == 403
+
+    monkeypatch.delenv("RD_REQUIREMENT_COMPANIES", raising=False)
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        disabled = await browser.post(
+            RD + "requirements/intake", headers=headers, json={"text": "需求"}
+        )
+        assert disabled.status_code == 404

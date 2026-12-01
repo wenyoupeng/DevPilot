@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 from anyio import CancelScope
+from jsonschema import ValidationError
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 from starlette.responses import JSONResponse, StreamingResponse
 
@@ -394,20 +395,52 @@ def _profile_api(auth, store, requirements, company, actor, path, body, post, au
         return JSONResponse({"profile": named(profiles.save(company, project_id, actor, body))})
     if path[2] != "draft":
         return JSONResponse({"error": "画像操作不存在"}, 404)
-    roles = RequirementRoles(
+    try:
+        draft = _roles(auth, store, requirements).profile_draft(company, actor, project_id)
+    except InferenceError as error:
+        return JSONResponse({"error": "画像草稿生成失败：" + str(error)}, 502)
+    except (ValueError, OSError, ValidationError) as error:
+        return JSONResponse({"error": "画像草稿生成未通过校验：" + str(error)}, 502)
+    return JSONResponse({"draft": draft, "version": profiles.current_version(company, project_id)})
+
+
+def _roles(auth, store, requirements):
+    return RequirementRoles(
         requirements,
         RequirementGit(requirements, WorkspaceManager(store.root / "workspaces")),
         lambda company_name, username, project: authorize_rd_project(
             auth, company_name, username, project
         ),
     )
+
+
+def _intake_api(auth, store, requirements, company, actor, body):
+    from devpilot.rd.storage import _text
+
+    text = _text(body.get("text") if isinstance(body, dict) else None, "需求描述", limit=4000)
+    names = {item["id"]: item["name"] for item in auth.registered_git_projects(actor, company)}
     try:
-        draft = roles.profile_draft(company, actor, project_id)
+        result = _roles(auth, store, requirements).intake(company, actor, text, names)
     except InferenceError as error:
-        return JSONResponse({"error": "画像草稿生成失败：" + str(error)}, 502)
-    except (ValueError, OSError) as error:
-        return JSONResponse({"error": "画像草稿生成未通过校验：" + str(error)}, 502)
-    return JSONResponse({"draft": draft, "version": profiles.current_version(company, project_id)})
+        return JSONResponse({"error": "需求归属判断失败：" + str(error)}, 502)
+    except (ValueError, OSError, ValidationError) as error:
+        return JSONResponse({"error": "需求归属判断未通过校验：" + str(error)}, 502)
+    if result is None:
+        return JSONResponse(
+            {
+                "intake": None,
+                "message": "尚无已确认的项目画像，请先确认画像或直接手动选择项目",
+            }
+        )
+    return JSONResponse(
+        {
+            "intake": {
+                **result,
+                "project_name": names.get(result["project_id"], ""),
+                "alternative_project_name": names.get(result["alternative_project_id"], ""),
+            }
+        }
+    )
 
 
 def _requirement_api(auth, store, company, actor, path, body, post):
@@ -490,6 +523,10 @@ def _requirement_api(auth, store, company, actor, path, body, post):
                 ],
             }
         )
+    if path == ["requirements", "intake"]:
+        if not post:
+            return JSONResponse({"error": "需求操作不支持此方法"}, 405)
+        return _intake_api(auth, store, requirements, company, actor, body)
     if len(path) not in {2, 3} or path[0] != "requirements":
         return JSONResponse({"error": "需求入口不存在"}, 404)
     req_id = path[1]
