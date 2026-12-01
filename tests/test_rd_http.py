@@ -660,3 +660,69 @@ async def test_intake_route_classification_and_failures(rd_app, monkeypatch):
             RD + "requirements/intake", headers=headers, json={"text": "需求"}
         )
         assert disabled.status_code == 404
+
+
+async def test_profile_changes_routes_and_authorization(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    store = RdStore(os.environ["KB_RD_ROOT"])
+    requirements = RequirementStore(store)
+    requirements.bind(
+        PERSONAL,
+        "需求试点",
+        project_id,
+        "sample",
+        "git@example.invalid:sample.git",
+        "main",
+        "a" * 40,
+        {"source_count": 1},
+        initialized=False,
+    )
+    monkeypatch.setenv("RD_REQUIREMENT_COMPANIES", "personal")
+    from devpilot.rd.profiles import ProfileStore
+
+    profiles = ProfileStore(requirements)
+    change = profiles.create_change(PERSONAL, project_id, "requirement", "req-1", "a" * 40, True)
+    profiles.fill_proposal(
+        change["id"],
+        {
+            "positioning": "订单履约中台",
+            "capabilities": "- 创建订单",
+            "boundaries": "- 不做页面",
+            "relations": "向结算项目提供语义",
+        },
+    )
+
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        listing = await browser.get(RD + "profile-changes", headers=headers)
+        assert listing.status_code == 200, listing.text
+        rows = listing.json()["changes"]
+        assert len(rows) == 1 and rows[0]["status"] == "pending"
+        assert rows[0]["project_name"] == "演示项目"
+        assert rows[0]["proposed"]["positioning"] == "订单履约中台"
+
+        invalid = await browser.post(
+            RD + f"profile-changes/{change['id']}", headers=headers, json={"action": "maybe"}
+        )
+        assert invalid.status_code == 400
+        missing = await browser.post(
+            RD + "profile-changes/not-a-change", headers=headers, json={"action": "accept"}
+        )
+        assert missing.status_code in {400, 404}
+
+        accepted = await browser.post(
+            RD + f"profile-changes/{change['id']}", headers=headers, json={"action": "accept"}
+        )
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["change"]["status"] == "accepted"
+        profile = profiles.get(PERSONAL, project_id)
+        assert profile["status"] == "confirmed" and profile["version"] == 1
+        assert profile["positioning"] == "订单履约中台"
+
+        replay = await browser.post(
+            RD + f"profile-changes/{change['id']}", headers=headers, json={"action": "accept"}
+        )
+        assert replay.status_code == 409
+
+        await login(browser, "rd_member")
+        assert (await browser.get(RD + "profile-changes", headers=headers)).status_code == 403

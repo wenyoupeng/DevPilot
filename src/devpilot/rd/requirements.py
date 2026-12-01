@@ -229,6 +229,11 @@ class RequirementStore:
                 continue
         return specs
 
+    def spec_for(self, company: str, req_id: str) -> str:
+        with self.store._db() as db:
+            row = self._req(db, company, req_id)
+        return self.public(row)
+
     def active_requirements(self, company: str, project_id: str) -> list[dict[str, Any]]:
         with self.store._db() as db:
             return [
@@ -511,14 +516,45 @@ class RequirementStore:
                     (_json(inputs), self.clock(), req_id),
                 )
 
+    def _merge_verification(self, company: str, req_id: str) -> dict[str, Any] | None:
+        with self.store._db() as db:
+            row = self._req(db, company, req_id)
+            if row["status"] != "READY_FOR_MERGE":
+                return None
+            order = db.execute(
+                """SELECT delivered_sha FROM rd_work_orders WHERE req_id=? AND revision=?
+                AND delivered_sha IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+                (req_id, row["revision"]),
+            ).fetchone()
+            data = {
+                "sha": (order["delivered_sha"] or "") if order else "",
+                "remote": row["remote"],
+                "branch": row["branch"],
+                "project_id": row["project_id"],
+            }
+        from .requirement_git import verify_merge_ancestor
+
+        return verify_merge_ancestor(
+            self.store.root / "merge-checks",
+            data["project_id"],
+            data["remote"],
+            data["branch"],
+            data["sha"],
+        )
+
     def control(self, company: str, req_id: str, action: str) -> None:
+        verification = (
+            self._merge_verification(company, req_id) if action == "confirm-merge" else None
+        )
         with self.store._tx() as db:
             row = self._req(db, company, req_id)
             status = row["status"]
+            archived = False
             if action == "cancel" and status not in TERMINAL:
                 status = "CANCELLING"
             elif action == "confirm-merge" and status == "READY_FOR_MERGE":
                 status = "ARCHIVED"
+                archived = True
             elif action == "resume" and status == "ESCALATED_TO_HUMAN" and row["revision"] < 3:
                 self._revise(db, row, "人工请求重新确认需求")
                 return
@@ -528,6 +564,34 @@ class RequirementStore:
                 "UPDATE rd_requirements SET status=?,deadline=NULL,updated=? WHERE id=?",
                 (status, self.clock(), req_id),
             )
+            if archived:
+                order = db.execute(
+                    """SELECT delivered_sha FROM rd_work_orders WHERE req_id=? AND revision=?
+                    AND delivered_sha IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+                    (req_id, row["revision"]),
+                ).fetchone()
+                now = self.clock()
+                db.execute(
+                    """INSERT OR IGNORE INTO rd_profile_changes
+                    (id,company,project_id,source,source_id,sha,status,merge_verified,created,updated)
+                    VALUES(?,?,?,?,?,?,'pending',?,?,?)""",
+                    (
+                        secrets.token_hex(16),
+                        company,
+                        row["project_id"],
+                        "requirement",
+                        req_id,
+                        (order["delivered_sha"] or "") if order else "",
+                        int(bool(verification and verification["verified"])),
+                        now,
+                        now,
+                    ),
+                )
+                if verification and verification["head_sha"]:
+                    db.execute(
+                        "UPDATE rd_repositories SET head_sha=? WHERE id=?",
+                        (verification["head_sha"], row["repo_id"]),
+                    )
 
     def _revise(self, db: sqlite3.Connection, row: sqlite3.Row, reason: str) -> None:
         status = (

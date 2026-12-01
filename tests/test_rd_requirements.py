@@ -343,8 +343,25 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     assert int(rework) == feature["retry_count"]
     assert git(remote, "rev-parse", "refs/heads/" + ready["branch"]) == feature["delivered_sha"]
     assert PRIVATE not in json.dumps(store.task(COMPANY, approval["task_id"]), ensure_ascii=False)
+    merging = tmp_path / "merging"
+    git(tmp_path, "clone", str(remote), str(merging))
+    git(merging, "config", "user.email", "reviewer@example.invalid")
+    git(merging, "config", "user.name", "reviewer")
+    git(merging, "merge", "--no-edit", "origin/" + ready["branch"])
+    git(merging, "push", "origin", "HEAD:main")
+    merged = git(remote, "rev-parse", "refs/heads/main")
+
     local.requirements.control(COMPANY, req["id"], "confirm-merge")
     assert local.requirements.detail(COMPANY, req["id"])["status"] == "ARCHIVED"
+
+    from devpilot.rd.profiles import ProfileStore
+
+    changes = ProfileStore(local.requirements).list_changes(COMPANY)
+    assert len(changes) == 1 and changes[0]["source"] == "requirement"
+    assert changes[0]["source_id"] == req["id"] and changes[0]["sha"] == feature["delivered_sha"]
+    assert changes[0]["merge_verified"] is True and changes[0]["status"] == "pending"
+    repos = local.requirements.repositories(COMPANY)
+    assert repos[0]["head_sha"] == merged
 
 
 def test_reaper_attempt_caps_are_kept_in_sqlite(tmp_path):
