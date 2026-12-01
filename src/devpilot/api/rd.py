@@ -386,6 +386,28 @@ def _profile_api(auth, store, requirements, company, actor, path, body, post, au
                 ],
             }
         )
+    if path == ["profile-changes"] and not post:
+        return JSONResponse(
+            {
+                "enabled": True,
+                "changes": [
+                    {**item, "project_name": names.get(item["project_id"], "")}
+                    for item in profiles.list_changes(company)
+                    if authorized(item["project_id"])
+                ],
+            }
+        )
+    if len(path) == 2 and path[0] == "profile-changes" and post:
+        change = profiles.get_change(company, _identifier(path[1], "变更编号"))
+        if not authorized(change["project_id"]):
+            raise PermissionError
+        action = body.get("action") if isinstance(body, dict) else None
+        if action not in {"accept", "reject"}:
+            raise ValueError("变更处置方式无效")
+        decided = profiles.decide(company, change["id"], actor, action == "accept")
+        return JSONResponse(
+            {"change": {**decided, "project_name": names.get(decided["project_id"], "")}}
+        )
     if not post or len(path) not in {2, 3} or path[0] != "profiles":
         return JSONResponse({"error": "画像入口不存在"}, 404)
     project_id = _identifier(path[1], "项目编号")
@@ -459,7 +481,7 @@ def _requirement_api(auth, store, company, actor, path, body, post):
     def authorized(project_id):
         return authorize_rd_project(auth, company, actor, project_id)
 
-    if path and path[0] == "profiles":
+    if path and path[0] in {"profiles", "profile-changes"}:
         return _profile_api(auth, store, requirements, company, actor, path, body, post, authorized)
     if path == ["requirement-repositories"] and post:
         project_id = _identifier(body.get("project_id"), "项目编号")
@@ -563,7 +585,7 @@ def _requirement_api(auth, store, company, actor, path, body, post):
 
 
 def _dispatch(auth, store, request, company, actor, path, body, post, skills):
-    if path and path[0] in {"requirements", "requirement-repositories", "profiles"}:
+    if path and path[0] in {"requirements", "requirement-repositories", "profiles", "profile-changes"}:
         return _requirement_api(auth, store, company, actor, path, body, post)
     if path == ["options"] and not post:
         return JSONResponse(_options(auth, company, actor, skills, store))

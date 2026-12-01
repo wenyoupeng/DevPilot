@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import secrets
 import sqlite3
 import time
 from collections.abc import Callable
@@ -36,6 +38,14 @@ def migrate_profiles(db: sqlite3.Connection) -> None:
             company TEXT NOT NULL, project_id TEXT NOT NULL, version INTEGER NOT NULL,
             config_json TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', created REAL NOT NULL,
             UNIQUE(company, project_id, version))""",
+        """CREATE TABLE IF NOT EXISTS rd_profile_changes (
+            id TEXT PRIMARY KEY,
+            company TEXT NOT NULL, project_id TEXT NOT NULL,
+            source TEXT NOT NULL, source_id TEXT NOT NULL, sha TEXT NOT NULL DEFAULT '',
+            proposed TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
+            merge_verified INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
+            actor TEXT NOT NULL DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL,
+            UNIQUE(company, source, source_id))""",
     )
     for statement in statements:
         db.execute(statement)
@@ -188,3 +198,128 @@ class ProfileStore:
                 ),
             )
         return self.get(company, project_id)
+
+    # ---------- profile change drafts ----------
+
+    @staticmethod
+    def _change(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
+        data["merge_verified"] = bool(data["merge_verified"])
+        data["proposed"] = json.loads(data["proposed"]) if data["proposed"] else {}
+        return data
+
+    def create_change(
+        self,
+        company: str,
+        project_id: str,
+        source: str,
+        source_id: str,
+        sha: str,
+        merge_verified: bool,
+    ) -> dict[str, Any]:
+        if source not in {"requirement", "manual_task"}:
+            raise ValueError("变更来源无效")
+        now = self.clock()
+        change_id = secrets.token_hex(16)
+        with self.requirements.store._tx() as db:
+            db.execute(
+                """INSERT OR IGNORE INTO rd_profile_changes
+                (id,company,project_id,source,source_id,sha,status,merge_verified,created,updated)
+                VALUES(?,?,?,?,?,?,'pending',?,?,?)""",
+                (
+                    change_id,
+                    company,
+                    project_id,
+                    source,
+                    source_id,
+                    sha,
+                    int(merge_verified),
+                    now,
+                    now,
+                ),
+            )
+            row = db.execute(
+                "SELECT * FROM rd_profile_changes WHERE company=? AND source=? AND source_id=?",
+                (company, source, source_id),
+            ).fetchone()
+        return self._change(row)
+
+    def list_changes(self, company: str) -> list[dict[str, Any]]:
+        with self.requirements.store._db() as db:
+            return [
+                self._change(row)
+                for row in db.execute(
+                    "SELECT * FROM rd_profile_changes WHERE company=? ORDER BY updated DESC,created DESC LIMIT 200",
+                    (company,),
+                )
+            ]
+
+    def get_change(self, company: str, change_id: str) -> dict[str, Any]:
+        with self.requirements.store._db() as db:
+            row = db.execute(
+                "SELECT * FROM rd_profile_changes WHERE company=? AND id=?",
+                (company, change_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError(change_id)
+            return self._change(row)
+
+    def pending_generation(self, company: str) -> list[dict[str, Any]]:
+        with self.requirements.store._db() as db:
+            return [
+                self._change(row)
+                for row in db.execute(
+                    """SELECT * FROM rd_profile_changes WHERE company=?
+                    AND status='pending' AND proposed='' AND attempts<3 ORDER BY created LIMIT 5""",
+                    (company,),
+                )
+            ]
+
+    def bump_attempts(self, change_id: str) -> None:
+        with self.requirements.store._tx() as db:
+            db.execute(
+                "UPDATE rd_profile_changes SET attempts=attempts+1,updated=? WHERE id=?",
+                (self.clock(), change_id),
+            )
+
+    def fill_proposal(self, change_id: str, fields: dict[str, str]) -> None:
+        validated = profile_fields(fields)
+        if not any(validated.values()):
+            raise ValueError("画像变更建议不能为空")
+        with self.requirements.store._tx() as db:
+            db.execute(
+                "UPDATE rd_profile_changes SET proposed=?,updated=? WHERE id=? AND status='pending'",
+                (_json(validated), self.clock(), change_id),
+            )
+
+    def decide(self, company: str, change_id: str, actor: str, accept: bool) -> dict[str, Any]:
+        if type(accept) is not bool:
+            raise ValueError("变更处置格式无效")
+        with self.requirements.store._tx() as db:
+            row = db.execute(
+                "SELECT * FROM rd_profile_changes WHERE company=? AND id=?",
+                (company, change_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError(change_id)
+            if row["status"] != "pending":
+                raise ConflictError("画像变更已被处置")
+            if accept and not row["proposed"]:
+                raise ConflictError("画像变更建议尚未生成，无法确认")
+            db.execute(
+                "UPDATE rd_profile_changes SET status=?,actor=?,updated=? WHERE id=?",
+                ("accepted" if accept else "rejected", actor, self.clock(), change_id),
+            )
+        if accept:
+            proposed = json.loads(row["proposed"])
+            self.save(
+                company,
+                row["project_id"],
+                actor,
+                {
+                    **proposed,
+                    "version": self.current_version(company, row["project_id"]),
+                    "confirm": True,
+                },
+            )
+        return self.get_change(company, change_id)

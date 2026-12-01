@@ -267,3 +267,39 @@ class RequirementGit:
                 with path.open("rb") as stream:
                     documents[path.name] = stream.read(8000).decode("utf-8", errors="replace")
         return json.dumps(documents, ensure_ascii=False)
+
+
+def verify_merge_ancestor(
+    cache_root: Path, project_id: str, remote: str, branch: str, sha: str, timeout: int = 120
+) -> dict[str, Any]:
+    """Best-effort check that sha is an ancestor of the remote branch head.
+
+    Returns {"verified": bool, "head_sha": str}; any network or git failure
+    yields verified=False and an empty head_sha, never raises.
+    """
+    result: dict[str, Any] = {"verified": False, "head_sha": ""}
+    if not SHA.fullmatch(sha or "") or not branch or not remote:
+        return result
+
+    def run(*args: str, limit: int = 30) -> subprocess.CompletedProcess[bytes] | None:
+        try:
+            return subprocess.run(list(args), capture_output=True, timeout=limit, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    cache = cache_root / re.sub(r"[^0-9A-Za-z._-]", "_", project_id)
+    if not (cache / "HEAD").exists():
+        cache_root.mkdir(parents=True, exist_ok=True)
+        clone = run("git", "clone", "--bare", "--", remote, str(cache), limit=timeout)
+        if clone is None or clone.returncode != 0:
+            return result
+    fetch = run("git", "-C", str(cache), "fetch", "--prune", "origin", limit=timeout)
+    if fetch is None or fetch.returncode != 0:
+        return result
+    ref = f"refs/heads/{branch}"
+    head = run("git", "-C", str(cache), "rev-parse", "--verify", ref)
+    if head is not None and head.returncode == 0:
+        result["head_sha"] = head.stdout.decode("ascii", errors="replace").strip()
+    check = run("git", "-C", str(cache), "merge-base", "--is-ancestor", sha, ref)
+    result["verified"] = check is not None and check.returncode == 0
+    return result
