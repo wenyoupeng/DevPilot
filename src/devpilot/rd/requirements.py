@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
@@ -196,6 +197,37 @@ class RequirementStore:
                     (company,),
                 )
             ]
+
+    def refresh_repository(
+        self, company: str, repo_id: str, sha: str, summary: dict[str, Any]
+    ) -> None:
+        """Advance only the recorded head and summary; binding, branch and project stay unchanged."""
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("Git 提交编号无效")
+        with self.store._tx() as db:
+            cursor = db.execute(
+                """UPDATE rd_repositories SET head_sha=?,summary=? WHERE id=? AND EXISTS(
+                SELECT 1 FROM rd_workspaces w WHERE w.id=rd_repositories.workspace_id AND w.company=?)""",
+                (sha, _json(summary), repo_id, company),
+            )
+            if not cursor.rowcount:
+                raise KeyError(repo_id)
+
+    def archived_specs(self, company: str, project_id: str, *, limit: int = 5) -> list[str]:
+        with self.store._db() as db:
+            rows = db.execute(
+                """SELECT q.id,q.manifest FROM rd_requirements q JOIN rd_repositories r ON r.id=q.repo_id
+                WHERE q.company=? AND r.project_id=? AND q.status='ARCHIVED' AND q.manifest IS NOT NULL
+                ORDER BY q.updated DESC,q.id LIMIT ?""",
+                (company, project_id, limit),
+            ).fetchall()
+        specs = []
+        for row in rows:
+            try:
+                specs.append(self.public(row)[:4000])
+            except OSError:
+                continue
+        return specs
 
     def _req(self, db: sqlite3.Connection, company: str, req_id: str) -> sqlite3.Row:
         row = db.execute(
