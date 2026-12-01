@@ -9,6 +9,7 @@ be explicitly authorized and separately verified.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -58,6 +59,50 @@ _SYSTEM_CA_BUNDLE = Path("/etc/ssl/certs/ca-certificates.crt")
 _CREDENTIAL_TARGETS = frozenset(
     {"/rd-session/auth.json", "/rd-session/.local/share/devin/credentials.toml"}
 )
+
+
+def _attached_extra_options(qa_name, qa_discard_output, mount_system_ca, credential, policy):
+    options = []
+    if qa_name is not None:
+        if (
+            not re.fullmatch(r"devpilot-qa-[0-9a-f]{32}-app", qa_name)
+            or credential
+            or mount_system_ca
+            or policy.network != "none"
+        ):
+            raise ValueError("验收容器标识或挂载无效")
+        options.extend(("--name", qa_name, "--log-driver", "none"))
+    elif qa_discard_output:
+        raise ValueError("仅验收服务可以忽略容器标准输出")
+    if mount_system_ca:
+        if not _SYSTEM_CA_BUNDLE.is_file():
+            raise DockerHostError("系统证书文件不可用")
+        options.extend(
+            [
+                "--mount",
+                f"type=bind,src={_SYSTEM_CA_BUNDLE},target={_SYSTEM_CA_BUNDLE},readonly",
+                "--mount",
+                f"type=bind,src={_SYSTEM_CA_BUNDLE.parent},target={_SYSTEM_CA_BUNDLE.parent},readonly",
+            ]
+        )
+    if credential is not None:
+        source, target = credential
+        info = source.lstat()
+        if (
+            source.parent != Path("/dev/shm")
+            or not re.fullmatch(r"devpilot-rd-[a-z0-9_-]+", source.name)
+            or target not in _CREDENTIAL_TARGETS
+            or not stat.S_ISREG(info.st_mode)
+            or info.st_uid != cast(Any, os).getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+        ):
+            raise ValueError("CLI 凭据仅可使用当前执行用户的临时只读挂载")
+        options.extend(["--mount", f"type=bind,src={source},target={target},readonly"])
+    if policy.memory_mb is not None:
+        options.extend(["--memory", f"{policy.memory_mb}m"])
+    if policy.pids_limit is not None:
+        options.extend(["--pids-limit", str(policy.pids_limit)])
+    return options
 
 
 class DockerHostError(RuntimeError):
@@ -164,10 +209,8 @@ class AttachedContainer:
     def close_input(self) -> None:
         if not self._input_closed:
             self._input_closed = True
-            try:
+            with contextlib.suppress(OSError, ValueError):
                 self.process.stdin.close()
-            except (OSError, ValueError):
-                pass
 
     def wait(self, timeout: float) -> int:
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
@@ -520,7 +563,7 @@ class DockerHost:
         session = _inside(
             _safe_directory(session_dir, "会话目录", must_exist=True), root, "会话目录"
         )
-        if workspace == root or session == root or session == workspace:
+        if workspace == root or session in (root, workspace):
             raise ValueError("工作区和会话目录必须各自独立")
         if workspace in session.parents or session in workspace.parents:
             raise ValueError("工作区和会话目录不能互相包含")
@@ -548,45 +591,9 @@ class DockerHost:
             "--mount",
             f"type=bind,src={git},target=/workspace/.git,readonly",
         ]
-        if qa_name is not None:
-            if (
-                not re.fullmatch(r"devpilot-qa-[0-9a-f]{32}-app", qa_name)
-                or credential
-                or mount_system_ca
-                or policy.network != "none"
-            ):
-                raise ValueError("验收容器标识或挂载无效")
-            options.extend(("--name", qa_name, "--log-driver", "none"))
-        elif qa_discard_output:
-            raise ValueError("仅验收服务可以忽略容器标准输出")
-        if mount_system_ca:
-            if not _SYSTEM_CA_BUNDLE.is_file():
-                raise DockerHostError("系统证书文件不可用")
-            options.extend(
-                [
-                    "--mount",
-                    f"type=bind,src={_SYSTEM_CA_BUNDLE},target={_SYSTEM_CA_BUNDLE},readonly",
-                    "--mount",
-                    f"type=bind,src={_SYSTEM_CA_BUNDLE.parent},target={_SYSTEM_CA_BUNDLE.parent},readonly",
-                ]
-            )
-        if credential is not None:
-            source, target = credential
-            info = source.lstat()
-            if (
-                source.parent != Path("/dev/shm")
-                or not re.fullmatch(r"devpilot-rd-[a-z0-9_-]+", source.name)
-                or target not in _CREDENTIAL_TARGETS
-                or not stat.S_ISREG(info.st_mode)
-                or info.st_uid != cast(Any, os).getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600
-            ):
-                raise ValueError("CLI 凭据仅可使用当前执行用户的临时只读挂载")
-            options.extend(["--mount", f"type=bind,src={source},target={target},readonly"])
-        if policy.memory_mb is not None:
-            options.extend(["--memory", f"{policy.memory_mb}m"])
-        if policy.pids_limit is not None:
-            options.extend(["--pids-limit", str(policy.pids_limit)])
+        options.extend(
+            _attached_extra_options(qa_name, qa_discard_output, mount_system_ca, credential, policy)
+        )
         for name in sorted(environment):
             options.extend(["--env", name])
         child_env = dict(os.environ)
