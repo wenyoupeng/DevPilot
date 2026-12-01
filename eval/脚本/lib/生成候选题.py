@@ -181,7 +181,7 @@ def cmd_generate(args):
     new_state_files = dict(state.get("files", {}))
     added, skipped_unchanged, skipped_dup = [], 0, 0
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-    for rel, f, raw, text, meta, head, dirty in scan(vault):
+    for rel, _f, raw, text, meta, head, dirty in scan(vault):
         sha = hashlib.sha256(raw).hexdigest()
         if args.incremental and new_state_files.get(rel) == sha:
             skipped_unchanged += 1

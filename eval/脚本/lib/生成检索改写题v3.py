@@ -179,9 +179,7 @@ def accept(query, segment, used):
         return False
     if re.sub(r"\W+", "", q.casefold()) in used:
         return False
-    if jaccard(bigrams(q), bigrams(segment)) > 0.5:
-        return False
-    return True
+    return not jaccard(bigrams(q), bigrams(segment)) > 0.5
 
 
 def emit_candidates(samples, results, existing_used):
