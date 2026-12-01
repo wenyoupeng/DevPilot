@@ -445,3 +445,121 @@ async def test_account_git_project_rows_probe_and_pull_are_project_scoped(rd_app
         assert response.status_code == 200, response.text
         row = response.json()["project"]
         assert row["status"] == "failed" and row["error"] == "SSH 认证失败"
+
+
+async def test_profile_routes_versioning_staleness_and_authorization(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    store = RdStore(os.environ["KB_RD_ROOT"])
+    repo = RequirementStore(store).bind(
+        PERSONAL,
+        "需求试点",
+        project_id,
+        "sample",
+        "git@example.invalid:sample.git",
+        "main",
+        "a" * 40,
+        {"source_count": 1},
+        initialized=False,
+    )
+    monkeypatch.delenv("RD_REQUIREMENT_COMPANIES", raising=False)
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        assert (await browser.get(RD + "profiles")).json() == {"enabled": False}
+        assert (await browser.get(RD + "profiles/x")).status_code == 404
+        monkeypatch.setenv("RD_REQUIREMENT_COMPANIES", "personal")
+        assert (await browser.get(RD + "profiles")).json() == {"enabled": True, "profiles": []}
+
+        fields = {
+            "positioning": "订单履约中台",
+            "capabilities": "- 创建订单",
+            "boundaries": "- 不做页面",
+            "relations": "向结算项目提供语义",
+        }
+        saved = await browser.post(
+            RD + f"profiles/{project_id}",
+            headers=headers,
+            json={**fields, "version": 0, "confirm": True},
+        )
+        assert saved.status_code == 200, saved.text
+        profile = saved.json()["profile"]
+        assert profile["status"] == "confirmed" and profile["version"] == 1
+        assert profile["stale"] is False and profile["based_on_sha"] == "a" * 40
+        assert profile["project_name"] == "演示项目"
+
+        conflict = await browser.post(
+            RD + f"profiles/{project_id}", headers=headers, json={**fields, "version": 0}
+        )
+        assert conflict.status_code == 409
+        invalid = await browser.post(
+            RD + f"profiles/{project_id}", headers=headers, json={"version": 1, "positioning": 1}
+        )
+        assert invalid.status_code == 400
+        missing = await browser.post(
+            RD + "profiles/not-a-project", headers=headers, json={**fields, "version": 0}
+        )
+        assert missing.status_code == 403
+
+        RequirementStore(store).refresh_repository(
+            PERSONAL, repo["id"], "b" * 40, {"source_count": 2}
+        )
+        listing = (await browser.get(RD + "profiles")).json()["profiles"]
+        assert len(listing) == 1
+        assert listing[0]["stale"] is True and listing[0]["head_sha"] == "b" * 40
+
+        await login(browser, "rd_member")
+        assert (await browser.get(RD + "profiles")).status_code == 403
+        assert (
+            await browser.post(RD + f"profiles/{project_id}", headers=headers, json={})
+        ).status_code == 403
+
+
+async def test_profile_draft_route_returns_model_fields_and_failures(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    store = RdStore(os.environ["KB_RD_ROOT"])
+    RequirementStore(store).bind(
+        PERSONAL,
+        "需求试点",
+        project_id,
+        "sample",
+        "git@example.invalid:sample.git",
+        "main",
+        "a" * 40,
+        {"source_count": 1},
+        initialized=False,
+    )
+    monkeypatch.setenv("RD_REQUIREMENT_COMPANIES", "personal")
+    fields = {
+        "positioning": "定位",
+        "capabilities": "能力",
+        "boundaries": "边界",
+        "relations": "衔接",
+    }
+
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        monkeypatch.setattr(
+            "devpilot.rd.requirement_worker.RequirementRoles.infer",
+            lambda *args: dict(fields),
+        )
+        created = await browser.post(RD + f"profiles/{project_id}/draft", headers=headers, json={})
+        assert created.status_code == 200, created.text
+        assert created.json() == {"draft": fields, "version": 0}
+
+        from devpilot.ai.providers import InferenceError
+
+        def failing(*args):
+            raise InferenceError("API Key 未配置", "magpie")
+
+        monkeypatch.setattr("devpilot.rd.requirement_worker.RequirementRoles.infer", failing)
+        failed = await browser.post(RD + f"profiles/{project_id}/draft", headers=headers, json={})
+        assert failed.status_code == 502 and "API Key" in failed.json()["error"]
+
+        monkeypatch.setattr(
+            "devpilot.rd.requirement_worker.RequirementRoles.infer",
+            lambda *args: {"positioning": 42},
+        )
+        rejected = await browser.post(RD + f"profiles/{project_id}/draft", headers=headers, json={})
+        assert rejected.status_code == 502 and "校验" in rejected.json()["error"]
+
+        unknown = await browser.post(RD + "profiles/not-a-project/draft", headers=headers, json={})
+        assert unknown.status_code == 403

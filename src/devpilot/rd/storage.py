@@ -48,7 +48,7 @@ NODE_STATUSES = {
 }
 
 TASK_STATUSES = NODE_STATUSES
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 EMPLOYEE_FIELDS = (
     "project_id",
@@ -505,6 +505,13 @@ class RdStore:
                     db.execute("BEGIN IMMEDIATE")
                 migrate_requirements(db)
                 db.execute("PRAGMA user_version=6")
+            if version < 7:
+                from .profiles import migrate_profiles
+
+                if not db.in_transaction:
+                    db.execute("BEGIN IMMEDIATE")
+                migrate_profiles(db)
+                db.execute("PRAGMA user_version=7")
 
     # ---------- validation and serialization ----------
 

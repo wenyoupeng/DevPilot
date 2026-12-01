@@ -13,6 +13,7 @@ from anyio import CancelScope
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 from starlette.responses import JSONResponse, StreamingResponse
 
+from devpilot.ai.providers import InferenceError
 from devpilot.config import data_path, personal_company
 from devpilot.rd import ConflictError, RdStore
 from devpilot.rd.artifacts import (
@@ -24,7 +25,9 @@ from devpilot.rd.artifacts import (
     ArtifactStore,
 )
 from devpilot.rd.catalog import discover_catalog
+from devpilot.rd.profiles import ProfileStore
 from devpilot.rd.requirement_git import RequirementGit
+from devpilot.rd.requirement_worker import RequirementRoles
 from devpilot.rd.requirements import RequirementStore
 from devpilot.rd.sources import clone_branch_info, ensure_clone, fetch_clone, ssh_remote
 from devpilot.rd.workspace import WorkspaceError, WorkspaceManager
@@ -362,23 +365,69 @@ def _effective_settings(store, company, defaults):
         return dict(defaults)
 
 
+def _profile_api(auth, store, requirements, company, actor, path, body, post, authorized):
+    from devpilot.rd.storage import _identifier
+
+    profiles = ProfileStore(requirements)
+    names = {item["id"]: item["name"] for item in auth.registered_git_projects(actor, company)}
+
+    def named(profile):
+        return {**profile, "project_name": names.get(profile["project_id"], "")}
+
+    if path == ["profiles"] and not post:
+        return JSONResponse(
+            {
+                "enabled": True,
+                "profiles": [
+                    named(item)
+                    for item in profiles.list_profiles(company)
+                    if authorized(item["project_id"])
+                ],
+            }
+        )
+    if not post or len(path) not in {2, 3} or path[0] != "profiles":
+        return JSONResponse({"error": "画像入口不存在"}, 404)
+    project_id = _identifier(path[1], "项目编号")
+    if not authorized(project_id):
+        raise PermissionError
+    if len(path) == 2:
+        return JSONResponse({"profile": named(profiles.save(company, project_id, actor, body))})
+    if path[2] != "draft":
+        return JSONResponse({"error": "画像操作不存在"}, 404)
+    roles = RequirementRoles(
+        requirements,
+        RequirementGit(requirements, WorkspaceManager(store.root / "workspaces")),
+        lambda company_name, username, project: authorize_rd_project(
+            auth, company_name, username, project
+        ),
+    )
+    try:
+        draft = roles.profile_draft(company, actor, project_id)
+    except InferenceError as error:
+        return JSONResponse({"error": "画像草稿生成失败：" + str(error)}, 502)
+    except (ValueError, OSError) as error:
+        return JSONResponse({"error": "画像草稿生成未通过校验：" + str(error)}, 502)
+    return JSONResponse({"draft": draft, "version": profiles.current_version(company, project_id)})
+
+
 def _requirement_api(auth, store, company, actor, path, body, post):
     from devpilot.knowledge.git_identity import normalize_git_remote
     from devpilot.rd.storage import _identifier, _json, _text
 
     enabled = {name.strip() for name in os.environ.get("RD_REQUIREMENT_COMPANIES", "").split(",")}
+    listing = not post and path in (["requirements"], ["profiles"])
     if company not in enabled:
         return JSONResponse(
-            {"enabled": False}
-            if not post and path == ["requirements"]
-            else {"error": "需求协同尚未开放"},
-            200 if not post and path == ["requirements"] else 404,
+            {"enabled": False} if listing else {"error": "需求协同尚未开放"},
+            200 if listing else 404,
         )
     requirements = RequirementStore(store)
 
     def authorized(project_id):
         return authorize_rd_project(auth, company, actor, project_id)
 
+    if path and path[0] == "profiles":
+        return _profile_api(auth, store, requirements, company, actor, path, body, post, authorized)
     if path == ["requirement-repositories"] and post:
         project_id = _identifier(body.get("project_id"), "项目编号")
         workspace = _text(body.get("workspace"), "业务域", limit=60)
@@ -477,7 +526,7 @@ def _requirement_api(auth, store, company, actor, path, body, post):
 
 
 def _dispatch(auth, store, request, company, actor, path, body, post, skills):
-    if path and path[0] in {"requirements", "requirement-repositories"}:
+    if path and path[0] in {"requirements", "requirement-repositories", "profiles"}:
         return _requirement_api(auth, store, company, actor, path, body, post)
     if path == ["options"] and not post:
         return JSONResponse(_options(auth, company, actor, skills, store))
