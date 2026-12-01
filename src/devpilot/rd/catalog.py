@@ -220,10 +220,9 @@ def _remote(value: object):
         return None
 
 
-def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> None:
+def _merge_executors(result: dict, executors: object) -> None:
     existing = {item["id"]: item for item in result["executors"]}
     valid_names = dict(_EXECUTORS)
-    executors = host.get("executors")
     for row in executors if isinstance(executors, list) else ():
         if not isinstance(row, dict):
             continue
@@ -263,9 +262,11 @@ def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> No
             ):
                 seen.add(model_id)
                 existing[ident]["models"].append({"id": model_id, "label": label})
+
+
+def _merge_tools(result: dict, tools: object) -> None:
     available_tools = {name: label for name, label in _COMMANDS}
     existing_tools = {item["id"] for item in result["tools"]}
-    tools = host.get("tools")
     for tool in tools if isinstance(tools, list) else ():
         name = tool.get("id") if isinstance(tool, dict) else tool
         if isinstance(name, str) and name in available_tools and name not in existing_tools:
@@ -273,8 +274,48 @@ def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> No
                 {"id": name, "label": available_tools[name], "status": "detected"}
             )
             existing_tools.add(name)
+
+
+def _valid_branches(values) -> list[str]:
+    branches = []
+    for name in values[:500]:
+        if (
+            isinstance(name, str)
+            and 0 < len(name) <= 255
+            and not any(ord(char) < 32 or ord(char) == 127 for char in name)
+            and name not in branches
+        ):
+            branches.append(name)
+    return branches
+
+
+def _merge_checks(project: dict, checks: object) -> None:
+    if not isinstance(checks, list):
+        return
+    allowed = {_GIT_CHECK["id"]: _GIT_CHECK}
+    allowed.update(
+        {
+            command: {"id": command, "label": label, "commands": [command]}
+            for _, command, label in _CHECKS
+        }
+    )
+    allowed["dotnet test"] = {
+        "id": "dotnet test",
+        "label": ".NET 测试",
+        "commands": ["dotnet test"],
+    }
+    for check in checks:
+        if (
+            isinstance(check, dict)
+            and isinstance(check.get("id"), str)
+            and check["id"] in allowed
+            and check["id"] != _GIT_CHECK["id"]
+        ):
+            project["checks"].append(allowed[check["id"]])
+
+
+def _merge_project_aliases(result: dict, projects: list[Mapping], host_projects: object) -> None:
     aliases: dict[Any, dict[str, Any] | None] = {}
-    host_projects = host.get("projects")
     for row in host_projects if isinstance(host_projects, list) else ():
         if isinstance(row, dict) and (identity := _remote(row.get("remote"))) is not None:
             if identity in aliases:
@@ -304,41 +345,18 @@ def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> No
         values = entry.get("branches", [])
         if not isinstance(values, list):
             continue
-        branches = []
-        for name in values[:500]:
-            if (
-                isinstance(name, str)
-                and 0 < len(name) <= 255
-                and not any(ord(char) < 32 or ord(char) == 127 for char in name)
-                and name not in branches
-            ):
-                branches.append(name)
+        branches = _valid_branches(values)
         project["branches"] = [{"id": branch, "label": branch} for branch in branches]
         default = entry.get("default_branch")
         project["default_branch"] = default if default in branches else None
         project["repository_status"] = "available"
-        checks = entry.get("checks", [])
-        if isinstance(checks, list):
-            allowed = {_GIT_CHECK["id"]: _GIT_CHECK}
-            allowed.update(
-                {
-                    command: {"id": command, "label": label, "commands": [command]}
-                    for _, command, label in _CHECKS
-                }
-            )
-            allowed["dotnet test"] = {
-                "id": "dotnet test",
-                "label": ".NET 测试",
-                "commands": ["dotnet test"],
-            }
-            for check in checks:
-                if (
-                    isinstance(check, dict)
-                    and isinstance(check.get("id"), str)
-                    and check["id"] in allowed
-                    and check["id"] != _GIT_CHECK["id"]
-                ):
-                    project["checks"].append(allowed[check["id"]])
+        _merge_checks(project, entry.get("checks", []))
+
+
+def _merge_host_options(result: dict, projects: list[Mapping], host: dict) -> None:
+    _merge_executors(result, host.get("executors"))
+    _merge_tools(result, host.get("tools"))
+    _merge_project_aliases(result, projects, host.get("projects"))
 
 
 def discover_catalog(
