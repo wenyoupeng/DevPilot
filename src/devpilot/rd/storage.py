@@ -240,285 +240,298 @@ class RdStore:
             version = int(db.execute("PRAGMA user_version").fetchone()[0])
             if version > SCHEMA_VERSION:
                 raise ValueError("研发组数据库版本高于当前程序")
-            if version < 1:
-                db.execute("BEGIN IMMEDIATE")
-                schema = """
-                    CREATE TABLE IF NOT EXISTS rd_employees (
-                        id TEXT PRIMARY KEY,
-                        company TEXT NOT NULL,
-                        project_id TEXT NOT NULL,
-                        memory TEXT,
-                        prompt TEXT,
-                        baseline_branch TEXT,
-                        executor TEXT,
-                        model TEXT,
-                        tools_json TEXT,
-                        skills_json TEXT,
-                        check_commands_json TEXT,
-                        rework_limit INTEGER,
-                        concurrency_limit INTEGER,
-                        config_version INTEGER NOT NULL,
-                        created REAL NOT NULL,
-                        updated REAL NOT NULL,
-                        UNIQUE(company, project_id)
-                    );
-                    CREATE TABLE IF NOT EXISTS rd_platform_settings (
-                        company TEXT PRIMARY KEY,
-                        global_concurrency INTEGER,
-                        idle_timeout_seconds INTEGER,
-                        retry_limit INTEGER,
-                        retention_days INTEGER,
-                        allowed_executors_json TEXT,
-                        allowed_models_json TEXT,
-                        allowed_tools_json TEXT,
-                        allowed_skills_json TEXT,
-                        node_retry_limits_json TEXT,
-                        lease_duration_seconds INTEGER,
-                        lease_grace_seconds INTEGER,
-                        config_version INTEGER NOT NULL,
-                        updated REAL NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS rd_config_versions (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        company TEXT NOT NULL,
-                        scope TEXT NOT NULL,
-                        scope_id TEXT NOT NULL,
-                        version INTEGER NOT NULL,
-                        config_json TEXT NOT NULL,
-                        created REAL NOT NULL,
-                        UNIQUE(company, scope, scope_id, version)
-                    );
-                    CREATE TABLE IF NOT EXISTS rd_tasks (
-                        id TEXT PRIMARY KEY,
-                        company TEXT NOT NULL,
-                        employee_id TEXT NOT NULL REFERENCES rd_employees(id),
-                        actor TEXT NOT NULL,
-                        requirements TEXT NOT NULL,
-                        acceptance TEXT NOT NULL,
-                        overrides_json TEXT NOT NULL,
-                        request_id TEXT,
-                        source TEXT NOT NULL DEFAULT 'manual',
-                        status TEXT NOT NULL,
-                        current_node TEXT NOT NULL,
-                        rework_used INTEGER NOT NULL DEFAULT 0,
-                        retry_used INTEGER NOT NULL DEFAULT 0,
-                        blocked_reason TEXT NOT NULL DEFAULT '',
-                        delivery_status TEXT NOT NULL DEFAULT 'pending',
-                        knowledge_status TEXT NOT NULL DEFAULT 'pending',
-                        terminal_status TEXT,
-                        created REAL NOT NULL,
-                        updated REAL NOT NULL,
-                        UNIQUE(company, request_id)
-                    );
-                    CREATE INDEX IF NOT EXISTS rd_tasks_company_status ON rd_tasks(company, status, updated);
-                    CREATE TABLE IF NOT EXISTS rd_nodes (
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        node TEXT NOT NULL,
-                        ordinal INTEGER NOT NULL,
-                        status TEXT NOT NULL,
-                        retry_count INTEGER NOT NULL DEFAULT 0,
-                        rework_count INTEGER NOT NULL DEFAULT 0,
-                        latest_config_version INTEGER,
-                        latest_attempt_id TEXT,
-                        entered REAL,
-                        updated REAL NOT NULL,
-                        PRIMARY KEY(task_id, node)
-                    );
-                    CREATE TABLE IF NOT EXISTS rd_attempts (
-                        id TEXT PRIMARY KEY,
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        node TEXT NOT NULL,
-                        attempt_no INTEGER NOT NULL,
-                        trigger TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        config_version_id INTEGER,
-                        config_json TEXT NOT NULL,
-                        code_sha TEXT,
-                        image_digest TEXT,
-                        executor_version TEXT,
-                        lease_token INTEGER,
-                        started REAL NOT NULL,
-                        finished REAL,
-                        error TEXT NOT NULL DEFAULT '',
-                        UNIQUE(task_id, node, attempt_no)
-                    );
-                    CREATE INDEX IF NOT EXISTS rd_attempts_task ON rd_attempts(task_id, started);
-                    CREATE TABLE IF NOT EXISTS rd_events (
-                        seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        node TEXT,
-                        attempt_id TEXT,
-                        kind TEXT NOT NULL,
-                        payload_json TEXT NOT NULL,
-                        lease_token INTEGER,
-                        at REAL NOT NULL
-                    );
-                    CREATE INDEX IF NOT EXISTS rd_events_task_seq ON rd_events(task_id, seq);
-                    CREATE TABLE IF NOT EXISTS rd_human_tasks (
-                        id TEXT PRIMARY KEY,
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        node TEXT NOT NULL,
-                        kind TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        context_json TEXT NOT NULL,
-                        feedback TEXT NOT NULL DEFAULT '',
-                        feedback_source TEXT NOT NULL DEFAULT '',
-                        return_node TEXT NOT NULL,
-                        created REAL NOT NULL,
-                        updated REAL NOT NULL
-                    );
-                    CREATE INDEX IF NOT EXISTS rd_human_task_open ON rd_human_tasks(task_id, status);
-                    CREATE TABLE IF NOT EXISTS rd_leases (
-                        task_id TEXT PRIMARY KEY REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        holder TEXT NOT NULL,
-                        fencing_token INTEGER NOT NULL,
-                        heartbeat_at REAL NOT NULL,
-                        progress_at REAL NOT NULL,
-                        status TEXT NOT NULL,
-                        lease_until REAL,
-                        grace_until REAL,
-                        quarantine_reason TEXT,
-                        checkpoint_confirmed INTEGER NOT NULL DEFAULT 0,
-                        exit_confirmed INTEGER NOT NULL DEFAULT 0,
-                        released_at REAL,
-                        created_at REAL NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS rd_lease_history (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        holder TEXT NOT NULL,
-                        fencing_token INTEGER NOT NULL,
-                        status TEXT NOT NULL,
-                        reason TEXT NOT NULL DEFAULT '',
-                        at REAL NOT NULL
-                    );
-                    CREATE INDEX IF NOT EXISTS rd_lease_history_task ON rd_lease_history(task_id, fencing_token, at);
-                    CREATE TABLE IF NOT EXISTS rd_artifacts (
-                        id TEXT PRIMARY KEY,
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        kind TEXT NOT NULL,
-                        path TEXT NOT NULL,
-                        sha256 TEXT NOT NULL,
-                        size INTEGER NOT NULL,
-                        status TEXT NOT NULL,
-                        ref_count INTEGER NOT NULL DEFAULT 0,
-                        expires_at REAL,
-                        created REAL NOT NULL,
-                        updated REAL NOT NULL
-                    );
-                    PRAGMA user_version=1;
-                    """
-                # sqlite3.executescript() implicitly commits before running its
-                # script. Execute each DDL statement separately so the additive
-                # migration remains one transaction and can be rolled back.
-                for statement in schema.split(";"):
-                    statement = statement.strip()
-                    if statement:
-                        db.execute(statement)
-            if version < 2:
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                columns = {row[1] for row in db.execute("PRAGMA table_info(rd_tasks)")}
-                if "terminal_status" not in columns:
-                    db.execute("ALTER TABLE rd_tasks ADD COLUMN terminal_status TEXT")
-                db.execute("PRAGMA user_version=2")
-            if version < 3:
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                columns = {row[1] for row in db.execute("PRAGMA table_info(rd_tasks)")}
-                if "source" not in columns:
-                    db.execute(
-                        "ALTER TABLE rd_tasks ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'"
-                    )
-                db.execute("PRAGMA user_version=3")
-            if version < 4:
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                settings_columns = {
-                    row[1] for row in db.execute("PRAGMA table_info(rd_platform_settings)")
-                }
-                if "lease_duration_seconds" not in settings_columns:
-                    db.execute(
-                        "ALTER TABLE rd_platform_settings ADD COLUMN lease_duration_seconds INTEGER"
-                    )
-                if "lease_grace_seconds" not in settings_columns:
-                    db.execute(
-                        "ALTER TABLE rd_platform_settings ADD COLUMN lease_grace_seconds INTEGER"
-                    )
-                attempt_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_attempts)")}
-                if "lease_token" not in attempt_columns:
-                    db.execute("ALTER TABLE rd_attempts ADD COLUMN lease_token INTEGER")
-                event_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_events)")}
-                if "lease_token" not in event_columns:
-                    db.execute("ALTER TABLE rd_events ADD COLUMN lease_token INTEGER")
-                lease_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_leases)")}
-                for name, definition in (
-                    ("lease_until", "REAL"),
-                    ("grace_until", "REAL"),
-                    ("quarantine_reason", "TEXT"),
-                    ("checkpoint_confirmed", "INTEGER NOT NULL DEFAULT 0"),
-                    ("exit_confirmed", "INTEGER NOT NULL DEFAULT 0"),
-                    ("released_at", "REAL"),
-                    ("created_at", "REAL"),
-                ):
-                    if name not in lease_columns:
-                        db.execute(f"ALTER TABLE rd_leases ADD COLUMN {name} {definition}")
-                # Existing Stage B databases have no runner leases.  A null
-                # creation timestamp is only a historical marker; new leases
-                # always receive it in the same transaction as their claim.
-                db.execute("UPDATE rd_leases SET created_at=COALESCE(created_at,heartbeat_at)")
-                db.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS rd_lease_history (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
-                        holder TEXT NOT NULL,
-                        fencing_token INTEGER NOT NULL,
-                        status TEXT NOT NULL,
-                        reason TEXT NOT NULL DEFAULT '',
-                        at REAL NOT NULL
-                    )
-                    """
-                )
-                db.execute(
-                    "CREATE INDEX IF NOT EXISTS rd_lease_history_task ON rd_lease_history(task_id, fencing_token, at)"
-                )
-                db.execute("PRAGMA user_version=4")
-            if version < 5:
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                db.execute("""CREATE TABLE IF NOT EXISTS rd_image_builds (
-                    company TEXT NOT NULL,
-                    project_id TEXT NOT NULL,
-                    input_hash TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    digest TEXT,
-                    error TEXT,
-                    updated REAL NOT NULL,
-                    PRIMARY KEY (company, project_id, input_hash)
-                )""")
-                db.execute("PRAGMA user_version=5")
-            if version < 6:
-                from .requirements import migrate_requirements
+            steps = (
+                self._migrate_v1,
+                self._migrate_v2,
+                self._migrate_v3,
+                self._migrate_v4,
+                self._migrate_v5,
+                self._migrate_v6,
+                self._migrate_v7,
+                self._migrate_v8,
+            )
+            for step, migration in enumerate(steps, start=1):
+                if version < step:
+                    migration(db)
 
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                migrate_requirements(db)
-                db.execute("PRAGMA user_version=6")
-            if version < 7:
-                from .profiles import migrate_profiles
+    def _migrate_v1(self, db) -> None:
+        db.execute("BEGIN IMMEDIATE")
+        schema = """
+            CREATE TABLE IF NOT EXISTS rd_employees (
+                id TEXT PRIMARY KEY,
+                company TEXT NOT NULL,
+                project_id TEXT NOT NULL,
+                memory TEXT,
+                prompt TEXT,
+                baseline_branch TEXT,
+                executor TEXT,
+                model TEXT,
+                tools_json TEXT,
+                skills_json TEXT,
+                check_commands_json TEXT,
+                rework_limit INTEGER,
+                concurrency_limit INTEGER,
+                config_version INTEGER NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                UNIQUE(company, project_id)
+            );
+            CREATE TABLE IF NOT EXISTS rd_platform_settings (
+                company TEXT PRIMARY KEY,
+                global_concurrency INTEGER,
+                idle_timeout_seconds INTEGER,
+                retry_limit INTEGER,
+                retention_days INTEGER,
+                allowed_executors_json TEXT,
+                allowed_models_json TEXT,
+                allowed_tools_json TEXT,
+                allowed_skills_json TEXT,
+                node_retry_limits_json TEXT,
+                lease_duration_seconds INTEGER,
+                lease_grace_seconds INTEGER,
+                config_version INTEGER NOT NULL,
+                updated REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS rd_config_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                company TEXT NOT NULL,
+                scope TEXT NOT NULL,
+                scope_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                config_json TEXT NOT NULL,
+                created REAL NOT NULL,
+                UNIQUE(company, scope, scope_id, version)
+            );
+            CREATE TABLE IF NOT EXISTS rd_tasks (
+                id TEXT PRIMARY KEY,
+                company TEXT NOT NULL,
+                employee_id TEXT NOT NULL REFERENCES rd_employees(id),
+                actor TEXT NOT NULL,
+                requirements TEXT NOT NULL,
+                acceptance TEXT NOT NULL,
+                overrides_json TEXT NOT NULL,
+                request_id TEXT,
+                source TEXT NOT NULL DEFAULT 'manual',
+                status TEXT NOT NULL,
+                current_node TEXT NOT NULL,
+                rework_used INTEGER NOT NULL DEFAULT 0,
+                retry_used INTEGER NOT NULL DEFAULT 0,
+                blocked_reason TEXT NOT NULL DEFAULT '',
+                delivery_status TEXT NOT NULL DEFAULT 'pending',
+                knowledge_status TEXT NOT NULL DEFAULT 'pending',
+                terminal_status TEXT,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                UNIQUE(company, request_id)
+            );
+            CREATE INDEX IF NOT EXISTS rd_tasks_company_status ON rd_tasks(company, status, updated);
+            CREATE TABLE IF NOT EXISTS rd_nodes (
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                node TEXT NOT NULL,
+                ordinal INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                rework_count INTEGER NOT NULL DEFAULT 0,
+                latest_config_version INTEGER,
+                latest_attempt_id TEXT,
+                entered REAL,
+                updated REAL NOT NULL,
+                PRIMARY KEY(task_id, node)
+            );
+            CREATE TABLE IF NOT EXISTS rd_attempts (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                node TEXT NOT NULL,
+                attempt_no INTEGER NOT NULL,
+                trigger TEXT NOT NULL,
+                status TEXT NOT NULL,
+                config_version_id INTEGER,
+                config_json TEXT NOT NULL,
+                code_sha TEXT,
+                image_digest TEXT,
+                executor_version TEXT,
+                lease_token INTEGER,
+                started REAL NOT NULL,
+                finished REAL,
+                error TEXT NOT NULL DEFAULT '',
+                UNIQUE(task_id, node, attempt_no)
+            );
+            CREATE INDEX IF NOT EXISTS rd_attempts_task ON rd_attempts(task_id, started);
+            CREATE TABLE IF NOT EXISTS rd_events (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                node TEXT,
+                attempt_id TEXT,
+                kind TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                lease_token INTEGER,
+                at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS rd_events_task_seq ON rd_events(task_id, seq);
+            CREATE TABLE IF NOT EXISTS rd_human_tasks (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                node TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                context_json TEXT NOT NULL,
+                feedback TEXT NOT NULL DEFAULT '',
+                feedback_source TEXT NOT NULL DEFAULT '',
+                return_node TEXT NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS rd_human_task_open ON rd_human_tasks(task_id, status);
+            CREATE TABLE IF NOT EXISTS rd_leases (
+                task_id TEXT PRIMARY KEY REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                holder TEXT NOT NULL,
+                fencing_token INTEGER NOT NULL,
+                heartbeat_at REAL NOT NULL,
+                progress_at REAL NOT NULL,
+                status TEXT NOT NULL,
+                lease_until REAL,
+                grace_until REAL,
+                quarantine_reason TEXT,
+                checkpoint_confirmed INTEGER NOT NULL DEFAULT 0,
+                exit_confirmed INTEGER NOT NULL DEFAULT 0,
+                released_at REAL,
+                created_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS rd_lease_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                holder TEXT NOT NULL,
+                fencing_token INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS rd_lease_history_task ON rd_lease_history(task_id, fencing_token, at);
+            CREATE TABLE IF NOT EXISTS rd_artifacts (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                ref_count INTEGER NOT NULL DEFAULT 0,
+                expires_at REAL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL
+            );
+            PRAGMA user_version=1;
+            """
+        # sqlite3.executescript() implicitly commits before running its
+        # script. Execute each DDL statement separately so the additive
+        # migration remains one transaction and can be rolled back.
+        for statement in schema.split(";"):
+            statement = statement.strip()
+            if statement:
+                db.execute(statement)
 
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                migrate_profiles(db)
-                db.execute("PRAGMA user_version=7")
-            if version < 8:
-                from .profiles import migrate_profiles
+    def _migrate_v2(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(rd_tasks)")}
+        if "terminal_status" not in columns:
+            db.execute("ALTER TABLE rd_tasks ADD COLUMN terminal_status TEXT")
+        db.execute("PRAGMA user_version=2")
 
-                if not db.in_transaction:
-                    db.execute("BEGIN IMMEDIATE")
-                migrate_profiles(db)
-                db.execute("PRAGMA user_version=8")
+    def _migrate_v3(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(rd_tasks)")}
+        if "source" not in columns:
+            db.execute("ALTER TABLE rd_tasks ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+        db.execute("PRAGMA user_version=3")
+
+    def _migrate_v4(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        settings_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_platform_settings)")}
+        if "lease_duration_seconds" not in settings_columns:
+            db.execute("ALTER TABLE rd_platform_settings ADD COLUMN lease_duration_seconds INTEGER")
+        if "lease_grace_seconds" not in settings_columns:
+            db.execute("ALTER TABLE rd_platform_settings ADD COLUMN lease_grace_seconds INTEGER")
+        attempt_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_attempts)")}
+        if "lease_token" not in attempt_columns:
+            db.execute("ALTER TABLE rd_attempts ADD COLUMN lease_token INTEGER")
+        event_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_events)")}
+        if "lease_token" not in event_columns:
+            db.execute("ALTER TABLE rd_events ADD COLUMN lease_token INTEGER")
+        lease_columns = {row[1] for row in db.execute("PRAGMA table_info(rd_leases)")}
+        for name, definition in (
+            ("lease_until", "REAL"),
+            ("grace_until", "REAL"),
+            ("quarantine_reason", "TEXT"),
+            ("checkpoint_confirmed", "INTEGER NOT NULL DEFAULT 0"),
+            ("exit_confirmed", "INTEGER NOT NULL DEFAULT 0"),
+            ("released_at", "REAL"),
+            ("created_at", "REAL"),
+        ):
+            if name not in lease_columns:
+                db.execute(f"ALTER TABLE rd_leases ADD COLUMN {name} {definition}")
+        # Existing Stage B databases have no runner leases.  A null
+        # creation timestamp is only a historical marker; new leases
+        # always receive it in the same transaction as their claim.
+        db.execute("UPDATE rd_leases SET created_at=COALESCE(created_at,heartbeat_at)")
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS rd_lease_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL REFERENCES rd_tasks(id) ON DELETE CASCADE,
+                holder TEXT NOT NULL,
+                fencing_token INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                at REAL NOT NULL
+            )
+            """
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS rd_lease_history_task ON rd_lease_history(task_id, fencing_token, at)"
+        )
+        db.execute("PRAGMA user_version=4")
+
+    def _migrate_v5(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS rd_image_builds (
+            company TEXT NOT NULL,
+            project_id TEXT NOT NULL,
+            input_hash TEXT NOT NULL,
+            status TEXT NOT NULL,
+            digest TEXT,
+            error TEXT,
+            updated REAL NOT NULL,
+            PRIMARY KEY (company, project_id, input_hash)
+        )""")
+        db.execute("PRAGMA user_version=5")
+
+    def _migrate_v6(self, db) -> None:
+        from .requirements import migrate_requirements
+
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        migrate_requirements(db)
+        db.execute("PRAGMA user_version=6")
+
+    def _migrate_v7(self, db) -> None:
+        from .profiles import migrate_profiles
+
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        migrate_profiles(db)
+        db.execute("PRAGMA user_version=7")
+
+    def _migrate_v8(self, db) -> None:
+        from .profiles import migrate_profiles
+
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        migrate_profiles(db)
+        db.execute("PRAGMA user_version=8")
 
     # ---------- validation and serialization ----------
 
@@ -843,7 +856,7 @@ class RdStore:
             if previous:
                 db.execute(
                     "UPDATE rd_platform_settings SET global_concurrency=?,idle_timeout_seconds=?,retry_limit=?,retention_days=?,allowed_executors_json=?,allowed_models_json=?,allowed_tools_json=?,allowed_skills_json=?,node_retry_limits_json=?,lease_duration_seconds=?,lease_grace_seconds=?,config_version=?,updated=? WHERE company=?",
-                    values[1:] + (company,),
+                    (*values[1:], company),
                 )
             else:
                 db.execute(
@@ -972,9 +985,12 @@ class RdStore:
             ):
                 violations.append(field)
         for field, allowed_field in (("tools", "allowed_tools"), ("skills", "allowed_skills")):
-            if field in overrides and settings[allowed_field] is not None:
-                if sorted(set(overrides[field]) - set(settings[allowed_field])):
-                    violations.append(field)
+            if (
+                field in overrides
+                and settings[allowed_field] is not None
+                and sorted(set(overrides[field]) - set(settings[allowed_field]))
+            ):
+                violations.append(field)
         return violations
 
     @staticmethod
@@ -1393,6 +1409,149 @@ class RdStore:
             self._assert_auth(auth_check, company, task, employee, snapshot)
             return True
 
+    def _block_missing_config(self, db, task_id: str, node: str, missing: list[str]) -> None:
+        now = _now()
+        db.execute(
+            "UPDATE rd_tasks SET status='waiting_info',blocked_reason=?,updated=? WHERE id=?",
+            ("缺少配置：" + ", ".join(missing), now, task_id),
+        )
+        db.execute(
+            "UPDATE rd_nodes SET status='waiting_info',updated=? WHERE task_id=? AND node=?",
+            (now, task_id, node),
+        )
+        self._event(
+            db,
+            task_id,
+            "dispatch_blocked_missing_config",
+            {"node": node, "missing": missing},
+            node=node,
+        )
+
+    def _block_authorization(self, db, task_id: str, node: str) -> None:
+        now = _now()
+        db.execute(
+            "UPDATE rd_tasks SET status='waiting_approval',blocked_reason=?,updated=? WHERE id=?",
+            ("当前授权不允许执行此节点", now, task_id),
+        )
+        db.execute(
+            "UPDATE rd_nodes SET status='waiting_approval',updated=? WHERE task_id=? AND node=?",
+            (now, task_id, node),
+        )
+        self._event(db, task_id, "dispatch_blocked_authorization", {"node": node}, node=node)
+
+    def _validate_begin(self, db, task, task_id: str, node: str) -> None:
+        if task["status"] in {"succeeded", "failed", "cancelled"}:
+            raise ConflictError("终态任务不能开始新的尝试")
+        if node != task["current_node"]:
+            raise ConflictError("只能执行当前节点")
+        if node == "human":
+            raise ConflictError("人工节点只能通过人工反馈恢复")
+        open_human = db.execute(
+            "SELECT 1 FROM rd_human_tasks WHERE task_id=? AND status='open' LIMIT 1", (task_id,)
+        ).fetchone()
+        if open_human and task["status"] in {"waiting_approval", "waiting_user"}:
+            raise ConflictError("任务已有待处理人工单")
+        nrow = db.execute(
+            "SELECT * FROM rd_nodes WHERE task_id=? AND node=?", (task_id, node)
+        ).fetchone()
+        if not nrow or nrow["status"] not in {
+            "queued",
+            "waiting_info",
+            "waiting_user",
+            "waiting_approval",
+        }:
+            raise ConflictError("当前节点不可开始")
+        running = db.execute(
+            "SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)
+        ).fetchone()
+        if running:
+            raise ConflictError("任务已有运行中的尝试")
+
+    def _start_attempt(
+        self,
+        db,
+        company: str,
+        task,
+        task_id: str,
+        node: str,
+        trigger: str,
+        snapshot: dict[str, Any],
+        code_sha: str | None,
+        image_digest: str | None,
+        executor_version: str | None,
+        lease_token: int | None,
+    ) -> dict[str, Any]:
+        now = _now()
+        next_version = int(
+            db.execute(
+                "SELECT COALESCE(MAX(version),0)+1 FROM rd_config_versions WHERE company=? AND scope='attempt' AND scope_id=?",
+                (company, task_id),
+            ).fetchone()[0]
+        )
+        version_id = int(
+            db.execute(
+                "INSERT INTO rd_config_versions(company,scope,scope_id,version,config_json,created) VALUES(?,?,?,?,?,?) RETURNING id",
+                (company, "attempt", task_id, next_version, _json(snapshot), now),
+            ).fetchone()[0]
+        )
+        attempt_no = int(
+            db.execute(
+                "SELECT COALESCE(MAX(attempt_no),0)+1 FROM rd_attempts WHERE task_id=? AND node=?",
+                (task_id, node),
+            ).fetchone()[0]
+        )
+        attempt_id = secrets.token_hex(16)
+        db.execute(
+            "INSERT INTO rd_attempts(id,task_id,node,attempt_no,trigger,status,config_version_id,config_json,code_sha,image_digest,executor_version,lease_token,started) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                attempt_id,
+                task_id,
+                node,
+                attempt_no,
+                _text(trigger, "trigger", limit=128),
+                "running",
+                version_id,
+                _json(snapshot),
+                code_sha,
+                image_digest,
+                executor_version,
+                lease_token,
+                now,
+            ),
+        )
+        db.execute(
+            "UPDATE rd_nodes SET status='running',latest_config_version=?,latest_attempt_id=?,entered=COALESCE(entered,?),updated=? WHERE task_id=? AND node=?",
+            (version_id, attempt_id, now, now, task_id, node),
+        )
+        dispatch_status = (
+            "cancelling" if task["status"] == "cancelling" and node == "cleanup" else "running"
+        )
+        db.execute(
+            "UPDATE rd_tasks SET status=?,blocked_reason='',updated=? WHERE id=?",
+            (dispatch_status, now, task_id),
+        )
+        if node in {"delivery", "knowledge"}:
+            db.execute(f"UPDATE rd_tasks SET {node}_status='running' WHERE id=?", (task_id,))
+        self._event(
+            db,
+            task_id,
+            "attempt_started",
+            {"attempt_id": attempt_id, "node": node, "config_version_id": version_id},
+            node=node,
+            attempt_id=attempt_id,
+            lease_token=lease_token,
+        )
+        return {
+            "id": attempt_id,
+            "task_id": task_id,
+            "node": node,
+            "attempt_no": attempt_no,
+            "status": "running",
+            "config_version_id": version_id,
+            "config": snapshot,
+            "lease_token": lease_token,
+        }
+
     def begin_attempt(
         self,
         company: str,
@@ -1419,53 +1578,13 @@ class RdStore:
             task = self._task_row(db, company, task_id)
             self._lease_guard(db, task_id, lease_token)
             node = node or task["current_node"]
-            if task["status"] in {"succeeded", "failed", "cancelled"}:
-                raise ConflictError("终态任务不能开始新的尝试")
-            if node != task["current_node"]:
-                raise ConflictError("只能执行当前节点")
-            if node == "human":
-                raise ConflictError("人工节点只能通过人工反馈恢复")
-            open_human = db.execute(
-                "SELECT 1 FROM rd_human_tasks WHERE task_id=? AND status='open' LIMIT 1", (task_id,)
-            ).fetchone()
-            if open_human and task["status"] in {"waiting_approval", "waiting_user"}:
-                raise ConflictError("任务已有待处理人工单")
-            nrow = db.execute(
-                "SELECT * FROM rd_nodes WHERE task_id=? AND node=?", (task_id, node)
-            ).fetchone()
-            if not nrow or nrow["status"] not in {
-                "queued",
-                "waiting_info",
-                "waiting_user",
-                "waiting_approval",
-            }:
-                raise ConflictError("当前节点不可开始")
-            running = db.execute(
-                "SELECT 1 FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)
-            ).fetchone()
-            if running:
-                raise ConflictError("任务已有运行中的尝试")
+            self._validate_begin(db, task, task_id, node)
             employee = self._employee_row(db, company, task["employee_id"])
             missing = self._missing_configuration(
                 db, company, employee, _loads(task["overrides_json"], {})
             )
             if missing and node != "cleanup":
-                now = _now()
-                db.execute(
-                    "UPDATE rd_tasks SET status='waiting_info',blocked_reason=?,updated=? WHERE id=?",
-                    ("缺少配置：" + ", ".join(missing), now, task_id),
-                )
-                db.execute(
-                    "UPDATE rd_nodes SET status='waiting_info',updated=? WHERE task_id=? AND node=?",
-                    (now, task_id, node),
-                )
-                self._event(
-                    db,
-                    task_id,
-                    "dispatch_blocked_missing_config",
-                    {"node": node, "missing": missing},
-                    node=node,
-                )
+                self._block_missing_config(db, task_id, node, missing)
                 blocked = ConflictError("缺少配置，任务已阻塞")
             else:
                 settings = db.execute(
@@ -1476,98 +1595,27 @@ class RdStore:
                     try:
                         self._assert_auth(auth_check, company, task, employee, snapshot)
                     except PermissionError as exc:
-                        now = _now()
-                        db.execute(
-                            "UPDATE rd_tasks SET status='waiting_approval',blocked_reason=?,updated=? WHERE id=?",
-                            ("当前授权不允许执行此节点", now, task_id),
-                        )
-                        db.execute(
-                            "UPDATE rd_nodes SET status='waiting_approval',updated=? WHERE task_id=? AND node=?",
-                            (now, task_id, node),
-                        )
-                        self._event(
-                            db, task_id, "dispatch_blocked_authorization", {"node": node}, node=node
-                        )
+                        self._block_authorization(db, task_id, node)
                         blocked = exc
                 if blocked is None:
-                    now = _now()
-                    next_version = int(
-                        db.execute(
-                            "SELECT COALESCE(MAX(version),0)+1 FROM rd_config_versions WHERE company=? AND scope='attempt' AND scope_id=?",
-                            (company, task_id),
-                        ).fetchone()[0]
-                    )
-                    version_id = int(
-                        db.execute(
-                            "INSERT INTO rd_config_versions(company,scope,scope_id,version,config_json,created) VALUES(?,?,?,?,?,?) RETURNING id",
-                            (company, "attempt", task_id, next_version, _json(snapshot), now),
-                        ).fetchone()[0]
-                    )
-                    attempt_no = int(
-                        db.execute(
-                            "SELECT COALESCE(MAX(attempt_no),0)+1 FROM rd_attempts WHERE task_id=? AND node=?",
-                            (task_id, node),
-                        ).fetchone()[0]
-                    )
-                    attempt_id = secrets.token_hex(16)
-                    db.execute(
-                        "INSERT INTO rd_attempts(id,task_id,node,attempt_no,trigger,status,config_version_id,config_json,code_sha,image_digest,executor_version,lease_token,started) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (
-                            attempt_id,
-                            task_id,
-                            node,
-                            attempt_no,
-                            _text(trigger, "trigger", limit=128),
-                            "running",
-                            version_id,
-                            _json(snapshot),
-                            code_sha,
-                            image_digest,
-                            executor_version,
-                            lease_token,
-                            now,
-                        ),
-                    )
-                    db.execute(
-                        "UPDATE rd_nodes SET status='running',latest_config_version=?,latest_attempt_id=?,entered=COALESCE(entered,?),updated=? WHERE task_id=? AND node=?",
-                        (version_id, attempt_id, now, now, task_id, node),
-                    )
-                    dispatch_status = (
-                        "cancelling"
-                        if task["status"] == "cancelling" and node == "cleanup"
-                        else "running"
-                    )
-                    db.execute(
-                        "UPDATE rd_tasks SET status=?,blocked_reason='',updated=? WHERE id=?",
-                        (dispatch_status, now, task_id),
-                    )
-                    if node in {"delivery", "knowledge"}:
-                        db.execute(
-                            f"UPDATE rd_tasks SET {node}_status='running' WHERE id=?", (task_id,)
-                        )
-                    self._event(
+                    result = self._start_attempt(
                         db,
+                        company,
+                        task,
                         task_id,
-                        "attempt_started",
-                        {"attempt_id": attempt_id, "node": node, "config_version_id": version_id},
-                        node=node,
-                        attempt_id=attempt_id,
-                        lease_token=lease_token,
+                        node,
+                        trigger,
+                        snapshot,
+                        code_sha,
+                        image_digest,
+                        executor_version,
+                        lease_token,
                     )
-                    result = {
-                        "id": attempt_id,
-                        "task_id": task_id,
-                        "node": node,
-                        "attempt_no": attempt_no,
-                        "status": "running",
-                        "config_version_id": version_id,
-                        "config": snapshot,
-                        "lease_token": lease_token,
-                    }
         # Raise only after committing the blocking state and event.
         if blocked is not None:
             raise blocked
-        assert result is not None
+        if result is None:
+            raise RuntimeError("attempt outcome invariant violated")
         return result
 
     def record_event(
@@ -1628,6 +1676,106 @@ class RdStore:
             (now, task_id, node),
         )
 
+    def _timeout_stop_pending(
+        self, db, company, task_id, node, attempt_id, lease_token
+    ) -> dict[str, Any]:
+        now = _now()
+        message = "无进展超时，等待确认旧进程已停止"
+        db.execute(
+            "UPDATE rd_tasks SET blocked_reason=?,updated=? WHERE id=?",
+            (message, now, task_id),
+        )
+        self._event(
+            db,
+            task_id,
+            "timeout_stop_pending",
+            {"message": message},
+            node=node,
+            attempt_id=attempt_id,
+            lease_token=lease_token,
+        )
+        return self._task_dict(db, self._task_row(db, company, task_id))
+
+    @staticmethod
+    def _finish_inputs(status: str, lease_token: int | None, lease: Any) -> int | None:
+        if status not in {"succeeded", "failed", "skipped", "cancelled"}:
+            raise ValueError("尝试结果无效")
+        supplied_token = _lease_token(lease)
+        if lease_token is not None and supplied_token is not None and lease_token != supplied_token:
+            raise ConflictError("租约围栏令牌不一致")
+        return lease_token if lease_token is not None else supplied_token
+
+    def _finish_guards(self, db, task_id, attempt_id, lease_token, outcome, status):
+        attempt = db.execute(
+            "SELECT * FROM rd_attempts WHERE task_id=? AND id=?", (task_id, attempt_id)
+        ).fetchone()
+        if not attempt:
+            raise KeyError("尝试不存在")
+        if attempt["status"] != "running":
+            raise ConflictError("尝试已经结束")
+        if attempt["lease_token"] != lease_token:
+            raise ConflictError("尝试租约围栏令牌已失效")
+        if outcome == "timeout" and status != "failed":
+            raise ValueError("超时须记录为失败")
+        if (
+            attempt["node"] == "checks"
+            and status == "failed"
+            and outcome not in {"verdict_failed", "infrastructure_failure", "timeout"}
+        ):
+            raise ValueError("固定检查失败须区分验收未通过、执行故障或超时")
+        return attempt
+
+    def _managed_infra_retry(self, db, task, node, status, outcome, now):
+        if (
+            status == "failed"
+            and node in {"validate", "repository", "environment", "execute", "checks"}
+            and outcome != "verdict_failed"
+            and task["source"] == "requirement"
+        ):
+            from .requirements import consume_infra_retry
+
+            return consume_infra_retry(db, task["id"], now)
+        return None
+
+    def _timeout_recovery(
+        self, db, company, task_id, node, error, now, lease_token
+    ) -> dict[str, Any]:
+        message = "旧进程已停止。该节点的超时恢复规则待确认，请人工处理。"
+        db.execute(
+            "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
+            (now, task_id, node),
+        )
+        self._open_human(
+            db,
+            task_id,
+            node,
+            "timeout",
+            node,
+            now,
+            {"message": message, "error": error},
+            lease_token=lease_token,
+        )
+        return self._task_dict(db, self._task_row(db, company, task_id))
+
+    def _cleanup_failed(
+        self, db, company, task_id, node, error, now, lease_token
+    ) -> dict[str, Any]:
+        db.execute(
+            "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node='cleanup'",
+            (now, task_id),
+        )
+        self._open_human(
+            db,
+            task_id,
+            node,
+            "cleanup_failed",
+            node,
+            now,
+            {"error": error},
+            lease_token=lease_token,
+        )
+        return self._task_dict(db, self._task_row(db, company, task_id))
+
     def finish_attempt(
         self,
         company: str,
@@ -1642,50 +1790,16 @@ class RdStore:
         lease_token: int | None = None,
         lease: Any = None,
     ) -> dict[str, Any]:
-        if status not in {"succeeded", "failed", "skipped", "cancelled"}:
-            raise ValueError("尝试结果无效")
-        supplied_token = _lease_token(lease)
-        if lease_token is not None and supplied_token is not None and lease_token != supplied_token:
-            raise ConflictError("租约围栏令牌不一致")
-        lease_token = lease_token if lease_token is not None else supplied_token
+        lease_token = self._finish_inputs(status, lease_token, lease)
         with self._tx() as db:
             task = self._task_row(db, company, task_id)
             self._lease_guard(db, task_id, lease_token)
-            attempt = db.execute(
-                "SELECT * FROM rd_attempts WHERE task_id=? AND id=?", (task_id, attempt_id)
-            ).fetchone()
-            if not attempt:
-                raise KeyError("尝试不存在")
-            if attempt["status"] != "running":
-                raise ConflictError("尝试已经结束")
-            if attempt["lease_token"] != lease_token:
-                raise ConflictError("尝试租约围栏令牌已失效")
+            attempt = self._finish_guards(db, task_id, attempt_id, lease_token, outcome, status)
             node = attempt["node"]
-            if outcome == "timeout" and status != "failed":
-                raise ValueError("超时须记录为失败")
             if outcome == "timeout" and process_stopped is not True:
-                now = _now()
-                message = "无进展超时，等待确认旧进程已停止"
-                db.execute(
-                    "UPDATE rd_tasks SET blocked_reason=?,updated=? WHERE id=?",
-                    (message, now, task_id),
+                return self._timeout_stop_pending(
+                    db, company, task_id, node, attempt_id, lease_token
                 )
-                self._event(
-                    db,
-                    task_id,
-                    "timeout_stop_pending",
-                    {"message": message},
-                    node=node,
-                    attempt_id=attempt_id,
-                    lease_token=lease_token,
-                )
-                return self._task_dict(db, self._task_row(db, company, task_id))
-            if (
-                node == "checks"
-                and status == "failed"
-                and outcome not in {"verdict_failed", "infrastructure_failure", "timeout"}
-            ):
-                raise ValueError("固定检查失败须区分验收未通过、执行故障或超时")
             if task["status"] == "cancelling" and node != "cleanup" and status != "cancelled":
                 # Cancellation wins over a late process result. Keep the
                 # attempt history, but never queue a following node.
@@ -1713,93 +1827,13 @@ class RdStore:
             )
             if node in {"delivery", "knowledge"}:
                 db.execute(f"UPDATE rd_tasks SET {node}_status=? WHERE id=?", (status, task_id))
-            managed_retry = None
-            if (
-                status == "failed"
-                and node in {"validate", "repository", "environment", "execute", "checks"}
-                and outcome != "verdict_failed"
-                and task["source"] == "requirement"
-            ):
-                from .requirements import consume_infra_retry
-
-                managed_retry = consume_infra_retry(db, task_id, now)
+            managed_retry = self._managed_infra_retry(db, task, node, status, outcome, now)
             if status == "failed" and outcome == "timeout" and managed_retry is None:
-                message = "旧进程已停止。该节点的超时恢复规则待确认，请人工处理。"
-                db.execute(
-                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
-                    (now, task_id, node),
-                )
-                self._open_human(
-                    db,
-                    task_id,
-                    node,
-                    "timeout",
-                    node,
-                    now,
-                    {"message": message, "error": error},
-                    lease_token=lease_token,
-                )
-                return self._task_dict(db, self._task_row(db, company, task_id))
+                return self._timeout_recovery(db, company, task_id, node, error, now, lease_token)
             if node == "cleanup" and status in {"failed", "cancelled"}:
-                db.execute(
-                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node='cleanup'",
-                    (now, task_id),
-                )
-                self._open_human(
-                    db,
-                    task_id,
-                    node,
-                    "cleanup_failed",
-                    node,
-                    now,
-                    {"error": error},
-                    lease_token=lease_token,
-                )
-                return self._task_dict(db, self._task_row(db, company, task_id))
+                return self._cleanup_failed(db, company, task_id, node, error, now, lease_token)
             if status == "succeeded" or status == "skipped":
-                db.execute(
-                    "UPDATE rd_nodes SET status=?,updated=? WHERE task_id=? AND node=?",
-                    (status, now, task_id, node),
-                )
-                following = self._next_node(node)
-                if following is None:
-                    terminal = task["terminal_status"] or (
-                        "cancelled"
-                        if task["status"] == "cancelling" and node == "cleanup"
-                        else "succeeded"
-                    )
-                    if terminal == "succeeded":
-                        changed = db.execute(
-                            "UPDATE rd_nodes SET status='skipped',updated=? WHERE task_id=? AND node='human' AND status='not_started'",
-                            (now, task_id),
-                        )
-                        if changed.rowcount:
-                            self._event(
-                                db,
-                                task_id,
-                                "node_skipped",
-                                {"message": "本任务无需人工处理"},
-                                node="human",
-                                lease_token=lease_token,
-                            )
-                    db.execute(
-                        "UPDATE rd_tasks SET status=?,current_node=?,updated=? WHERE id=?",
-                        (terminal, node, now, task_id),
-                    )
-                else:
-                    self._queue_node(db, task_id, following, now)
-                    db.execute(
-                        "UPDATE rd_tasks SET status='queued',current_node=?,updated=? WHERE id=?",
-                        (following, now, task_id),
-                    )
-                    self._event(
-                        db,
-                        task_id,
-                        "node_queued",
-                        {"node": following},
-                        node=following,
-                        lease_token=lease_token,
-                    )
+                self._advance_after_success(db, task, task_id, node, status, now, lease_token)
             elif status == "cancelled":
                 db.execute(
                     "UPDATE rd_nodes SET status='cancelled',updated=? WHERE task_id=? AND node=?",
@@ -1811,84 +1845,144 @@ class RdStore:
                     (now, task_id),
                 )
             else:
-                nrow = db.execute(
-                    "SELECT * FROM rd_nodes WHERE task_id=? AND node=?", (task_id, node)
-                ).fetchone()
-                next_retry = int(nrow["retry_count"]) + 1
-                snapshot = _loads(attempt["config_json"], {})
-                settings = snapshot["platform"]
-                limits = settings["node_retry_limits"] or {}
-                allowed = limits.get(node, settings["retry_limit"])
-                if node == "checks" and outcome == "verdict_failed":
-                    rework_limit = snapshot["effective"]["rework_limit"]
-                    next_rework = int(task["rework_used"]) + 1
-                    if next_rework <= rework_limit:
-                        db.execute(
-                            "UPDATE rd_nodes SET status='failed',rework_count=rework_count+1,updated=? WHERE task_id=? AND node=?",
-                            (now, task_id, node),
-                        )
-                        self._queue_node(db, task_id, "execute", now)
-                        db.execute(
-                            "UPDATE rd_tasks SET status='queued',current_node='execute',rework_used=?,updated=? WHERE id=?",
-                            (next_rework, now, task_id),
-                        )
-                        self._event(
-                            db,
-                            task_id,
-                            "rework_queued",
-                            {"from": "checks", "to": "execute", "rework_used": next_rework},
-                            node="execute",
-                            lease_token=lease_token,
-                        )
-                    else:
-                        db.execute(
-                            "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
-                            (now, task_id, node),
-                        )
-                        self._open_human(
-                            db,
-                            task_id,
-                            "checks",
-                            "rework_exhausted",
-                            "checks",
-                            now,
-                            {"error": error},
-                            lease_token=lease_token,
-                        )
-                elif managed_retry is True or (managed_retry is None and next_retry <= allowed):
-                    db.execute(
-                        "UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?",
-                        (next_retry, now, task_id, node),
-                    )
-                    self._queue_node(db, task_id, node, now)
-                    db.execute(
-                        "UPDATE rd_tasks SET status='queued',retry_used=?,updated=? WHERE id=?",
-                        (int(task["retry_used"]) + 1, now, task_id),
-                    )
+                self._fail_node(
+                    db,
+                    task,
+                    attempt,
+                    task_id,
+                    node,
+                    outcome,
+                    error,
+                    managed_retry,
+                    now,
+                    lease_token,
+                )
+            return self._task_dict(db, self._task_row(db, company, task_id))
+
+    def _advance_after_success(self, db, task, task_id, node, status, now, lease_token) -> None:
+        db.execute(
+            "UPDATE rd_nodes SET status=?,updated=? WHERE task_id=? AND node=?",
+            (status, now, task_id, node),
+        )
+        following = self._next_node(node)
+        if following is None:
+            terminal = task["terminal_status"] or (
+                "cancelled" if task["status"] == "cancelling" and node == "cleanup" else "succeeded"
+            )
+            if terminal == "succeeded":
+                changed = db.execute(
+                    "UPDATE rd_nodes SET status='skipped',updated=? WHERE task_id=? AND node='human' AND status='not_started'",
+                    (now, task_id),
+                )
+                if changed.rowcount:
                     self._event(
                         db,
                         task_id,
-                        "retry_queued",
-                        {"node": node, "retry_used": int(task["retry_used"]) + 1},
-                        node=node,
+                        "node_skipped",
+                        {"message": "本任务无需人工处理"},
+                        node="human",
                         lease_token=lease_token,
                     )
-                else:
-                    db.execute(
-                        "UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?",
-                        (next_retry, now, task_id, node),
-                    )
-                    self._open_human(
-                        db,
-                        task_id,
-                        node,
-                        "retry_exhausted",
-                        node,
-                        now,
-                        {"error": error},
-                        lease_token=lease_token,
-                    )
-            return self._task_dict(db, self._task_row(db, company, task_id))
+            db.execute(
+                "UPDATE rd_tasks SET status=?,current_node=?,updated=? WHERE id=?",
+                (terminal, node, now, task_id),
+            )
+            return
+        self._queue_node(db, task_id, following, now)
+        db.execute(
+            "UPDATE rd_tasks SET status='queued',current_node=?,updated=? WHERE id=?",
+            (following, now, task_id),
+        )
+        self._event(
+            db,
+            task_id,
+            "node_queued",
+            {"node": following},
+            node=following,
+            lease_token=lease_token,
+        )
+
+    def _fail_node(
+        self, db, task, attempt, task_id, node, outcome, error, managed_retry, now, lease_token
+    ) -> None:
+        nrow = db.execute(
+            "SELECT * FROM rd_nodes WHERE task_id=? AND node=?", (task_id, node)
+        ).fetchone()
+        next_retry = int(nrow["retry_count"]) + 1
+        snapshot = _loads(attempt["config_json"], {})
+        settings = snapshot["platform"]
+        limits = settings["node_retry_limits"] or {}
+        allowed = limits.get(node, settings["retry_limit"])
+        if node == "checks" and outcome == "verdict_failed":
+            rework_limit = snapshot["effective"]["rework_limit"]
+            next_rework = int(task["rework_used"]) + 1
+            if next_rework <= rework_limit:
+                db.execute(
+                    "UPDATE rd_nodes SET status='failed',rework_count=rework_count+1,updated=? WHERE task_id=? AND node=?",
+                    (now, task_id, node),
+                )
+                self._queue_node(db, task_id, "execute", now)
+                db.execute(
+                    "UPDATE rd_tasks SET status='queued',current_node='execute',rework_used=?,updated=? WHERE id=?",
+                    (next_rework, now, task_id),
+                )
+                self._event(
+                    db,
+                    task_id,
+                    "rework_queued",
+                    {"from": "checks", "to": "execute", "rework_used": next_rework},
+                    node="execute",
+                    lease_token=lease_token,
+                )
+            else:
+                db.execute(
+                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
+                    (now, task_id, node),
+                )
+                self._open_human(
+                    db,
+                    task_id,
+                    "checks",
+                    "rework_exhausted",
+                    "checks",
+                    now,
+                    {"error": error},
+                    lease_token=lease_token,
+                )
+            return
+        if managed_retry is True or (managed_retry is None and next_retry <= allowed):
+            db.execute(
+                "UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?",
+                (next_retry, now, task_id, node),
+            )
+            self._queue_node(db, task_id, node, now)
+            db.execute(
+                "UPDATE rd_tasks SET status='queued',retry_used=?,updated=? WHERE id=?",
+                (int(task["retry_used"]) + 1, now, task_id),
+            )
+            self._event(
+                db,
+                task_id,
+                "retry_queued",
+                {"node": node, "retry_used": int(task["retry_used"]) + 1},
+                node=node,
+                lease_token=lease_token,
+            )
+        else:
+            db.execute(
+                "UPDATE rd_nodes SET status='failed',retry_count=?,updated=? WHERE task_id=? AND node=?",
+                (next_retry, now, task_id, node),
+            )
+            self._open_human(
+                db,
+                task_id,
+                node,
+                "retry_exhausted",
+                node,
+                now,
+                {"error": error},
+                lease_token=lease_token,
+            )
 
     def _open_human(
         self,

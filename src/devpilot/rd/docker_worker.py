@@ -149,37 +149,45 @@ class DockerExecution:
             self.policy.network != "none" or self.policy.build_network != "none"
         ):
             raise ValueError("离线验收替身必须使用无网络容器")
-        self.remote = None
-        if config.get("uat_git_fixture"):
-            root = config_file.parent.resolve(strict=True)
-            self.remote = Path(config["uat_git_fixture"]).resolve(strict=True)
-            if (
-                root == self.remote
-                or not self.remote.is_relative_to(root)
-                or not root.is_relative_to(Path("/tmp"))
-            ):
-                raise ValueError("验收 Git 远端必须位于配置所在的临时隔离目录中")
-            if self._git(["rev-parse", "--is-bare-repository"], self.remote) != "true":
-                raise ValueError("验收 Git 远端必须是裸仓库")
-        self.delivery_remote = None
-        delivery = config.get("delivery_remote")
-        if delivery is not None:
-            if self.remote is not None:
-                raise ValueError("验收远端与真实交付远端不能同时配置")
-            if not isinstance(delivery, dict):
-                raise ValueError("交付远端配置必须是对象")
-            url = delivery.get("url")
-            if not isinstance(url, str) or not _SSH_REMOTE.fullmatch(url):
-                raise ValueError("交付远端必须是明确的 SSH 地址")
-            key = Path(delivery.get("ssh_key", ""))
-            known_hosts = Path(delivery.get("known_hosts", ""))
-            for value, label in ((key, "交付私钥"), (known_hosts, "交付主机指纹")):
-                if not value.is_absolute() or not value.is_file() or value.is_symlink():
-                    raise ValueError(f"{label}必须是已核对的本机普通文件")
-            info = key.stat()
-            if stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
-                raise ValueError("交付私钥必须归 Worker 用户所有且权限为 0600")
-            self.delivery_remote = {"url": url, "key": key, "known_hosts": known_hosts}
+        self.remote = self._validate_uat_fixture(config, config_file)
+        self.delivery_remote = self._validate_delivery_remote(
+            config.get("delivery_remote"), self.remote
+        )
+
+    def _validate_uat_fixture(self, config, config_file):
+        if not config.get("uat_git_fixture"):
+            return None
+        root = config_file.parent.resolve(strict=True)
+        remote = Path(config["uat_git_fixture"]).resolve(strict=True)
+        if (
+            root == remote
+            or not remote.is_relative_to(root)
+            or not root.is_relative_to(Path("/tmp"))
+        ):
+            raise ValueError("验收 Git 远端必须位于配置所在的临时隔离目录中")
+        if self._git(["rev-parse", "--is-bare-repository"], remote) != "true":
+            raise ValueError("验收 Git 远端必须是裸仓库")
+        return remote
+
+    def _validate_delivery_remote(self, delivery, existing_remote):
+        if delivery is None:
+            return None
+        if existing_remote is not None:
+            raise ValueError("验收远端与真实交付远端不能同时配置")
+        if not isinstance(delivery, dict):
+            raise ValueError("交付远端配置必须是对象")
+        url = delivery.get("url")
+        if not isinstance(url, str) or not _SSH_REMOTE.fullmatch(url):
+            raise ValueError("交付远端必须是明确的 SSH 地址")
+        key = Path(delivery.get("ssh_key", ""))
+        known_hosts = Path(delivery.get("known_hosts", ""))
+        for value, label in ((key, "交付私钥"), (known_hosts, "交付主机指纹")):
+            if not value.is_absolute() or not value.is_file() or value.is_symlink():
+                raise ValueError(f"{label}必须是已核对的本机普通文件")
+        info = key.stat()
+        if stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
+            raise ValueError("交付私钥必须归 Worker 用户所有且权限为 0600")
+        return {"url": url, "key": key, "known_hosts": known_hosts}
 
     @property
     def handlers(self):
@@ -456,47 +464,14 @@ class DockerExecution:
         config = context.attempt["config"]["effective"]
         provider, model = config["executor"], config["model"]
         credentials = None if self.offline_fixture else self._profile(provider)
-        if not self.offline_fixture and credentials is None:
-            return NodeResult(
-                pause_kind="execution_unavailable",
-                evidence={"message": f"UAT {provider} 测试凭据尚未配置"},
-            )
         model_proxy = self.config.get("model_proxy")
-        if not self.offline_fixture and (not model_proxy or self.policy.network == "none"):
-            return NodeResult(
-                pause_kind="execution_unavailable", evidence={"message": "UAT 模型出口尚未配置"}
-            )
-        if not self.offline_fixture and not self.host.is_internal_network(self.policy.network):
-            return NodeResult(
-                pause_kind="execution_unavailable",
-                evidence={"message": "UAT 模型出口需要内部 Docker 网络"},
-            )
-        if config.get("tools") or config.get("skills"):
-            return NodeResult(
-                pause_kind="execution_unavailable",
-                evidence={"message": "当前运行配置未接入工具或 Skills 注入"},
-            )
+        unavailable = self._execution_unavailable_reason(config, credentials, model_proxy)
+        if unavailable is not None:
+            return NodeResult(pause_kind="execution_unavailable", evidence={"message": unavailable})
         task = context.task
         order = self.requirements.order(task["id"])
         if order:
-            workspace = self._workspace(task["id"])
-            record = self.local.workspaces.reopen(task["id"])
-            self.requirements.mark_running(
-                order, context.lease["fencing_token"], record["baseline_sha"]
-            )
-            if (
-                order["kind"] == "BOOTSTRAP"
-                and not (workspace / "AGENTS.md").exists()
-                and not (workspace / "AGENTS.md").is_symlink()
-            ):
-                template = (
-                    self.requirements.folder(order["req_id"])
-                    / order["manifest"]
-                    / "public"
-                    / "AGENTS.md"
-                )
-                with (workspace / "AGENTS.md").open("xb") as stream:
-                    stream.write(template.read_bytes())
+            self._prepare_order_workspace(context, task, order)
         image = self._image(context)
         receipt, _ = self._artifact(task, "cli_session")
         if receipt is not None and (receipt["provider"], receipt["model"], receipt["image"]) != (
@@ -521,18 +496,7 @@ class DockerExecution:
                 )
             )
             session = self._session_dir(task, "cli-home")
-            environment = {"HOME": "/rd-session", "PATH": "/usr/bin:/bin"}
-            login = None
-            if provider == "codex":
-                environment["CODEX_HOME"] = "/rd-session"
-            if not self.offline_fixture:
-                environment["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
-                environment.update(HTTP_PROXY=model_proxy, HTTPS_PROXY=model_proxy)
-                target = {"codex": "auth.json", "devin": ".local/share/devin/credentials.toml"}[
-                    provider
-                ]
-                (session / target).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                login = (credentials, "/rd-session/" + target)
+            environment, login = self._cli_environment(provider, model_proxy, session, credentials)
             transport = None
             trace_path, trace_stream = self._trace(context, "cli")
 
@@ -580,19 +544,7 @@ class DockerExecution:
 
             detail = self.store.task(task["company"], task["id"])
             review = self._accepted(detail, "execution_review")
-            prompt = (
-                "仅修改当前工作区。不得访问外部项目、推送、操作数据库或执行迁移。需要 SQL 时只生成文件。\n"
-                f"需求：{task['requirements']}\n验收条件：{task['acceptance']}\n"
-                f"角色说明：{config.get('prompt', '')}\n记忆：{config.get('memory', '')}"
-            )
-            if review:
-                prompt += f"\n负责人反馈：{review['feedback']}"
-            if task.get("rework_used"):
-                prompt += "\n固定检查未通过。请检查之前的改动与验收条件并修复。"
-            if order:
-                prompt += f"\n工单 {order['id']}（{order['kind']}）。若规范冲突阻塞交付，在 /rd-session/spec_conflict.json 写入 wo_id、conflicting_spec_ids、reason、blocking_question。"
-                if order["repro"]:
-                    prompt += "\n独立 QA 复现摘要：" + order["repro"]
+            prompt = self._execute_prompt(task, order, config, review)
             try:
                 context.progress("cli_prompt", {"prompt": _clip_text(prompt, 100_000)})
                 CliRuntime().run(
@@ -637,34 +589,106 @@ class DockerExecution:
         self._current(context)
         self.local.workspaces._verify_repo_shape(workspace)
         if order:
-            report = session / "spec_conflict.json"
-            try:
-                metadata = report.lstat()
-            except FileNotFoundError:
-                metadata = None
-            if metadata is not None:
-                try:
-                    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 16384:
-                        raise ValueError("规范冲突文件无效")
-                    with report.open("rb") as stream:
-                        value = json.loads(stream.read(16385))
-                    ids = {case["spec_id"] for case in self.requirements.holdout(order)}
-                    conflict = conflict_report(value, ids, order["id"])
-                except (ValueError, OSError):
-                    self.requirements.reject_development(
-                        order, context.lease["fencing_token"], "研发规范冲突报告格式无效"
-                    )
-                    return NodeResult(
-                        pause_kind="requirement_blocked",
-                        evidence={"message": "规范冲突报告格式无效"},
-                    )
-                self.requirements.reject_development(
-                    order, context.lease["fencing_token"], "规范冲突", conflict
-                )
-                return NodeResult(
-                    pause_kind="requirement_revision",
-                    evidence={"message": "规范冲突已回到需求待办"},
-                )
+            conflict_result = self._check_spec_conflict(context, order, session)
+            if conflict_result is not None:
+                return conflict_result
+        return self._commit_workspace_changes(context, task, order, workspace, result)
+
+    def _execution_unavailable_reason(self, config, credentials, model_proxy):
+        provider = config["executor"]
+        if not self.offline_fixture and credentials is None:
+            return f"UAT {provider} 测试凭据尚未配置"
+        if not self.offline_fixture and (not model_proxy or self.policy.network == "none"):
+            return "UAT 模型出口尚未配置"
+        if not self.offline_fixture and not self.host.is_internal_network(self.policy.network):
+            return "UAT 模型出口需要内部 Docker 网络"
+        if config.get("tools") or config.get("skills"):
+            return "当前运行配置未接入工具或 Skills 注入"
+        return None
+
+    def _execute_prompt(self, task, order, config, review):
+        prompt = (
+            "仅修改当前工作区。不得访问外部项目、推送、操作数据库或执行迁移。需要 SQL 时只生成文件。\n"
+            f"需求：{task['requirements']}\n验收条件：{task['acceptance']}\n"
+            f"角色说明：{config.get('prompt', '')}\n记忆：{config.get('memory', '')}"
+        )
+        if review:
+            prompt += f"\n负责人反馈：{review['feedback']}"
+        if task.get("rework_used"):
+            prompt += "\n固定检查未通过。请检查之前的改动与验收条件并修复。"
+        if order:
+            prompt += f"\n工单 {order['id']}（{order['kind']}）。若规范冲突阻塞交付，在 /rd-session/spec_conflict.json 写入 wo_id、conflicting_spec_ids、reason、blocking_question。"
+            if order["repro"]:
+                prompt += "\n独立 QA 复现摘要：" + order["repro"]
+        return prompt
+
+    def _check_spec_conflict(self, context, order, session):
+        report = session / "spec_conflict.json"
+        try:
+            metadata = report.lstat()
+        except FileNotFoundError:
+            return None
+        if metadata is None:
+            return None
+        try:
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 16384:
+                raise ValueError("规范冲突文件无效")
+            with report.open("rb") as stream:
+                value = json.loads(stream.read(16385))
+            ids = {case["spec_id"] for case in self.requirements.holdout(order)}
+            conflict = conflict_report(value, ids, order["id"])
+        except (ValueError, OSError):
+            self.requirements.reject_development(
+                order, context.lease["fencing_token"], "研发规范冲突报告格式无效"
+            )
+            return NodeResult(
+                pause_kind="requirement_blocked",
+                evidence={"message": "规范冲突报告格式无效"},
+            )
+        self.requirements.reject_development(
+            order, context.lease["fencing_token"], "规范冲突", conflict
+        )
+        return NodeResult(
+            pause_kind="requirement_revision",
+            evidence={"message": "规范冲突已回到需求待办"},
+        )
+
+    def _cli_environment(self, provider, model_proxy, session, credentials):
+        environment = {"HOME": "/rd-session", "PATH": "/usr/bin:/bin"}
+        login = None
+        if provider == "codex":
+            environment["CODEX_HOME"] = "/rd-session"
+        if not self.offline_fixture:
+            environment["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
+            environment.update(HTTP_PROXY=model_proxy, HTTPS_PROXY=model_proxy)
+            target = {"codex": "auth.json", "devin": ".local/share/devin/credentials.toml"}[
+                provider
+            ]
+            (session / target).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            login = (credentials, "/rd-session/" + target)
+        return environment, login
+
+    def _prepare_order_workspace(self, context, task, order):
+        workspace = self._workspace(task["id"])
+        record = self.local.workspaces.reopen(task["id"])
+        self.requirements.mark_running(
+            order, context.lease["fencing_token"], record["baseline_sha"]
+        )
+        if (
+            order["kind"] == "BOOTSTRAP"
+            and not (workspace / "AGENTS.md").exists()
+            and not (workspace / "AGENTS.md").is_symlink()
+        ):
+            template = (
+                self.requirements.folder(order["req_id"])
+                / order["manifest"]
+                / "public"
+                / "AGENTS.md"
+            )
+            with (workspace / "AGENTS.md").open("xb") as stream:
+                stream.write(template.read_bytes())
+
+    def _commit_workspace_changes(self, context, task, order, workspace, result):
         self._git(["add", "--all", "--", "."], workspace)
         if order:
             paths = self.requirement_git.stage_paths(
@@ -843,31 +867,9 @@ class DockerExecution:
     def delivery(self, context):
         task = context.task
         order = self.requirements.order(task["id"])
-        if order and order["kind"] == "BOOTSTRAP":
-            return NodeResult(
-                status="skipped", evidence={"message": "骨架验收通过，交付给后续工单"}
-            )
-        if self.remote is None and self.delivery_remote is None:
-            if order:
-                return NodeResult(
-                    pause_kind="execution_unavailable", evidence={"message": "需求交付远端未配置"}
-                )
-            return NodeResult(status="skipped", evidence={"message": "任务交付远端未配置"})
-        url = None
-        if self.delivery_remote is not None:
-            url = (
-                order["remote"]
-                if order and order["project_id"] != self.local.project_id
-                else self._delivery_url(context)
-            )
-        if order and self.delivery_remote is not None:
-            from devpilot.knowledge.git_identity import normalize_git_remote
-
-            if normalize_git_remote(url) != normalize_git_remote(order["remote"]):
-                return NodeResult(
-                    pause_kind="delivery_reconcile",
-                    evidence={"message": "配置的远端与需求仓库不同"},
-                )
+        early, url = self._delivery_target(context, order)
+        if early is not None:
+            return early
         image = self._image(context)
         evidence, report_id = self._check_evidence(task)
         if order and (
@@ -886,23 +888,8 @@ class DockerExecution:
         destination = "delivery_remote" if self.delivery_remote is not None else "uat_git_fixture"
         review = self._accepted(self.store.task(task["company"], task["id"]), "delivery_review")
         if review is None or review["context"].get("report_id") != report_id:
-            scope = f"{url} 的 rd 任务分支" if self.delivery_remote is not None else "UAT 隔离仓库"
-            title = _one_line(task.get("requirements"), 60) or task["id"][:12]
-            stat = self._git(["diff", "--stat=200", f"{record['baseline_sha']}..HEAD"], workspace)
-            summary = stat.splitlines()[-1].strip() if stat else ""
-            message = (
-                f"确认将已通过检查的提交推送到{scope}。任务：{title}；"
-                f"提交：{evidence.identity.sha[:12]}；变更：{summary or '无代码变更（与基线一致）'}"
-            )
-            return NodeResult(
-                pause_kind="delivery_review",
-                evidence={
-                    "message": message,
-                    "report_id": report_id,
-                    "sha": evidence.identity.sha,
-                    "image_digest": image.digest,
-                    **({"remote": url} if url is not None else {}),
-                },
+            return self._delivery_review_pause(
+                task, record, workspace, url, evidence, report_id, image
             )
 
         if self.delivery_remote is not None:
@@ -911,84 +898,9 @@ class DockerExecution:
                 f" -o UserKnownHostsFile={self.delivery_remote['known_hosts']}"
                 " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
             )
-
-            def read_ref(ref):
-                try:
-                    result = self.local.workspaces._run(
-                        [
-                            "-c",
-                            f"core.sshCommand={ssh_command}",
-                            "ls-remote",
-                            "--heads",
-                            url,
-                            ref,
-                        ],
-                        cwd=workspace,
-                        check=False,
-                        timeout=30,
-                    )
-                except (RuntimeError, subprocess.TimeoutExpired) as error:
-                    raise OSError("无法核对远端任务分支") from error
-                if result.returncode != 0:
-                    raise OSError("无法核对远端任务分支")
-                line = result.stdout.decode("ascii", errors="replace").strip()
-                if not line:
-                    return None
-                sha, _, name = line.partition("\t")
-                if name != ref or not re.fullmatch(r"[0-9a-f]{40}", sha):
-                    raise OSError("无法核对远端任务分支")
-                return sha
-
-            def create_ref(ref, sha):
-                try:
-                    self._git(
-                        [
-                            "-c",
-                            f"core.sshCommand={ssh_command}",
-                            "push",
-                            f"--force-with-lease={ref}:",
-                            url,
-                            f"{sha}:{ref}",
-                        ],
-                        workspace,
-                    )
-                except (RuntimeError, subprocess.TimeoutExpired) as error:
-                    raise OSError("远端交付结果待核对") from error
+            read_ref, create_ref = self._delivery_ref_ops(ssh_command, url, workspace)
         else:
-
-            def read_ref(ref):
-                try:
-                    result = self.local.workspaces._run(
-                        ["show-ref", "--hash", "--verify", ref],
-                        cwd=self.remote,
-                        check=False,
-                        timeout=30,
-                    )
-                except (RuntimeError, subprocess.TimeoutExpired) as error:
-                    raise OSError("无法核对 UAT 远端分支") from error
-                if result.returncode == 0:
-                    return result.stdout.decode("ascii").strip()
-                if result.returncode == 1 or (
-                    result.returncode == 128 and b"not a valid ref" in result.stderr
-                ):
-                    return None
-                raise OSError("无法核对 UAT 远端分支")
-
-            def create_ref(ref, sha):
-                try:
-                    self._git(
-                        [
-                            "-c",
-                            "protocol.file.allow=always",
-                            "push",
-                            f"--force-with-lease={ref}:",
-                            self.remote.as_uri(),
-                            f"{sha}:{ref}",
-                        ],
-                        workspace,
-                    )
-                except (RuntimeError, subprocess.TimeoutExpired) as error:
-                    raise OSError("UAT 远端交付结果待核对") from error
+            read_ref, create_ref = self._uat_ref_ops(workspace)
 
         result = deliver_task_branch(
             task["id"],
@@ -1017,6 +929,145 @@ class DockerExecution:
             status="skipped" if result.status == "skipped" else "succeeded",
             evidence=receipt,
         )
+
+    def _delivery_target(self, context, order):
+        if order and order["kind"] == "BOOTSTRAP":
+            return (
+                NodeResult(status="skipped", evidence={"message": "骨架验收通过，交付给后续工单"}),
+                None,
+            )
+        if self.remote is None and self.delivery_remote is None:
+            if order:
+                return (
+                    NodeResult(
+                        pause_kind="execution_unavailable",
+                        evidence={"message": "需求交付远端未配置"},
+                    ),
+                    None,
+                )
+            return NodeResult(status="skipped", evidence={"message": "任务交付远端未配置"}), None
+        url = None
+        if self.delivery_remote is not None:
+            url = (
+                order["remote"]
+                if order and order["project_id"] != self.local.project_id
+                else self._delivery_url(context)
+            )
+        if order and self.delivery_remote is not None:
+            from devpilot.knowledge.git_identity import normalize_git_remote
+
+            if normalize_git_remote(url) != normalize_git_remote(order["remote"]):
+                return (
+                    NodeResult(
+                        pause_kind="delivery_reconcile",
+                        evidence={"message": "配置的远端与需求仓库不同"},
+                    ),
+                    None,
+                )
+        return None, url
+
+    def _delivery_review_pause(self, task, record, workspace, url, evidence, report_id, image):
+        scope = f"{url} 的 rd 任务分支" if self.delivery_remote is not None else "UAT 隔离仓库"
+        title = _one_line(task.get("requirements"), 60) or task["id"][:12]
+        stat = self._git(["diff", "--stat=200", f"{record['baseline_sha']}..HEAD"], workspace)
+        summary = stat.splitlines()[-1].strip() if stat else ""
+        message = (
+            f"确认将已通过检查的提交推送到{scope}。任务：{title}；"
+            f"提交：{evidence.identity.sha[:12]}；变更：{summary or '无代码变更（与基线一致）'}"
+        )
+        return NodeResult(
+            pause_kind="delivery_review",
+            evidence={
+                "message": message,
+                "report_id": report_id,
+                "sha": evidence.identity.sha,
+                "image_digest": image.digest,
+                **({"remote": url} if url is not None else {}),
+            },
+        )
+
+    def _delivery_ref_ops(self, ssh_command, url, workspace):
+        def read_ref(ref):
+            try:
+                result = self.local.workspaces._run(
+                    [
+                        "-c",
+                        f"core.sshCommand={ssh_command}",
+                        "ls-remote",
+                        "--heads",
+                        url,
+                        ref,
+                    ],
+                    cwd=workspace,
+                    check=False,
+                    timeout=30,
+                )
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise OSError("无法核对远端任务分支") from error
+            if result.returncode != 0:
+                raise OSError("无法核对远端任务分支")
+            line = result.stdout.decode("ascii", errors="replace").strip()
+            if not line:
+                return None
+            sha, _, name = line.partition("\t")
+            if name != ref or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                raise OSError("无法核对远端任务分支")
+            return sha
+
+        def create_ref(ref, sha):
+            try:
+                self._git(
+                    [
+                        "-c",
+                        f"core.sshCommand={ssh_command}",
+                        "push",
+                        f"--force-with-lease={ref}:",
+                        url,
+                        f"{sha}:{ref}",
+                    ],
+                    workspace,
+                )
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise OSError("远端交付结果待核对") from error
+
+        return read_ref, create_ref
+
+    def _uat_ref_ops(self, workspace):
+        def read_ref(ref):
+            try:
+                result = self.local.workspaces._run(
+                    ["show-ref", "--hash", "--verify", ref],
+                    cwd=self.remote,
+                    check=False,
+                    timeout=30,
+                )
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise OSError("无法核对 UAT 远端分支") from error
+            if result.returncode == 0:
+                return result.stdout.decode("ascii").strip()
+            if result.returncode == 1 or (
+                result.returncode == 128 and b"not a valid ref" in result.stderr
+            ):
+                return None
+            raise OSError("无法核对 UAT 远端分支")
+
+        def create_ref(ref, sha):
+            try:
+                self._git(
+                    [
+                        "-c",
+                        "protocol.file.allow=always",
+                        "push",
+                        f"--force-with-lease={ref}:",
+                        self.remote.as_uri(),
+                        f"{sha}:{ref}",
+                    ],
+                    workspace,
+                )
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise OSError("UAT 远端交付结果待核对") from error
+
+        return read_ref, create_ref
 
     def _authorize_delivery(self, context, order):
         self._current(context)

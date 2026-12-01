@@ -57,11 +57,34 @@ max-complexity = 12
 [tool.ruff.lint.per-file-ignores]
 # tests 的 S105/106/107 是测试夹具假密码，scripts/eval/ops/tools 是一次性运维与评测工具，
 # 其中的 URL 打开、非加密随机数、临时目录、assert 属于工具性质噪音（2026-12-01 决策）
-"tests/**/*.py" = ["S101", "S105", "S106", "S107"]
+"tests/**/*.py" = ["S101", "S105", "S106", "S107", "S108"]
 "scripts/**/*.py" = ["S101", "S310"]
-"eval/**/*.py" = ["S101", "S310", "S311", "S324", "S108"]
+"eval/**/*.py" = ["S101", "S310", "S311", "S324", "S108", "SIM115"]
 "ops/**/*.py" = ["S101", "S310"]
 "tools/**/*.py" = ["S310", "S311"]
+# UniqueLoader 继承 yaml.SafeLoader 且仅增加重复键拒绝，bandit 无法识别子类
+"src/devpilot/skills/packages.py" = ["S506"]
+# docker 容器内固定路径 /dev/shm（共享内存挂载）与容器内 /tmp 非用户可控临时目录，S108 属误报
+"src/devpilot/rd/docker_worker.py" = ["S108"]
+"src/devpilot/rd/docker_host.py" = ["S108"]
+"scripts/verify_rd_uat.py" = ["S108"]
+# install.py 是有意的纯 stdlib 客户端安装器（自举环境不能依赖 httpx）；
+# S310 四处已审计：ORIGIN 为硬编码 https 常量，endpoint 经哈希派生校验（"公司 MCP 地址不可信"）
+"src/devpilot/clients/install.py" = ["S310"]
+# S608 逐条审计结论（2026-12-01）：下列文件全部实例均为"值已参数化、仅拼接固定代码片段"的安全模式——
+# IN 占位符展开（?,?,? 无注入面）、固定白名单表名/列名（rd/storage 使用前校验集合成员、
+# platform_content 调用点全部传字面量且 delete 校验 table）、float() 强转的 bm25 权重、条件静态片段。
+# 动态 IN 与白名单标识符不存在 bandit 可接受的重写法，豁免即审计处置。
+"src/devpilot/ai/jobs.py" = ["S608"]
+"src/devpilot/auth/migrate.py" = ["S608"]
+"src/devpilot/auth/store.py" = ["S608"]
+"src/devpilot/knowledge/index_tasks.py" = ["S608"]
+"src/devpilot/knowledge/reviews.py" = ["S608"]
+"src/devpilot/knowledge/search.py" = ["S608"]
+"src/devpilot/knowledge/vectors.py" = ["S608"]
+"src/devpilot/platform_content.py" = ["S608"]
+"src/devpilot/rd/storage.py" = ["S608"]
+"src/devpilot/skills/store.py" = ["S608"]
 "eval/脚本/lib/eval_archive.py" = ["E402"]
 "eval/脚本/lib/运行清单.py" = ["E402"]
 "eval/脚本/问答端到端评测.py" = ["E402"]

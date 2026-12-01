@@ -16,6 +16,7 @@ shell and with a scrubbed environment.  No method fetches or pushes.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -146,6 +147,32 @@ def _unb64(value: Any, field: str) -> bytes:
         raise WorkspaceStateError(f"snapshot {field} is not base64") from exc
 
 
+def _validate_snapshot_entry(entry: Any) -> str:
+    if not isinstance(entry, dict):
+        raise WorkspaceStateError("snapshot file entry must be an object")
+    raw_path = entry.get("path")
+    if not isinstance(raw_path, str):
+        raise WorkspaceStateError("snapshot path must be a string")
+    path = _posix_path(raw_path, "snapshot path")
+    if entry.get("kind") not in {"file", "symlink", "deleted"}:
+        raise WorkspaceStateError("snapshot file kind is invalid")
+    if entry.get("state") not in {"tracked", "unstaged", "staged", "staged+unstaged", "untracked"}:
+        raise WorkspaceStateError("snapshot file state is invalid")
+    if entry["kind"] == "file":
+        _unb64(entry.get("content_b64"), "content_b64")
+        if not isinstance(entry.get("mode", 0), int) or entry["mode"] < 0:
+            raise WorkspaceStateError("snapshot file mode is invalid")
+    elif entry["kind"] == "symlink":
+        target = entry.get("target")
+        if not isinstance(target, str) or not target or os.path.isabs(target):
+            raise WorkspaceSecurityError("snapshot symlink target is unsafe")
+    if entry["state"] in {"staged", "staged+unstaged"} and "index_content_b64" in entry:
+        _unb64(entry["index_content_b64"], "index_content_b64")
+        if not isinstance(entry.get("index_mode"), int):
+            raise WorkspaceStateError("snapshot index mode is invalid")
+    return path
+
+
 class WorkspaceManager:
     """One independent local clone per task; no remote movement."""
 
@@ -257,10 +284,8 @@ class WorkspaceManager:
             raise WorkspaceSecurityError("path escapes workspace state root") from exc
         return resolved
 
-    def _validate_origin(self, origin: str | os.PathLike[str]) -> tuple[Path, str]:
-        raw = os.fspath(origin)
-        if not isinstance(raw, str) or not raw.strip():
-            raise WorkspaceSecurityError("repository origin is required")
+    @staticmethod
+    def _parse_origin_source(raw: str) -> Path:
         # urlparse treats ``E:/repo`` as a URL with scheme ``e``.  Recognise
         # native Windows paths before considering URI syntax.
         windows_path = bool(re.match(r"^[A-Za-z]:[\\/]", raw)) or raw.startswith(("\\\\", "//"))
@@ -269,21 +294,20 @@ class WorkspaceManager:
         parsed = urlparse(raw) if not windows_path else urlparse("")
         if parsed.scheme and parsed.scheme != "file":
             raise WorkspaceSecurityError("only local repository paths and file:// URLs are allowed")
-        if parsed.scheme == "file":
-            if parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise WorkspaceSecurityError(
-                    "file:// origin contains unsafe credentials or query data"
-                )
-            if parsed.netloc not in {"", "localhost"}:
-                raise WorkspaceSecurityError("remote file:// hosts are not allowed")
-            raw_path = unquote(parsed.path)
-            if os.name == "nt" and re.match(r"^/[A-Za-z]:", raw_path):
-                raw_path = raw_path[1:]
-            source = Path(raw_path)
-        else:
-            source = Path(raw)
-        probe_path = source.absolute()
-        current = probe_path
+        if parsed.scheme != "file":
+            return Path(raw)
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise WorkspaceSecurityError("file:// origin contains unsafe credentials or query data")
+        if parsed.netloc not in {"", "localhost"}:
+            raise WorkspaceSecurityError("remote file:// hosts are not allowed")
+        raw_path = unquote(parsed.path)
+        if os.name == "nt" and re.match(r"^/[A-Za-z]:", raw_path):
+            raw_path = raw_path[1:]
+        return Path(raw_path)
+
+    @staticmethod
+    def _assert_no_symlink_traversal(source: Path) -> None:
+        current = source.absolute()
         while True:
             if _is_reparse_or_symlink(current):
                 raise WorkspaceSecurityError(
@@ -294,6 +318,13 @@ class WorkspaceManager:
             current = current.parent
         if _is_reparse_or_symlink(source):
             raise WorkspaceSecurityError("repository origin cannot be a symlink")
+
+    def _validate_origin(self, origin: str | os.PathLike[str]) -> tuple[Path, str]:
+        raw = os.fspath(origin)
+        if not isinstance(raw, str) or not raw.strip():
+            raise WorkspaceSecurityError("repository origin is required")
+        source = self._parse_origin_source(raw)
+        self._assert_no_symlink_traversal(source)
         try:
             source = source.expanduser().resolve(strict=True)
         except FileNotFoundError as exc:
@@ -706,7 +737,8 @@ class WorkspaceManager:
                 if kind == "symlink":
                     entry = {"path": path, "kind": "symlink", "target": str(value), "state": state}
                 else:
-                    assert isinstance(value, os.stat_result)
+                    if not isinstance(value, os.stat_result):
+                        raise RuntimeError("snapshot entry kind mismatch")
                     content = Path(workspace, *path.split("/")).read_bytes()
                     entry = {
                         "path": path,
@@ -750,6 +782,21 @@ class WorkspaceManager:
             raise WorkspaceStateError("snapshot digest does not match its contents")
         if data.get("snapshot_version") != SNAPSHOT_VERSION:
             raise WorkspaceStateError("unsupported snapshot version")
+        self._validate_snapshot_identity(data, record)
+        if not _HEX40_RE.fullmatch(str(data.get("head_sha", ""))):
+            raise WorkspaceStateError("snapshot contains an invalid HEAD SHA")
+        if not isinstance(data.get("files"), list):
+            raise WorkspaceStateError("snapshot files must be a list")
+        seen: set[str] = set()
+        for entry in data["files"]:
+            path = _validate_snapshot_entry(entry)
+            if path in seen:
+                raise WorkspaceStateError("snapshot contains duplicate paths")
+            seen.add(path)
+        return data | {"digest": digest}
+
+    @staticmethod
+    def _validate_snapshot_identity(data: dict[str, Any], record: Mapping[str, Any]) -> None:
         for key in (
             "task_id",
             "repository_id",
@@ -762,44 +809,6 @@ class WorkspaceManager:
             expected = record["task_branch"] if key == "branch" else record.get(key)
             if data.get(key) != expected:
                 raise WorkspaceConflict(f"snapshot {key} does not match the task workspace")
-        if not _HEX40_RE.fullmatch(str(data.get("head_sha", ""))):
-            raise WorkspaceStateError("snapshot contains an invalid HEAD SHA")
-        if not isinstance(data.get("files"), list):
-            raise WorkspaceStateError("snapshot files must be a list")
-        seen: set[str] = set()
-        for entry in data["files"]:
-            if not isinstance(entry, dict):
-                raise WorkspaceStateError("snapshot file entry must be an object")
-            raw_path = entry.get("path")
-            if not isinstance(raw_path, str):
-                raise WorkspaceStateError("snapshot path must be a string")
-            path = _posix_path(raw_path, "snapshot path")
-            if path in seen:
-                raise WorkspaceStateError("snapshot contains duplicate paths")
-            seen.add(path)
-            if entry.get("kind") not in {"file", "symlink", "deleted"}:
-                raise WorkspaceStateError("snapshot file kind is invalid")
-            if entry.get("state") not in {
-                "tracked",
-                "unstaged",
-                "staged",
-                "staged+unstaged",
-                "untracked",
-            }:
-                raise WorkspaceStateError("snapshot file state is invalid")
-            if entry["kind"] == "file":
-                _unb64(entry.get("content_b64"), "content_b64")
-                if not isinstance(entry.get("mode", 0), int) or entry["mode"] < 0:
-                    raise WorkspaceStateError("snapshot file mode is invalid")
-            elif entry["kind"] == "symlink":
-                target = entry.get("target")
-                if not isinstance(target, str) or not target or os.path.isabs(target):
-                    raise WorkspaceSecurityError("snapshot symlink target is unsafe")
-            if entry["state"] in {"staged", "staged+unstaged"} and "index_content_b64" in entry:
-                _unb64(entry["index_content_b64"], "index_content_b64")
-                if not isinstance(entry.get("index_mode"), int):
-                    raise WorkspaceStateError("snapshot index mode is invalid")
-        return data | {"digest": digest}
 
     def snapshot(
         self, task_id: str, target_path: str | os.PathLike[str] | None = None
@@ -887,10 +896,8 @@ class WorkspaceManager:
                 )
             else:
                 destination.write_bytes(_unb64(entry["content_b64"], "content_b64"))
-                try:
+                with contextlib.suppress(OSError):
                     os.chmod(destination, int(entry.get("mode", 0o644)))
-                except OSError:
-                    pass
 
     def _restore_index(self, workspace: Path, snapshot: Mapping[str, Any]) -> None:
         self._run(["reset", "--mixed", "HEAD"], cwd=workspace)
