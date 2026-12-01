@@ -1,9 +1,11 @@
 """Privileged-by-identity local Mihomo bridge; the web service never reads proxy credentials."""
 
 import concurrent.futures
+import contextlib
 import http.server
 import ipaddress
 import json
+import logging
 import os
 import socket
 import socketserver
@@ -20,6 +22,8 @@ import httpx
 import yaml
 
 from devpilot.config import setting
+
+_log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path(
     os.environ.get(
@@ -99,22 +103,24 @@ def _fetch(url):
         )
         target = urlunsplit(("https", netloc, u.path or "/", u.query, ""))
         authority = host + ((":" + str(port)) if port != 443 else "")
-        with httpx.Client(
-            trust_env=False, follow_redirects=False, timeout=httpx.Timeout(20, connect=10)
-        ) as client:
-            with client.stream(
+        with (
+            httpx.Client(
+                trust_env=False, follow_redirects=False, timeout=httpx.Timeout(20, connect=10)
+            ) as client,
+            client.stream(
                 "GET",
                 target,
                 headers={"Host": authority, "User-Agent": "clash.meta"},
                 extensions={"sni_hostname": host},
-            ) as response:
-                if response.status_code != 200:
+            ) as response,
+        ):
+            if response.status_code != 200:
+                raise ValueError()
+            raw = bytearray()
+            for chunk in response.iter_bytes():
+                raw.extend(chunk)
+                if len(raw) > 2 * 1024 * 1024:
                     raise ValueError()
-                raw = bytearray()
-                for chunk in response.iter_bytes():
-                    raw.extend(chunk)
-                    if len(raw) > 2 * 1024 * 1024:
-                        raise ValueError()
         content = yaml.safe_load(bytes(raw))
         nodes = content.get("proxies") if isinstance(content, dict) else None
         if not isinstance(nodes, list) or not 1 <= len(nodes) <= 1000:
@@ -224,15 +230,77 @@ def recover_pending():
         raise ValueError("代理配置恢复未完成，请检查代理服务") from None
 
 
+def _write_provider_config(providers, groups):
+    providers.pop(LEGACY_PROVIDER, None)
+    providers[PROVIDER] = {
+        "type": "file",
+        "path": str(EXTRA),
+        "override": {"additional-prefix": PREFIX},
+        "health-check": {
+            "enable": True,
+            "url": TEST_URL,
+            "interval": 300,
+            "timeout": 5000,
+            "lazy": False,
+        },
+    }
+    groups[:] = [
+        g for g in groups if not isinstance(g, dict) or g.get("name") not in {GROUP, LEGACY_GROUP}
+    ]
+    groups.insert(
+        0,
+        {
+            "name": GROUP,
+            "type": "select",
+            "proxies": ["PREFERRED"],
+            "use": ["subscription", PROVIDER],
+        },
+    )
+
+
+def _validate_candidate_config(config, raw):
+    with tempfile.TemporaryDirectory(prefix=".devpilot-proxy-check-", dir=CONFIG_DIR) as folder:
+        candidate_provider = Path(folder) / "provider.yaml"
+        candidate_provider.write_bytes(raw)
+        candidate_provider.chmod(0o600)
+        config["proxy-providers"][PROVIDER]["path"] = str(candidate_provider)
+        candidate = Path(folder) / "config.yaml"
+        candidate.write_text(
+            yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
+        )
+        candidate.chmod(0o600)
+        try:
+            check = subprocess.run(
+                [
+                    str(Path.home() / ".local/bin/mihomo"),
+                    "-t",
+                    "-d",
+                    str(CONFIG_DIR),
+                    "-f",
+                    str(candidate),
+                ],
+                capture_output=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise ValueError("代理配置验证失败，原配置未更改") from None
+        if check.returncode:
+            raise ValueError("订阅与代理配置不兼容，原配置未更改")
+
+
+def _read_subscription_url(legacy_urlfile):
+    source = URLFILE if URLFILE.is_file() else legacy_urlfile
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("尚未配置新订阅")
+    return source.read_text(encoding="utf-8")
+
+
 def install_subscription(url=None):
     with lock:
         recover_pending()
         legacy_urlfile = _legacy_urlfile()
         if url is None:
-            source = URLFILE if URLFILE.is_file() else legacy_urlfile
-            if source.is_symlink() or not source.is_file():
-                raise ValueError("尚未配置新订阅")
-            url = source.read_text(encoding="utf-8")
+            url = _read_subscription_url(legacy_urlfile)
         raw, count = _fetch(url)
         config = _read_config()
         providers = config.setdefault("proxy-providers", {})
@@ -248,33 +316,7 @@ def install_subscription(url=None):
             raise ValueError("代理来源名称冲突")
         if any(isinstance(g, dict) and g.get("name") == GROUP for g in groups) and not configured:
             raise ValueError("代理线路名称冲突")
-        providers.pop(LEGACY_PROVIDER, None)
-        providers[PROVIDER] = {
-            "type": "file",
-            "path": str(EXTRA),
-            "override": {"additional-prefix": PREFIX},
-            "health-check": {
-                "enable": True,
-                "url": TEST_URL,
-                "interval": 300,
-                "timeout": 5000,
-                "lazy": False,
-            },
-        }
-        groups[:] = [
-            g
-            for g in groups
-            if not isinstance(g, dict) or g.get("name") not in {GROUP, LEGACY_GROUP}
-        ]
-        groups.insert(
-            0,
-            {
-                "name": GROUP,
-                "type": "select",
-                "proxies": ["PREFERRED"],
-                "use": ["subscription", PROVIDER],
-            },
-        )
+        _write_provider_config(providers, groups)
         rules = config.get("rules")
         if not isinstance(rules, list) or not any(
             x in ("MATCH,PREFERRED", "MATCH," + GROUP, "MATCH," + LEGACY_GROUP) for x in rules
@@ -295,33 +337,7 @@ def install_subscription(url=None):
             raise ValueError("代理文件路径无效")
         data = yaml.safe_dump(config, allow_unicode=True, sort_keys=False).encode("utf-8")
         # Validate candidate files before replacing the running service's configuration.
-        with tempfile.TemporaryDirectory(prefix=".devpilot-proxy-check-", dir=CONFIG_DIR) as folder:
-            candidate_provider = Path(folder) / "provider.yaml"
-            candidate_provider.write_bytes(raw)
-            candidate_provider.chmod(0o600)
-            config["proxy-providers"][PROVIDER]["path"] = str(candidate_provider)
-            candidate = Path(folder) / "config.yaml"
-            candidate.write_text(
-                yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
-            )
-            candidate.chmod(0o600)
-            try:
-                check = subprocess.run(
-                    [
-                        str(Path.home() / ".local/bin/mihomo"),
-                        "-t",
-                        "-d",
-                        str(CONFIG_DIR),
-                        "-f",
-                        str(candidate),
-                    ],
-                    capture_output=True,
-                    timeout=30,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                raise ValueError("代理配置验证失败，原配置未更改") from None
-            if check.returncode:
-                raise ValueError("订阅与代理配置不兼容，原配置未更改")
+        _validate_candidate_config(config, raw)
         _write(BACKUP_CONFIG, old_config)
         if old_extra is not None:
             _write(BACKUP_EXTRA, old_extra)
@@ -442,19 +458,16 @@ def measure():
                     + quote(TEST_URL, safe="")
                     + "&timeout=5000"
                 )
-                try:
+                with contextlib.suppress(Exception):
                     _controller("GET", path, timeout=8)
-                except Exception:
-                    pass
-                finally:
-                    with measure_lock:
-                        measurement["done"] += 1
-                        measurement["updated"] = time.time()
+                with measure_lock:
+                    measurement["done"] += 1
+                    measurement["updated"] = time.time()
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
                 list(pool.map(one, nodes))
         except Exception:
-            pass
+            _log.exception("代理节点测量失败")
         finally:
             with measure_lock:
                 measurement["running"] = False

@@ -24,12 +24,7 @@ from devpilot.knowledge.storage import repositories
 from devpilot.knowledge.tenants import Tenants
 
 
-def main():
-    if os.geteuid() != 0:
-        raise ValueError("Administrator installation required")
-    company = personal_company()
-    repository = personal_repository()
-    repo = Path(setting("PERSONAL_REPOSITORY_ROOT", "/opt/devpilot/" + repository))
+def _validate_personal_repo(repo, company, repository):
     if (
         repo.is_symlink()
         or not (repo / ".git").is_dir()
@@ -42,6 +37,34 @@ def main():
     ).strip()
     if actual != knowledge_remote(repository):
         raise ValueError("Personal repository origin differs")
+
+
+def _ensure_state_directory(state, agent):
+    if state.is_symlink():
+        raise ValueError("Invalid personal sync state directory")
+    if state.exists():
+        info = state.stat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != agent.pw_uid
+            or info.st_gid != agent.pw_gid
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise ValueError("Personal sync state permissions differ")
+    else:
+        subprocess.run(
+            ["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "700", str(state)],
+            check=True,
+        )
+
+
+def main():
+    if os.geteuid() != 0:
+        raise ValueError("Administrator installation required")
+    company = personal_company()
+    repository = personal_repository()
+    repo = Path(setting("PERSONAL_REPOSITORY_ROOT", "/opt/devpilot/" + repository))
+    _validate_personal_repo(repo, company, repository)
     mapping = repositories()
     if company in mapping and mapping[company]["repo"] != str(repo):
         raise ValueError("Existing personal repository configuration differs")
@@ -89,22 +112,7 @@ def main():
     suffix = hashlib.sha256(company.encode()).hexdigest()[:16]
     state = Path(setting("PERSONAL_EXPORT_STATE", "/var/lib/devpilot/export-" + suffix))
     agent = pwd.getpwnam("agentops")
-    if state.is_symlink():
-        raise ValueError("Invalid personal sync state directory")
-    if state.exists():
-        info = state.stat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != agent.pw_uid
-            or info.st_gid != agent.pw_gid
-            or stat.S_IMODE(info.st_mode) != 0o700
-        ):
-            raise ValueError("Personal sync state permissions differ")
-    else:
-        subprocess.run(
-            ["install", "-d", "-o", "agentops", "-g", "agentops", "-m", "700", str(state)],
-            check=True,
-        )
+    _ensure_state_directory(state, agent)
     subprocess.run(
         [
             "runuser",

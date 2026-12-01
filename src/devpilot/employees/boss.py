@@ -2,12 +2,15 @@
 
 import asyncio
 import base64
+import contextlib
 import json
 import random
 import time
 from urllib.parse import urlencode, urlsplit
 
 from .report import clean_row, identity, matches
+
+_system_random = random.SystemRandom()
 
 ORIGIN = "https://www.zhipin.com"
 LOGIN = ORIGIN + "/web/user/?ka=header-login"
@@ -89,7 +92,9 @@ class Boss:
             now = time.monotonic()
             self.request_times = [stamp for stamp in self.request_times if stamp > now - 60]
             immediate = bootstrap and self.bootstrap_used < 3
-            delay = 0 if immediate else max(0, random.uniform(7, 9) - (now - self.last_request))
+            delay = (
+                0 if immediate else max(0, _system_random.uniform(7, 9) - (now - self.last_request))
+            )
             if len(self.request_times) >= 8:
                 delay = max(delay, self.request_times[0] + 60 - now)
             await self.wait(delay)
@@ -144,10 +149,8 @@ class Boss:
         """Navigate once so the site's own code issues a fresh __zp_stoken__ cookie; no manual token forging.
         用独立的临时页面：刷新凭证时不能动当前页面（比如正在展示的登录二维码）。
         整体限时：new_page/goto/close 都可能卡死，任何一步超时都不能拖死整个任务。"""
-        try:
+        with contextlib.suppress(Exception):
             await asyncio.wait_for(self._refresh_session(), 90)
-        except Exception:
-            pass
 
     async def _refresh_session(self):
         page = None
@@ -168,10 +171,8 @@ class Boss:
             await self.wait(6)
         finally:
             if page:
-                try:
+                with contextlib.suppress(Exception):
                     await page.close()
-                except Exception:
-                    pass
 
     async def call(self, method, url, refreshes, **kwargs):
         # code 37 is only an expired request token: one site navigation re-issues it.
@@ -193,12 +194,10 @@ class Boss:
         # of sampling once.
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
-            try:
+            with contextlib.suppress(Exception):
                 await page.evaluate("""()=>{const els=[...document.querySelectorAll('*')]
                     .filter(e=>e.childElementCount===0&&/扫码登录/.test(e.textContent||''));
                     if(els.length)els[0].click();}""")
-            except Exception:
-                pass
             image = await self._qr_bytes(page)
             if image:
                 return image
@@ -242,36 +241,72 @@ class Boss:
                 try:
                     raw = base64.b64decode(item)
                 except Exception:
-                    continue
+                    raw = b""
                 if raw.startswith(b"\x89PNG\r\n\x1a\n") and (best is None or len(raw) > len(best)):
                     best = raw
             if best and len(best) > 800:
                 return best
         except Exception:
-            pass
+            return None
+        return None
+
+    async def _check_scan_login(self, qr_id):
+        with contextlib.suppress(Exception):  # 网络错误不中断扫码轮询
+            state = await self.request(
+                "GET", SCANLOGIN + "?" + urlencode({"qrId": qr_id}), allow_unauth=True
+            )
+            if isinstance(state, dict) and state.get("login"):
+                pk = ""
+                with contextlib.suppress(Exception):
+                    pk = await self.page.evaluate(
+                        '(document.querySelector("#page_key_name")||{}).value||""'
+                    )
+                await self.request(
+                    "GET",
+                    DISPATCH + "?" + urlencode({"qrId": qr_id, "pk": pk}),
+                    allow_unauth=True,
+                )
+            if await self.logged_in():
+                self.tasks.update(self.ident, "running", "登录会话已验证，开始采集")
+                return True
+        return False
+
+    async def _acquire_qr_image(self):
+        image = None
+        for _ in range(3):
+            if self.page and not self.page.is_closed():
+                with contextlib.suppress(Exception):
+                    await self.page.close()
+            self.page = await self.context.new_page()
+            with contextlib.suppress(Exception):
+                await self.page.goto(LOGIN, wait_until="domcontentloaded", timeout=30000)
+            image = await self.qr_image(self.page)
+            if image:
+                break
+            await self.wait(4)
+        return image
+
+    async def _refresh_qr_image(self, image):
+        fresh = await self.qr_image(self.page)
+        if not fresh or fresh == image:
+            # Ticket likely expired: issue a new one and reload the page once.
+            reset = getattr(self, "reset_login_ticket", None)
+            if reset:
+                reset()
+            with contextlib.suppress(Exception):
+                await self.page.reload(wait_until="domcontentloaded", timeout=30000)
+            await self.wait(6)
+            fresh = await self.qr_image(self.page)
+        if fresh and fresh != image:
+            return fresh
         return None
 
     async def login(self):
         if await self.logged_in():
             return
         self.rules.require(LOGIN)
-        image = None
         # Only the QR image is exposed; never the whole page, cookies, username or storage.
-        for _ in range(3):
-            if self.page and not self.page.is_closed():
-                try:
-                    await self.page.close()
-                except Exception:
-                    pass
-            self.page = await self.context.new_page()
-            try:
-                await self.page.goto(LOGIN, wait_until="domcontentloaded", timeout=30000)
-            except Exception:
-                pass
-            image = await self.qr_image(self.page)
-            if image:
-                break
-            await self.wait(4)
+        image = await self._acquire_qr_image()
         if not image:
             raise Verification("未找到可用的官方登录二维码；页面可能需要人工验证，已暂停")
         self.tasks.update(
@@ -290,28 +325,8 @@ class Boss:
             qr_id = getattr(self, "login_qr_id", None)
             if qr_id and time.monotonic() - last_scan >= 4:
                 last_scan = time.monotonic()
-                try:
-                    state = await self.request(
-                        "GET", SCANLOGIN + "?" + urlencode({"qrId": qr_id}), allow_unauth=True
-                    )
-                    if isinstance(state, dict) and state.get("login"):
-                        pk = ""
-                        try:
-                            pk = await self.page.evaluate(
-                                '(document.querySelector("#page_key_name")||{}).value||""'
-                            )
-                        except Exception:
-                            pass
-                        await self.request(
-                            "GET",
-                            DISPATCH + "?" + urlencode({"qrId": qr_id, "pk": pk}),
-                            allow_unauth=True,
-                        )
-                    if await self.logged_in():
-                        self.tasks.update(self.ident, "running", "登录会话已验证，开始采集")
-                        return
-                except Exception:
-                    pass
+                if await self._check_scan_login(qr_id):
+                    return
             current = self.tasks.row(self.ident)
             if current["check_login"] != check:
                 check = current["check_login"]
@@ -329,20 +344,9 @@ class Boss:
                 )
             elif time.monotonic() - refresh_at > 45:
                 refresh_at = time.monotonic()
-                fresh = await self.qr_image(self.page)
-                if not fresh or fresh == image:
-                    # Ticket likely expired: issue a new one and reload the page once.
-                    reset = getattr(self, "reset_login_ticket", None)
-                    if reset:
-                        reset()
-                    try:
-                        await self.page.reload(wait_until="domcontentloaded", timeout=30000)
-                    except Exception:
-                        pass
-                    await self.wait(6)
-                    fresh = await self.qr_image(self.page)
-                if fresh and fresh != image:
-                    image = fresh
+                refreshed = await self._refresh_qr_image(image)
+                if refreshed:
+                    image = refreshed
                     self.tasks.update(
                         self.ident,
                         "needs_login",
@@ -350,6 +354,18 @@ class Boss:
                         qr=image,
                     )
         raise LoginExpired("登录等待超过10分钟；未采集职位，请重新提交")
+
+    async def _fetch_detail(self, url, refreshes):
+        detail = ""
+        for attempt in range(3):
+            result = await self.call("GET", url, refreshes)
+            detail = ((result.get("zpData") or {}).get("jobInfo") or {}).get("postDescription", "")
+            if result.get("code") == 0 and isinstance(detail, str) and detail.strip():
+                break
+            detail = ""
+            if attempt < 2:
+                await self.wait(8)
+        return detail
 
     async def collect(self, rows):
         seen = set()
@@ -402,17 +418,7 @@ class Boss:
                 if not item.get("securityId") or not item.get("lid"):
                     continue
                 url = DETAIL + "?" + urlencode({k: str(item[k]) for k in ("securityId", "lid")})
-                detail = ""
-                for attempt in range(3):
-                    result = await self.call("GET", url, refreshes)
-                    detail = ((result.get("zpData") or {}).get("jobInfo") or {}).get(
-                        "postDescription", ""
-                    )
-                    if result.get("code") == 0 and isinstance(detail, str) and detail.strip():
-                        break
-                    detail = ""
-                    if attempt < 2:
-                        await self.wait(8)
+                detail = await self._fetch_detail(url, refreshes)
                 if detail:
                     rows.append(clean_row(item, detail, len(rows) + 1))
                     self.progress(

@@ -27,7 +27,7 @@ MODEL_ID_PATTERN = r"[A-Za-z0-9._:/-]{1,200}"
 API_PROVIDERS = ("magpie", "deepseek", "zhipu", "custom")
 # 网关连接方式属于部署级全局配置，只有公司级字段才随 company_settings 保存。
 GLOBAL_KEYS = ("magpie_base_url", "magpie_api_style")
-COMPANY_KEYS = tuple(key for key in DEFAULTS if key not in GLOBAL_KEYS + ("magpie_default_model",))
+COMPANY_KEYS = tuple(key for key in DEFAULTS if key not in (*GLOBAL_KEYS, "magpie_default_model"))
 
 
 def normalize_legacy(value):
@@ -57,6 +57,35 @@ def global_settings(value):
     return result
 
 
+def _validate_model_whitelist(whitelist):
+    if (
+        not isinstance(whitelist, list)
+        or not whitelist
+        or len(whitelist) > 50
+        or len(set(whitelist)) != len(whitelist)
+    ):
+        raise ValueError("启用模型白名单需为 1–50 个不重复模型")
+    if any(
+        not isinstance(item, str) or not re.fullmatch(MODEL_ID_PATTERN, item) for item in whitelist
+    ):
+        raise ValueError("模型标识只能包含字母、数字和 . _ : / -，长度不超过 200")
+
+
+def _normalize_endpoints(result):
+    if result["custom_base_url"]:
+        from devpilot.ai.custom_endpoint import normalize_base
+
+        result["custom_base_url"] = normalize_base(result["custom_base_url"])
+    elif result["provider"] == "custom":
+        raise ValueError("请输入自定义 API 地址")
+    if result["magpie_base_url"]:
+        from devpilot.ai.magpie import normalize_base
+
+        result["magpie_base_url"] = normalize_base(result["magpie_base_url"])
+    elif result["provider"] == "magpie":
+        raise ValueError("请输入 Magpie 网关地址")
+
+
 def settings(value):
     if not isinstance(value, dict) or set(value) - set(DEFAULTS):
         raise ValueError("无效 AI 设置")
@@ -75,34 +104,12 @@ def settings(value):
     for key in ("magpie_model", "magpie_default_model"):
         if not isinstance(result[key], str) or not re.fullmatch(MODEL_ID_PATTERN, result[key]):
             raise ValueError("模型标识格式无效")
-    whitelist = result["magpie_models"]
-    if (
-        not isinstance(whitelist, list)
-        or not whitelist
-        or len(whitelist) > 50
-        or len(set(whitelist)) != len(whitelist)
-    ):
-        raise ValueError("启用模型白名单需为 1–50 个不重复模型")
-    if any(
-        not isinstance(item, str) or not re.fullmatch(MODEL_ID_PATTERN, item) for item in whitelist
-    ):
-        raise ValueError("模型标识只能包含字母、数字和 . _ : / -，长度不超过 200")
+    _validate_model_whitelist(result["magpie_models"])
     if not isinstance(result["custom_base_url"], str) or not isinstance(
         result["magpie_base_url"], str
     ):
         raise ValueError("API 地址格式无效")
-    if result["custom_base_url"]:
-        from devpilot.ai.custom_endpoint import normalize_base
-
-        result["custom_base_url"] = normalize_base(result["custom_base_url"])
-    elif result["provider"] == "custom":
-        raise ValueError("请输入自定义 API 地址")
-    if result["magpie_base_url"]:
-        from devpilot.ai.magpie import normalize_base
-
-        result["magpie_base_url"] = normalize_base(result["magpie_base_url"])
-    elif result["provider"] == "magpie":
-        raise ValueError("请输入 Magpie 网关地址")
+    _normalize_endpoints(result)
     if type(result["retries"]) is not int or not 0 <= result["retries"] <= 2:
         raise ValueError("重试次数限 0–2")
     return result
@@ -172,6 +179,26 @@ class InferenceError(ValueError):
         }
 
 
+def _decode_unicode_escape(text, i):
+    """Decode a \\u escape at position i; return (char, next_i) or (None, i) if incomplete."""
+    if i + 6 > len(text):
+        return None, i
+    try:
+        point = int(text[i + 2 : i + 6], 16)
+        if 0xD800 <= point <= 0xDBFF:
+            if i + 12 > len(text):
+                return None, i
+            point2 = int(text[i + 8 : i + 12], 16)
+            if text[i + 6 : i + 8] != "\\u" or not 0xDC00 <= point2 <= 0xDFFF:
+                return None, i
+            return chr(0x10000 + (point - 0xD800) * 1024 + point2 - 0xDC00), i + 12
+        if 0xDC00 <= point <= 0xDFFF:
+            return None, i
+        return chr(point), i + 6
+    except ValueError:
+        return None, i
+
+
 def markdown_prefix(text):
     """Decode only a JSON string's available prefix, including split escape sequences."""
     match = re.search(r'"markdown"\s*:\s*"', text)
@@ -200,26 +227,12 @@ def markdown_prefix(text):
             break
         esc = text[i + 1]
         if esc == "u":
-            if i + 6 > len(text):
+            decoded, advanced = _decode_unicode_escape(text, i)
+            if decoded is None:
                 break
-            try:
-                point = int(text[i + 2 : i + 6], 16)
-                if 0xD800 <= point <= 0xDBFF:
-                    if i + 12 > len(text):
-                        break
-                    point2 = int(text[i + 8 : i + 12], 16)
-                    if text[i + 6 : i + 8] != "\\u" or not 0xDC00 <= point2 <= 0xDFFF:
-                        break
-                    result.append(chr(0x10000 + (point - 0xD800) * 1024 + point2 - 0xDC00))
-                    i += 12
-                    continue
-                if 0xDC00 <= point <= 0xDFFF:
-                    break
-                result.append(chr(point))
-                i += 6
-                continue
-            except ValueError:
-                break
+            result.append(decoded)
+            i = advanced
+            continue
         if esc not in escapes:
             break
         result.append(escapes[esc])
@@ -372,7 +385,7 @@ class Router:
                     self.emit("retry", {"provider": provider, "wait_seconds": wait})
                     for _ in range(wait * 4):
                         if self.cancelled():
-                            raise ValueError("任务已取消")
+                            raise ValueError("任务已取消") from None
                         self.sleep(0.25)
             if not advance:
                 break
