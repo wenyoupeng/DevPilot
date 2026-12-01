@@ -69,4 +69,4 @@ if __name__ == "__main__":
         main()
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         print(str(exc) if isinstance(exc, ValueError) else "技能仓库凭据接入失败；未输出敏感内容")
-        raise SystemExit(1)
+        raise SystemExit(1) from None

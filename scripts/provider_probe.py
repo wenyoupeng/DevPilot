@@ -50,4 +50,4 @@ if __name__ == "__main__":
         )
     except InferenceError as error:
         print(error.public())
-        raise SystemExit(1)
+        raise SystemExit(1) from None

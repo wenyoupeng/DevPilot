@@ -18,8 +18,9 @@ from devpilot.rd.catalog import discover_catalog
 def codex_models(binary):
     if os.name != "posix":
         return []
-    with tempfile.TemporaryDirectory(prefix="rd-codex-models-") as root:
-        with subprocess.Popen(
+    with (
+        tempfile.TemporaryDirectory(prefix="rd-codex-models-") as root,
+        subprocess.Popen(
             [binary, "app-server", "--listen", "stdio://"],
             cwd=root,
             env={"PATH": os.defpath, "HOME": root, "CODEX_HOME": root},
@@ -27,64 +28,65 @@ def codex_models(binary):
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             bufsize=0,
-        ) as child:
-            pending = bytearray()
+        ) as child,
+    ):
+        pending = bytearray()
 
-            def send(message):
-                child.stdin.write((json.dumps(message) + "\n").encode())
+        def send(message):
+            child.stdin.write((json.dumps(message) + "\n").encode())
 
-            def response(request_id):
-                until = time.monotonic() + 7
-                while time.monotonic() < until:
-                    while (end := pending.find(b"\n")) >= 0:
-                        message = json.loads(pending[:end])
-                        del pending[: end + 1]
-                        if isinstance(message, dict) and message.get("id") == request_id:
-                            return message.get("result", {})
-                    remaining = max(0, until - time.monotonic())
-                    if not select.select([child.stdout], [], [], remaining)[0]:
-                        break
-                    chunk = os.read(child.stdout.fileno(), 16 * 1024)
-                    if not chunk or len(pending) + len(chunk) > 256 * 1024:
-                        break
-                    pending.extend(chunk)
-                return {}
+        def response(request_id):
+            until = time.monotonic() + 7
+            while time.monotonic() < until:
+                while (end := pending.find(b"\n")) >= 0:
+                    message = json.loads(pending[:end])
+                    del pending[: end + 1]
+                    if isinstance(message, dict) and message.get("id") == request_id:
+                        return message.get("result", {})
+                remaining = max(0, until - time.monotonic())
+                if not select.select([child.stdout], [], [], remaining)[0]:
+                    break
+                chunk = os.read(child.stdout.fileno(), 16 * 1024)
+                if not chunk or len(pending) + len(chunk) > 256 * 1024:
+                    break
+                pending.extend(chunk)
+            return {}
 
+        try:
+            send(
+                {
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "clientInfo": {
+                            "name": "rd-catalog",
+                            "title": "研发组配置",
+                            "version": "1",
+                        }
+                    },
+                }
+            )
+            if not response(1):
+                return []
+            send({"method": "initialized"})
+            send(
+                {
+                    "id": 2,
+                    "method": "model/list",
+                    "params": {"includeHidden": False, "limit": 100},
+                }
+            )
+            return [
+                {"id": item.get("model") or item.get("id"), "label": item.get("displayName")}
+                for item in response(2).get("data", [])
+                if isinstance(item, dict)
+            ]
+        finally:
+            child.stdin.close()
             try:
-                send(
-                    {
-                        "id": 1,
-                        "method": "initialize",
-                        "params": {
-                            "clientInfo": {
-                                "name": "rd-catalog",
-                                "title": "研发组配置",
-                                "version": "1",
-                            }
-                        },
-                    }
-                )
-                if not response(1):
-                    return []
-                send({"method": "initialized"})
-                send(
-                    {
-                        "id": 2,
-                        "method": "model/list",
-                        "params": {"includeHidden": False, "limit": 100},
-                    }
-                )
-                return [
-                    {"id": item.get("model") or item.get("id"), "label": item.get("displayName")}
-                    for item in response(2).get("data", [])
-                    if isinstance(item, dict)
-                ]
-            finally:
-                child.stdin.close()
-                try:
-                    child.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    child.kill()
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
 
 
 def devin_models(binary):
