@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import math
@@ -160,10 +161,8 @@ def _mkdir_safe(path: Path) -> None:
         _assert_directory(absolute)
         return
     _mkdir_safe(absolute.parent)
-    try:
+    with contextlib.suppress(FileExistsError):
         absolute.mkdir()
-    except FileExistsError:
-        pass
     _assert_directory(absolute)
 
 
@@ -294,15 +293,11 @@ def _open_regular(
         raise ArtifactIntegrityError("产物文件不可用") from exc
     finally:
         if stream is not None and not success:
-            try:
+            with contextlib.suppress(OSError):
                 stream.close()
-            except OSError:
-                pass
         if fd is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.close(fd)
-            except OSError:
-                pass
 
 
 def _record(row: Any) -> dict[str, Any]:
@@ -668,16 +663,12 @@ class ArtifactStore:
             raise _safe_error("产物发布失败") from exc
         finally:
             if stage is not None:
-                try:
+                with contextlib.suppress(ArtifactError):
                     _unlink_safe(stage)
-                except ArtifactError:
-                    pass
             if not published and final is not None and final.exists():
-                try:
+                # The publishing row remains for age-based reconciliation.
+                with contextlib.suppress(ArtifactError):
                     _unlink_safe(final)
-                except ArtifactError:
-                    # The publishing row remains for age-based reconciliation.
-                    pass
 
     def publish_bytes(
         self,
@@ -866,10 +857,8 @@ class ArtifactStore:
             raise ArtifactError("产物恢复失败") from exc
         finally:
             if stage is not None:
-                try:
+                with contextlib.suppress(ArtifactError):
                     _unlink_safe(stage)
-                except ArtifactError:
-                    pass
             lease.release()
 
     def _mark_delete_failed(
@@ -1066,6 +1055,58 @@ class ArtifactStore:
                 return "missing"
             return "removed"
 
+    def _schedule_expiry(self, db, row):
+        retention = row["retention_days"]
+        if retention is None or int(retention) < 0:
+            return None
+        expires = float(row["task_updated"]) + int(retention) * _SECONDS_PER_DAY
+        db.execute(
+            "UPDATE rd_artifacts SET expires_at=?,updated=? WHERE id=? AND task_id=? AND expires_at IS NULL",
+            (expires, _clock(), row["id"], row["task_id"]),
+        )
+        self.store._event(
+            db,
+            row["task_id"],
+            "artifact_expiry_scheduled",
+            {"artifact_id": row["id"], "expires_at": expires},
+            node="cleanup",
+        )
+        return expires
+
+    def _evaluate_sweep_row(self, db, company, row, current, result, candidates) -> None:
+        if self._lease_blocks_cleanup(db, row["task_id"]):
+            result["skipped"] += 1
+            return
+        expires = row["expires_at"]
+        if expires is None:
+            expires = self._schedule_expiry(db, row)
+            if expires is None:
+                result["skipped"] += 1
+                return
+            result["scheduled"] += 1
+        if float(expires) > current:
+            result["skipped"] += 1
+            return
+        changed = db.execute(
+            "UPDATE rd_artifacts SET status='deleting',updated=? WHERE id=? AND task_id=? AND ref_count=0 AND status IN ('available','deleting','delete_failed')",
+            (_clock(), row["id"], row["task_id"]),
+        ).rowcount
+        if changed != 1:
+            result["skipped"] += 1
+            return
+        self.store._event(
+            db,
+            row["task_id"],
+            "artifact_delete_started",
+            {"artifact_id": row["id"]},
+            node="cleanup",
+        )
+        try:
+            path = self._artifact_path(company, row["task_id"], row)
+        except ArtifactError:
+            path = self.root / "__invalid_artifact_path__"
+        candidates.append((row["task_id"], row["id"], path))
+
     def sweep(self, company: str, *, now: float | None = None, limit: int = 100) -> dict[str, int]:
         """Schedule and remove expired artifacts for terminal tasks.
 
@@ -1098,50 +1139,7 @@ class ArtifactStore:
                 (company, limit),
             ).fetchall()
             for row in rows:
-                if self._lease_blocks_cleanup(db, row["task_id"]):
-                    result["skipped"] += 1
-                    continue
-                expires = row["expires_at"]
-                if expires is None:
-                    retention = row["retention_days"]
-                    if retention is None or int(retention) < 0:
-                        result["skipped"] += 1
-                        continue
-                    expires = float(row["task_updated"]) + int(retention) * _SECONDS_PER_DAY
-                    db.execute(
-                        "UPDATE rd_artifacts SET expires_at=?,updated=? WHERE id=? AND task_id=? AND expires_at IS NULL",
-                        (expires, _clock(), row["id"], row["task_id"]),
-                    )
-                    self.store._event(
-                        db,
-                        row["task_id"],
-                        "artifact_expiry_scheduled",
-                        {"artifact_id": row["id"], "expires_at": expires},
-                        node="cleanup",
-                    )
-                    result["scheduled"] += 1
-                if float(expires) > current:
-                    result["skipped"] += 1
-                    continue
-                changed = db.execute(
-                    "UPDATE rd_artifacts SET status='deleting',updated=? WHERE id=? AND task_id=? AND ref_count=0 AND status IN ('available','deleting','delete_failed')",
-                    (_clock(), row["id"], row["task_id"]),
-                ).rowcount
-                if changed != 1:
-                    result["skipped"] += 1
-                    continue
-                self.store._event(
-                    db,
-                    row["task_id"],
-                    "artifact_delete_started",
-                    {"artifact_id": row["id"]},
-                    node="cleanup",
-                )
-                try:
-                    path = self._artifact_path(company, row["task_id"], row)
-                except ArtifactError:
-                    path = self.root / "__invalid_artifact_path__"
-                candidates.append((row["task_id"], row["id"], path))
+                self._evaluate_sweep_row(db, company, row, current, result, candidates)
         for task_id, artifact_id, path in candidates:
             if path.name == "__invalid_artifact_path__":
                 self._mark_delete_failed(company, task_id, artifact_id, "索引路径无效")
@@ -1155,6 +1153,145 @@ class ArtifactStore:
             else:
                 result["failed"] += 1
         return result
+
+    def _collect_pending(self, db, company, current, age, result):
+        indexed_active: set[str] = set()
+        owned_scopes: set[str] | None = set() if company is not None else None
+        active_staging_scopes: set[str] = set()
+        pending_publish: list[tuple[str, str, str, Any, Path]] = []
+        pending_delete: list[tuple[str, str, str, Path]] = []
+        if company is None:
+            rows = db.execute(
+                "SELECT a.*,t.company AS task_company FROM rd_artifacts a JOIN rd_tasks t ON t.id=a.task_id"
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT a.*,t.company AS task_company FROM rd_artifacts a JOIN rd_tasks t ON t.id=a.task_id WHERE t.company=?",
+                (company,),
+            ).fetchall()
+        for row in rows:
+            status = str(row["status"])
+            try:
+                path = self._artifact_path(row["task_company"], row["task_id"], row)
+            except ArtifactError:
+                path = self.root / "__invalid_artifact_path__"
+            if status in {"available", "publishing", "deleting", "delete_failed"}:
+                indexed_active.add(str(row["path"]))
+            if owned_scopes is not None:
+                owned_scopes.add(str(row["path"]).split("/", 1)[0])
+            if status == "publishing":
+                if (
+                    self._lease_blocks_cleanup(db, row["task_id"])
+                    or current - float(row["updated"]) < age
+                ):
+                    active_staging_scopes.add(str(row["path"]).split("/", 1)[0])
+                    result["skipped"] += 1
+                    continue
+                pending_publish.append((row["task_company"], row["task_id"], row["id"], row, path))
+                continue
+            if status not in {"deleting", "delete_failed"}:
+                continue
+            if self._lease_blocks_cleanup(db, row["task_id"]):
+                result["skipped"] += 1
+                continue
+            pending_delete.append((row["task_company"], row["task_id"], row["id"], path))
+        return indexed_active, owned_scopes, active_staging_scopes, pending_publish, pending_delete
+
+    def _process_pending_publish(self, pending_publish, indexed_active, result) -> None:
+        for item_company, task_id, artifact_id, row, path in pending_publish:
+            if path.name == "__invalid_artifact_path__":
+                self._mark_publish_failed(
+                    item_company,
+                    task_id,
+                    artifact_id,
+                    reason="invalid_index_path",
+                    lease_token=None,
+                )
+                recovered = "failed"
+            else:
+                recovered = self._recover_publishing(item_company, task_id, artifact_id, row)
+            relative = str(row["path"])
+            if recovered == "recovered":
+                result["recovered"] += 1
+            elif recovered == "failed":
+                result["failed"] += 1
+                indexed_active.discard(relative)
+            else:
+                result["skipped"] += 1
+
+    def _process_pending_delete(self, pending_delete, result) -> None:
+        for item_company, task_id, artifact_id, path in pending_delete:
+            if path.name == "__invalid_artifact_path__":
+                self._mark_delete_failed(item_company, task_id, artifact_id, "索引路径无效")
+                result["failed"] += 1
+            elif (
+                delete_result := self._finalize_delete(item_company, task_id, artifact_id, path)
+            ) is True:
+                result["expired"] += 1
+            elif delete_result is None:
+                result["skipped"] += 1
+            else:
+                result["failed"] += 1
+
+    def _sweep_orphans(
+        self, indexed_active, owned_scopes, active_staging_scopes, current, age, result
+    ) -> None:
+        _assert_directory(self.root)
+        for directory, subdirectories, filenames in os.walk(
+            self.root, topdown=True, followlinks=False
+        ):
+            directory_path = Path(directory)
+            if _is_reparse_or_symlink(directory_path):
+                subdirectories[:] = []
+                continue
+            safe_subdirectories: list[str] = []
+            for name in subdirectories:
+                candidate = directory_path / name
+                if _is_reparse_or_symlink(candidate):
+                    continue
+                safe_subdirectories.append(name)
+            subdirectories[:] = safe_subdirectories
+            for name in filenames:
+                candidate = directory_path / name
+                self._process_orphan_candidate(
+                    candidate,
+                    indexed_active,
+                    owned_scopes,
+                    active_staging_scopes,
+                    current,
+                    age,
+                    result,
+                )
+
+    def _process_orphan_candidate(
+        self, candidate, indexed_active, owned_scopes, active_staging_scopes, current, age, result
+    ) -> None:
+        if candidate.suffix not in {".blob", ".part"} or _is_reparse_or_symlink(candidate):
+            return
+        try:
+            age_seconds = current - candidate.stat().st_mtime
+        except OSError:
+            return
+        relative = candidate.relative_to(self.root).as_posix()
+        scope = relative.split("/", 1)[0]
+        if owned_scopes is not None and scope not in owned_scopes:
+            return
+        if candidate.suffix == ".part" and scope in active_staging_scopes:
+            result["skipped"] += 1
+            return
+        if age_seconds < age:
+            result["skipped"] += 1
+            return
+        if candidate.suffix == ".blob" and relative in indexed_active:
+            return
+        try:
+            state = self._remove_orphan_atomically(candidate, relative, current, age)
+            if state == "removed":
+                result["orphans"] += 1
+            elif state in {"owned", "indexed"}:
+                result["skipped"] += 1
+        except ArtifactError:
+            result["failed"] += 1
 
     def reconcile(
         self,
@@ -1178,129 +1315,21 @@ class ArtifactStore:
         if company is not None and (not isinstance(company, str) or not company.strip()):
             raise ValueError("公司标识无效")
 
-        indexed_active: set[str] = set()
-        owned_scopes: set[str] | None = set() if company is not None else None
-        active_staging_scopes: set[str] = set()
-        pending_publish: list[tuple[str, str, str, Any, Path]] = []
-        pending_delete: list[tuple[str, str, str, Path]] = []
         result = {"recovered": 0, "expired": 0, "failed": 0, "orphans": 0, "skipped": 0}
         with self.store._tx() as db:
-            if company is None:
-                rows = db.execute(
-                    "SELECT a.*,t.company AS task_company FROM rd_artifacts a JOIN rd_tasks t ON t.id=a.task_id"
-                ).fetchall()
-            else:
-                rows = db.execute(
-                    "SELECT a.*,t.company AS task_company FROM rd_artifacts a JOIN rd_tasks t ON t.id=a.task_id WHERE t.company=?",
-                    (company,),
-                ).fetchall()
-            for row in rows:
-                status = str(row["status"])
-                try:
-                    path = self._artifact_path(row["task_company"], row["task_id"], row)
-                except ArtifactError:
-                    path = self.root / "__invalid_artifact_path__"
-                if status in {"available", "publishing", "deleting", "delete_failed"}:
-                    indexed_active.add(str(row["path"]))
-                if owned_scopes is not None:
-                    owned_scopes.add(str(row["path"]).split("/", 1)[0])
-                if status == "publishing":
-                    if self._lease_blocks_cleanup(db, row["task_id"]):
-                        active_staging_scopes.add(str(row["path"]).split("/", 1)[0])
-                        result["skipped"] += 1
-                        continue
-                    if current - float(row["updated"]) < age:
-                        active_staging_scopes.add(str(row["path"]).split("/", 1)[0])
-                        result["skipped"] += 1
-                        continue
-                    pending_publish.append(
-                        (row["task_company"], row["task_id"], row["id"], row, path)
-                    )
-                    continue
-                if status not in {"deleting", "delete_failed"}:
-                    continue
-                if self._lease_blocks_cleanup(db, row["task_id"]):
-                    result["skipped"] += 1
-                    continue
-                pending_delete.append((row["task_company"], row["task_id"], row["id"], path))
+            (
+                indexed_active,
+                owned_scopes,
+                active_staging_scopes,
+                pending_publish,
+                pending_delete,
+            ) = self._collect_pending(db, company, current, age, result)
 
-        for item_company, task_id, artifact_id, row, path in pending_publish:
-            if path.name == "__invalid_artifact_path__":
-                self._mark_publish_failed(
-                    item_company,
-                    task_id,
-                    artifact_id,
-                    reason="invalid_index_path",
-                    lease_token=None,
-                )
-                recovered = "failed"
-            else:
-                recovered = self._recover_publishing(item_company, task_id, artifact_id, row)
-            relative = str(row["path"])
-            if recovered == "recovered":
-                result["recovered"] += 1
-            elif recovered == "failed":
-                result["failed"] += 1
-                indexed_active.discard(relative)
-            else:
-                result["skipped"] += 1
-
-        for item_company, task_id, artifact_id, path in pending_delete:
-            if path.name == "__invalid_artifact_path__":
-                self._mark_delete_failed(item_company, task_id, artifact_id, "索引路径无效")
-                result["failed"] += 1
-            elif (
-                delete_result := self._finalize_delete(item_company, task_id, artifact_id, path)
-            ) is True:
-                result["expired"] += 1
-            elif delete_result is None:
-                result["skipped"] += 1
-            else:
-                result["failed"] += 1
-
-        _assert_directory(self.root)
-        for directory, subdirectories, filenames in os.walk(
-            self.root, topdown=True, followlinks=False
-        ):
-            directory_path = Path(directory)
-            if _is_reparse_or_symlink(directory_path):
-                subdirectories[:] = []
-                continue
-            safe_subdirectories: list[str] = []
-            for name in subdirectories:
-                candidate = directory_path / name
-                if _is_reparse_or_symlink(candidate):
-                    continue
-                safe_subdirectories.append(name)
-            subdirectories[:] = safe_subdirectories
-            for name in filenames:
-                candidate = directory_path / name
-                if candidate.suffix not in {".blob", ".part"} or _is_reparse_or_symlink(candidate):
-                    continue
-                try:
-                    age_seconds = current - candidate.stat().st_mtime
-                except OSError:
-                    continue
-                relative = candidate.relative_to(self.root).as_posix()
-                scope = relative.split("/", 1)[0]
-                if owned_scopes is not None and scope not in owned_scopes:
-                    continue
-                if candidate.suffix == ".part" and scope in active_staging_scopes:
-                    result["skipped"] += 1
-                    continue
-                if age_seconds < age:
-                    result["skipped"] += 1
-                    continue
-                if candidate.suffix == ".blob" and relative in indexed_active:
-                    continue
-                try:
-                    state = self._remove_orphan_atomically(candidate, relative, current, age)
-                    if state == "removed":
-                        result["orphans"] += 1
-                    elif state in {"owned", "indexed"}:
-                        result["skipped"] += 1
-                except ArtifactError:
-                    result["failed"] += 1
+        self._process_pending_publish(pending_publish, indexed_active, result)
+        self._process_pending_delete(pending_delete, result)
+        self._sweep_orphans(
+            indexed_active, owned_scopes, active_staging_scopes, current, age, result
+        )
         return result
 
 

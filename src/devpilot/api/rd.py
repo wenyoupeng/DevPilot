@@ -112,10 +112,53 @@ class ArtifactDownload(StreamingResponse):
                 await run_in_threadpool(source.__exit__, None, None, None)
 
 
-def _register_project(auth, store, company, actor, body):
-    """Register a project by SSH URL, then clone it for branch/check discovery."""
+def _existing_project_url(name, url, aliases):
+    """Resolve the SSH remote of an already-registered project, validating any given URL."""
     from devpilot.knowledge.git_identity import normalize_git_remote
 
+    known = set()
+    for item in aliases.get(name, []):
+        try:
+            known.add(normalize_git_remote(item))
+        except ValueError:
+            continue
+    if url is not None:
+        if not isinstance(url, str):
+            raise ValueError("Git 地址无效")
+        if normalize_git_remote(url.strip()) not in known:
+            raise ConflictError("项目已登记在其他 Git 地址下")
+    resolved = ssh_remote(aliases.get(name))
+    if resolved is None:
+        raise ValueError("项目没有 SSH 形式的 Git 地址，请在 Git 别名里补一条 git@… 地址")
+    return resolved
+
+
+def _register_new_project(auth, company, actor, name, url, aliases):
+    """Validate the SSH URL and register a brand-new project with its Git alias."""
+    from devpilot.knowledge.git_identity import normalize_git_remote
+
+    if (
+        not isinstance(url, str)
+        or url.startswith("-")
+        or not url.strip().startswith(("git@", "ssh://"))
+    ):
+        raise ValueError("请填写 SSH 形式的 Git 地址，例如 git@gitee.com:org/repo.git")
+    url = url.strip()
+    normalize_git_remote(url)
+    if name in aliases and url not in aliases[name]:
+        raise ConflictError("项目名称已登记在其他 Git 地址下")
+    projects = dict(auth.company(actor, company)["projects"])
+    projects[name] = name
+    auth.configure_company(actor, company, projects)
+    aliases.setdefault(name, [])
+    if url not in aliases[name]:
+        aliases[name].append(url)
+    auth.configure_git_aliases(actor, company, aliases)
+    return url
+
+
+def _register_project(auth, store, company, actor, body):
+    """Register a project by SSH URL, then clone it for branch/check discovery."""
     name = body.get("name")
     url = body.get("url")
     if not isinstance(name, str) or not 0 < len(name.strip()) <= 60 or "\x00" in name:
@@ -124,38 +167,9 @@ def _register_project(auth, store, company, actor, body):
     registered = {item["name"]: item for item in auth.registered_git_projects(actor, company)}
     aliases = auth.git_project_aliases(company)
     if name in registered:
-        known = set()
-        for item in aliases.get(name, []):
-            try:
-                known.add(normalize_git_remote(item))
-            except ValueError:
-                continue
-        if url is not None:
-            if not isinstance(url, str):
-                raise ValueError("Git 地址无效")
-            if normalize_git_remote(url.strip()) not in known:
-                raise ConflictError("项目已登记在其他 Git 地址下")
-        url = ssh_remote(aliases.get(name))
-        if url is None:
-            raise ValueError("项目没有 SSH 形式的 Git 地址，请在 Git 别名里补一条 git@… 地址")
+        url = _existing_project_url(name, url, aliases)
     else:
-        if (
-            not isinstance(url, str)
-            or url.startswith("-")
-            or not url.strip().startswith(("git@", "ssh://"))
-        ):
-            raise ValueError("请填写 SSH 形式的 Git 地址，例如 git@gitee.com:org/repo.git")
-        url = url.strip()
-        normalize_git_remote(url)
-        if name in aliases and url not in aliases[name]:
-            raise ConflictError("项目名称已登记在其他 Git 地址下")
-        projects = dict(auth.company(actor, company)["projects"])
-        projects[name] = name
-        auth.configure_company(actor, company, projects)
-        aliases.setdefault(name, [])
-        if url not in aliases[name]:
-            aliases[name].append(url)
-        auth.configure_git_aliases(actor, company, aliases)
+        url = _register_new_project(auth, company, actor, name, url, aliases)
         registered = {item["name"]: item for item in auth.registered_git_projects(actor, company)}
     project = registered.get(name)
     if project is None:
@@ -163,7 +177,7 @@ def _register_project(auth, store, company, actor, body):
     try:
         ensure_clone(store.root / "sources", project["id"], url, _delivery_config())
     except RuntimeError as error:
-        raise ValueError(str(error) + "，请核对地址与本机交付公钥是否已登记")
+        raise ValueError(str(error) + "，请核对地址与本机交付公钥是否已登记") from error
     return {"project": project}
 
 
@@ -398,16 +412,7 @@ def _profile_api(auth, store, requirements, company, actor, path, body, post, au
             }
         )
     if len(path) == 2 and path[0] == "profile-changes" and post:
-        change = profiles.get_change(company, _identifier(path[1], "变更编号"))
-        if not authorized(change["project_id"]):
-            raise PermissionError
-        action = body.get("action") if isinstance(body, dict) else None
-        if action not in {"accept", "reject"}:
-            raise ValueError("变更处置方式无效")
-        decided = profiles.decide(company, change["id"], actor, action == "accept")
-        return JSONResponse(
-            {"change": {**decided, "project_name": names.get(decided["project_id"], "")}}
-        )
+        return _decide_profile_change(profiles, names, authorized, company, actor, path, body)
     if not post or len(path) not in {2, 3} or path[0] != "profiles":
         return JSONResponse({"error": "画像入口不存在"}, 404)
     project_id = _identifier(path[1], "项目编号")
@@ -424,6 +429,21 @@ def _profile_api(auth, store, requirements, company, actor, path, body, post, au
     except (ValueError, OSError, ValidationError) as error:
         return JSONResponse({"error": "画像草稿生成未通过校验：" + str(error)}, 502)
     return JSONResponse({"draft": draft, "version": profiles.current_version(company, project_id)})
+
+
+def _decide_profile_change(profiles, names, authorized, company, actor, path, body):
+    from devpilot.rd.storage import _identifier
+
+    change = profiles.get_change(company, _identifier(path[1], "变更编号"))
+    if not authorized(change["project_id"]):
+        raise PermissionError
+    action = body.get("action") if isinstance(body, dict) else None
+    if action not in {"accept", "reject"}:
+        raise ValueError("变更处置方式无效")
+    decided = profiles.decide(company, change["id"], actor, action == "accept")
+    return JSONResponse(
+        {"change": {**decided, "project_name": names.get(decided["project_id"], "")}}
+    )
 
 
 def _roles(auth, store, requirements):
@@ -466,8 +486,6 @@ def _intake_api(auth, store, requirements, company, actor, body):
 
 
 def _requirement_api(auth, store, company, actor, path, body, post):
-    from devpilot.knowledge.git_identity import normalize_git_remote
-    from devpilot.rd.storage import _identifier, _json, _text
 
     enabled = {name.strip() for name in os.environ.get("RD_REQUIREMENT_COMPANIES", "").split(",")}
     listing = not post and path in (["requirements"], ["profiles"])
@@ -484,87 +502,25 @@ def _requirement_api(auth, store, company, actor, path, body, post):
     if path and path[0] in {"profiles", "profile-changes"}:
         return _profile_api(auth, store, requirements, company, actor, path, body, post, authorized)
     if path == ["verification-runs"]:
-        if post:
-            return JSONResponse({"error": "验收记录不支持此方法"}, 405)
-        names = {item["id"]: item["name"] for item in auth.registered_git_projects(actor, company)}
-        return JSONResponse(
-            {
-                "enabled": True,
-                "runs": [
-                    {**run, "project_name": names.get(run["project_id"], "")}
-                    for run in requirements.verification_runs(company)
-                    if authorized(run["project_id"])
-                ],
-            }
-        )
+        return _verification_runs_response(auth, requirements, company, actor, post, authorized)
     if path == ["requirement-repositories"] and post:
-        project_id = _identifier(body.get("project_id"), "项目编号")
-        workspace = _text(body.get("workspace"), "业务域", limit=60)
-        project = next(
-            (
-                item
-                for item in auth.registered_git_projects(actor, company)
-                if item["id"] == project_id
-            ),
-            None,
-        )
-        if project is None:
-            raise PermissionError
-        remote = ssh_remote(auth.git_project_aliases(company).get(project["name"]))
-        if remote is None:
-            raise ValueError("仓库需要一个登记的 SSH 地址")
-        initialize = body.get("initialize", False)
-        if type(initialize) is not bool:
-            raise ValueError("首次写入确认格式无效")
-        branch = (
-            _text(body["default_branch"], "默认分支", limit=160)
-            if body.get("default_branch")
-            else None
-        )
-        git = RequirementGit(requirements, WorkspaceManager(store.root / "workspaces"))
-        identity = _json(normalize_git_remote(remote))
-        with requirements.initializing(identity):
-            branch, sha, summary, initialized = git.inspect(
-                remote, _delivery_config(), branch, initialize=initialize
-            )
-            repo = requirements.bind(
-                company,
-                workspace,
-                project_id,
-                identity,
-                remote,
-                branch,
-                sha,
-                summary,
-                initialized=initialized,
-            )
-        return JSONResponse({"repository": repo})
-    if path == ["requirements"]:
-        if post:
-            return JSONResponse(
-                {"requirement": requirements.create(company, actor, body, authorized)}
-            )
         return JSONResponse(
-            {
-                "enabled": True,
-                "requirements": [
-                    item
-                    for item in requirements.list_requirements(company)
-                    if authorized(item["project_id"])
-                ],
-                "repositories": [
-                    item
-                    for item in requirements.repositories(company)
-                    if authorized(item["project_id"])
-                ],
-            }
+            {"repository": _bind_repository(auth, store, requirements, company, actor, body)}
         )
+    if path == ["requirements"]:
+        return _list_or_create_requirement(requirements, company, actor, body, post, authorized)
     if path == ["requirements", "intake"]:
         if not post:
             return JSONResponse({"error": "需求操作不支持此方法"}, 405)
         return _intake_api(auth, store, requirements, company, actor, body)
     if len(path) not in {2, 3} or path[0] != "requirements":
         return JSONResponse({"error": "需求入口不存在"}, 404)
+    return _requirement_detail_action(
+        store, requirements, company, actor, path, body, post, authorized
+    )
+
+
+def _requirement_detail_action(store, requirements, company, actor, path, body, post, authorized):
     req_id = path[1]
     detail = requirements.detail(company, req_id)
     if not authorized(detail["project_id"]):
@@ -577,25 +533,105 @@ def _requirement_api(auth, store, company, actor, path, body, post):
     if action == "approve":
         requirements.approve(company, req_id, body)
     elif action in {"approve-delivery", "retry-delivery"}:
-        approval = detail["delivery_approval"]
-        if (
-            not approval
-            or body.get("approval_id") != approval["id"]
-            or ((action == "approve-delivery") != (approval["kind"] == "delivery_review"))
-        ):
-            raise ConflictError("交付审批已变化，请重新读取")
-        store.decide(
-            company,
-            approval["task_id"],
-            approval["id"],
-            actor,
-            {"decision": "approve" if action == "approve-delivery" else "resume"},
-        )
+        _decide_delivery_approval(store, detail, company, actor, body, action)
     elif action in {"resume", "cancel", "confirm-merge"}:
         requirements.control(company, req_id, action)
     else:
         return JSONResponse({"error": "需求操作不存在"}, 404)
     return JSONResponse({"requirement": requirements.detail(company, req_id)})
+
+
+def _verification_runs_response(auth, requirements, company, actor, post, authorized):
+    if post:
+        return JSONResponse({"error": "验收记录不支持此方法"}, 405)
+    names = {item["id"]: item["name"] for item in auth.registered_git_projects(actor, company)}
+    return JSONResponse(
+        {
+            "enabled": True,
+            "runs": [
+                {**run, "project_name": names.get(run["project_id"], "")}
+                for run in requirements.verification_runs(company)
+                if authorized(run["project_id"])
+            ],
+        }
+    )
+
+
+def _list_or_create_requirement(requirements, company, actor, body, post, authorized):
+    if post:
+        return JSONResponse({"requirement": requirements.create(company, actor, body, authorized)})
+    return JSONResponse(
+        {
+            "enabled": True,
+            "requirements": [
+                item
+                for item in requirements.list_requirements(company)
+                if authorized(item["project_id"])
+            ],
+            "repositories": [
+                item
+                for item in requirements.repositories(company)
+                if authorized(item["project_id"])
+            ],
+        }
+    )
+
+
+def _bind_repository(auth, store, requirements, company, actor, body):
+    from devpilot.knowledge.git_identity import normalize_git_remote
+    from devpilot.rd.storage import _identifier, _json, _text
+
+    project_id = _identifier(body.get("project_id"), "项目编号")
+    workspace = _text(body.get("workspace"), "业务域", limit=60)
+    project = next(
+        (item for item in auth.registered_git_projects(actor, company) if item["id"] == project_id),
+        None,
+    )
+    if project is None:
+        raise PermissionError
+    remote = ssh_remote(auth.git_project_aliases(company).get(project["name"]))
+    if remote is None:
+        raise ValueError("仓库需要一个登记的 SSH 地址")
+    initialize = body.get("initialize", False)
+    if type(initialize) is not bool:
+        raise ValueError("首次写入确认格式无效")
+    branch = (
+        _text(body["default_branch"], "默认分支", limit=160) if body.get("default_branch") else None
+    )
+    git = RequirementGit(requirements, WorkspaceManager(store.root / "workspaces"))
+    identity = _json(normalize_git_remote(remote))
+    with requirements.initializing(identity):
+        branch, sha, summary, initialized = git.inspect(
+            remote, _delivery_config(), branch, initialize=initialize
+        )
+        return requirements.bind(
+            company,
+            workspace,
+            project_id,
+            identity,
+            remote,
+            branch,
+            sha,
+            summary,
+            initialized=initialized,
+        )
+
+
+def _decide_delivery_approval(store, detail, company, actor, body, action):
+    approval = detail["delivery_approval"]
+    if (
+        not approval
+        or body.get("approval_id") != approval["id"]
+        or ((action == "approve-delivery") != (approval["kind"] == "delivery_review"))
+    ):
+        raise ConflictError("交付审批已变化，请重新读取")
+    store.decide(
+        company,
+        approval["task_id"],
+        approval["id"],
+        actor,
+        {"decision": "approve" if action == "approve-delivery" else "resume"},
+    )
 
 
 def _dispatch(auth, store, request, company, actor, path, body, post, skills):
@@ -610,32 +646,7 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
     if path == ["options"] and not post:
         return JSONResponse(_options(auth, company, actor, skills, store))
     if path == ["employees"]:
-        registered = auth.registered_git_projects(actor, company)
-        projects = {project["id"]: project["name"] for project in registered}
-        if not post:
-            return JSONResponse(
-                {
-                    "employees": [
-                        _with_project(row, projects) for row in store.list_employees(company)
-                    ],
-                    "projects": registered,
-                }
-            )
-        project_id = body.get("project_id")
-        if not isinstance(project_id, str) or not project_id:
-            raise ValueError("请选择登记的 Git 项目")
-        if project_id not in projects:
-            return JSONResponse({"error": "该 Git 项目未登记或当前无执行授权"}, 403)
-        options = _options(auth, company, actor, store=store)
-        project = next((item for item in options["projects"] if item["id"] == project_id), None)
-        if project is None:
-            return JSONResponse({"error": "该 Git 项目的执行授权已失效"}, 403)
-        defaults = dict(options["defaults"]["employee"], baseline_branch=project["default_branch"])
-        if project["checks"]:
-            defaults["check_commands"] = project["checks"][0]["commands"]
-        employee = store.save_employee(company, project_id, actor, {**defaults, **body})
-        store.ensure_settings(company, options["defaults"]["settings"])
-        return JSONResponse({"employee": _with_project(employee, projects)})
+        return _employees_collection(auth, store, company, actor, body, post)
     if path == ["projects"] and post:
         return JSONResponse(_register_project(auth, store, company, actor, body))
     if path == ["projects", "refresh"] and post:
@@ -650,42 +661,79 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
             settings = _effective_settings(store, company, defaults)
         return JSONResponse({"settings": settings, "delivery": _delivery_info()})
     if len(path) >= 2 and path[0] == "employees":
-        employee_id = path[1]
-        if len(path) == 2 and not post:
-            detail = store.employee(company, employee_id)
-            projects = {
-                row["id"]: row["name"] for row in auth.registered_git_projects(actor, company)
-            }
-            return JSONResponse({**detail, "employee": _with_project(detail["employee"], projects)})
-        if len(path) == 3 and path[2] == "tasks" and post:
-            employee = store.employee(company, employee_id)["employee"]
-            if not authorize_rd_project(auth, company, actor, employee["project_id"]):
-                return JSONResponse({"error": "该 Git 项目的执行授权已失效"}, 403)
-            return JSONResponse({"task": store.create_task(company, employee_id, actor, body)})
+        return _employee_item_action(auth, store, company, actor, path, body, post)
     if len(path) >= 2 and path[0] == "tasks":
-        task_id = path[1]
-        if len(path) == 2 and not post:
-            detail = store.task(company, task_id)
-            for item in detail["artifacts"]:
-                item["downloadable"] = (
-                    item["status"] == "available" and item["kind"] in PUBLIC_ARTIFACT_KINDS
-                )
-            return JSONResponse(detail)
-        if len(path) == 3 and path[2] == "timeline" and not post:
-            after, limit = _pagination(request)
-            return JSONResponse(store.timeline(company, task_id, after=after, limit=limit))
-        if len(path) == 4 and path[2] == "artifacts" and not post:
-            artifact_id = path[3]
-            if not artifact_id.isascii() or not artifact_id.isalnum() or len(artifact_id) > 64:
-                raise KeyError(artifact_id)
-            artifacts = ArtifactStore(store)
-            return ArtifactDownload(
-                lambda: artifacts.open(company, task_id, artifact_id, public=True), artifact_id
+        return _task_item_action(store, request, company, actor, path, body, post)
+    return JSONResponse({"error": "研发组接口不存在或方法不支持"}, 404)
+
+
+def _employees_collection(auth, store, company, actor, body, post):
+    registered = auth.registered_git_projects(actor, company)
+    projects = {project["id"]: project["name"] for project in registered}
+    if not post:
+        return JSONResponse(
+            {
+                "employees": [
+                    _with_project(row, projects) for row in store.list_employees(company)
+                ],
+                "projects": registered,
+            }
+        )
+    project_id = body.get("project_id")
+    if not isinstance(project_id, str) or not project_id:
+        raise ValueError("请选择登记的 Git 项目")
+    if project_id not in projects:
+        return JSONResponse({"error": "该 Git 项目未登记或当前无执行授权"}, 403)
+    options = _options(auth, company, actor, store=store)
+    project = next((item for item in options["projects"] if item["id"] == project_id), None)
+    if project is None:
+        return JSONResponse({"error": "该 Git 项目的执行授权已失效"}, 403)
+    defaults = dict(options["defaults"]["employee"], baseline_branch=project["default_branch"])
+    if project["checks"]:
+        defaults["check_commands"] = project["checks"][0]["commands"]
+    employee = store.save_employee(company, project_id, actor, {**defaults, **body})
+    store.ensure_settings(company, options["defaults"]["settings"])
+    return JSONResponse({"employee": _with_project(employee, projects)})
+
+
+def _employee_item_action(auth, store, company, actor, path, body, post):
+    employee_id = path[1]
+    if len(path) == 2 and not post:
+        detail = store.employee(company, employee_id)
+        projects = {row["id"]: row["name"] for row in auth.registered_git_projects(actor, company)}
+        return JSONResponse({**detail, "employee": _with_project(detail["employee"], projects)})
+    if len(path) == 3 and path[2] == "tasks" and post:
+        employee = store.employee(company, employee_id)["employee"]
+        if not authorize_rd_project(auth, company, actor, employee["project_id"]):
+            return JSONResponse({"error": "该 Git 项目的执行授权已失效"}, 403)
+        return JSONResponse({"task": store.create_task(company, employee_id, actor, body)})
+    return JSONResponse({"error": "研发组接口不存在或方法不支持"}, 404)
+
+
+def _task_item_action(store, request, company, actor, path, body, post):
+    task_id = path[1]
+    if len(path) == 2 and not post:
+        detail = store.task(company, task_id)
+        for item in detail["artifacts"]:
+            item["downloadable"] = (
+                item["status"] == "available" and item["kind"] in PUBLIC_ARTIFACT_KINDS
             )
-        if len(path) == 3 and path[2] == "cancel" and post:
-            return JSONResponse({"task": store.cancel(company, task_id, actor)})
-        if len(path) == 5 and path[2] == "human" and path[4] == "decision" and post:
-            return JSONResponse({"task": store.decide(company, task_id, path[3], actor, body)})
+        return JSONResponse(detail)
+    if len(path) == 3 and path[2] == "timeline" and not post:
+        after, limit = _pagination(request)
+        return JSONResponse(store.timeline(company, task_id, after=after, limit=limit))
+    if len(path) == 4 and path[2] == "artifacts" and not post:
+        artifact_id = path[3]
+        if not artifact_id.isascii() or not artifact_id.isalnum() or len(artifact_id) > 64:
+            raise KeyError(artifact_id)
+        artifacts = ArtifactStore(store)
+        return ArtifactDownload(
+            lambda: artifacts.open(company, task_id, artifact_id, public=True), artifact_id
+        )
+    if len(path) == 3 and path[2] == "cancel" and post:
+        return JSONResponse({"task": store.cancel(company, task_id, actor)})
+    if len(path) == 5 and path[2] == "human" and path[4] == "decision" and post:
+        return JSONResponse({"task": store.decide(company, task_id, path[3], actor, body)})
     return JSONResponse({"error": "研发组接口不存在或方法不支持"}, 404)
 
 

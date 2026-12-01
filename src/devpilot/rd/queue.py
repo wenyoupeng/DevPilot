@@ -30,6 +30,22 @@ def _handle_value(handle: Any, name: str, default: Any = None) -> Any:
     return getattr(handle, name, default)
 
 
+def _side_effect_node(running) -> str | None:
+    for attempt in running:
+        if attempt["node"] in {"delivery", "knowledge"}:
+            return str(attempt["node"])
+    return None
+
+
+def _human_pause_target(row) -> tuple[str, str, str]:
+    next_status = (
+        row["status"]
+        if row["status"] in {"waiting_approval", "waiting_user", "waiting_info"}
+        else "waiting_approval"
+    )
+    return "human", next_status, "租约已重协调，保留待处理人工单"
+
+
 class LeaseQueue:
     """Atomic task claimant and durable lease state machine.
 
@@ -169,6 +185,55 @@ class LeaseQueue:
         )
         return global_count, employee_count
 
+    def _evaluate_candidate(self, db, company, candidate, global_limit, current):
+        if candidate["concurrency_limit"] is None or int(candidate["concurrency_limit"]) < 1:
+            return None
+        employee_row = self.store._employee_row(db, company, candidate["employee_id"])
+        missing = (
+            []
+            if candidate["current_node"] == "cleanup"
+            else self.store._missing_configuration(
+                db,
+                company,
+                employee_row,
+                _loads(candidate["overrides_json"], {}),
+            )
+        )
+        if missing:
+            # A partial settings save can invalidate an already
+            # queued task.  Persist the same visible block used by
+            # Stage B instead of silently holding a lease forever.
+            reason = "缺少配置：" + ", ".join(missing)
+            db.execute(
+                "UPDATE rd_tasks SET status='waiting_info',blocked_reason=?,updated=? WHERE id=? AND status IN ('queued','cancelling')",
+                (reason, current, candidate["id"]),
+            )
+            db.execute(
+                "UPDATE rd_nodes SET status='waiting_info',updated=? WHERE task_id=? AND node=?",
+                (current, candidate["id"], candidate["current_node"]),
+            )
+            self.store._event(
+                db,
+                candidate["id"],
+                "dispatch_blocked_missing_config",
+                {"node": candidate["current_node"], "missing": missing},
+                node=candidate["current_node"],
+            )
+            return None
+        # A released row is historical and does not hold capacity;
+        # active/cancelling/quarantined rows are filtered explicitly.
+        global_count, employee_count = self._capacity(db, company, candidate["employee_id"])
+        if global_count >= int(global_limit) or employee_count >= int(
+            candidate["concurrency_limit"]
+        ):
+            return None
+        existing = db.execute(
+            "SELECT * FROM rd_leases WHERE task_id=?", (candidate["id"],)
+        ).fetchone()
+        if existing is not None and existing["status"] in HELD_LEASE_STATUSES:
+            return None
+        return (candidate, existing)
+
     def claim_next(
         self,
         company: str,
@@ -213,57 +278,9 @@ class LeaseQueue:
             ).fetchall()
             selected = None
             for candidate in candidates:
-                if (
-                    candidate["concurrency_limit"] is None
-                    or int(candidate["concurrency_limit"]) < 1
-                ):
-                    continue
-                employee_row = self.store._employee_row(db, company, candidate["employee_id"])
-                missing = (
-                    []
-                    if candidate["current_node"] == "cleanup"
-                    else self.store._missing_configuration(
-                        db,
-                        company,
-                        employee_row,
-                        _loads(candidate["overrides_json"], {}),
-                    )
-                )
-                if missing:
-                    # A partial settings save can invalidate an already
-                    # queued task.  Persist the same visible block used by
-                    # Stage B instead of silently holding a lease forever.
-                    reason = "缺少配置：" + ", ".join(missing)
-                    db.execute(
-                        "UPDATE rd_tasks SET status='waiting_info',blocked_reason=?,updated=? WHERE id=? AND status IN ('queued','cancelling')",
-                        (reason, current, candidate["id"]),
-                    )
-                    db.execute(
-                        "UPDATE rd_nodes SET status='waiting_info',updated=? WHERE task_id=? AND node=?",
-                        (current, candidate["id"], candidate["current_node"]),
-                    )
-                    self.store._event(
-                        db,
-                        candidate["id"],
-                        "dispatch_blocked_missing_config",
-                        {"node": candidate["current_node"], "missing": missing},
-                        node=candidate["current_node"],
-                    )
-                    continue
-                # A released row is historical and does not hold capacity;
-                # active/cancelling/quarantined rows are filtered explicitly.
-                global_count, employee_count = self._capacity(db, company, candidate["employee_id"])
-                if global_count >= int(global_limit) or employee_count >= int(
-                    candidate["concurrency_limit"]
-                ):
-                    continue
-                existing = db.execute(
-                    "SELECT * FROM rd_leases WHERE task_id=?", (candidate["id"],)
-                ).fetchone()
-                if existing is not None and existing["status"] in HELD_LEASE_STATUSES:
-                    continue
-                selected = (candidate, existing)
-                break
+                selected = self._evaluate_candidate(db, company, candidate, global_limit, current)
+                if selected:
+                    break
             if selected is None:
                 return None
             task, existing = selected
@@ -568,6 +585,95 @@ class LeaseQueue:
     release_lease = release
     finish = release
 
+    def _fence_running_attempts(self, db, task_id, running, current, token) -> None:
+        for attempt in running:
+            db.execute(
+                "UPDATE rd_attempts SET status='failed',finished=?,error=? WHERE id=? AND status='running'",
+                (current, "租约过期后经确认已停止", attempt["id"]),
+            )
+            self.store._event(
+                db,
+                task_id,
+                "attempt_fenced",
+                {"attempt_id": attempt["id"], "reason": "lease_expired_reconciled"},
+                node=attempt["node"],
+                attempt_id=attempt["id"],
+                lease_token=token,
+            )
+            db.execute(
+                "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
+                (current, task_id, attempt["node"]),
+            )
+
+    def _reconcile_side_effect(self, db, task_id, running, current, token) -> tuple[str, str, str]:
+        # These nodes may have external side effects.  A blind retry
+        # could duplicate delivery/knowledge writes, so require an
+        # explicit human reconciliation decision.
+        attempt = next(item for item in running if item["node"] in {"delivery", "knowledge"})
+        reason = "租约恢复涉及外部副作用，等待人工核对"
+        self.store._open_human(
+            db,
+            task_id,
+            attempt["node"],
+            "reconcile_required",
+            attempt["node"],
+            current,
+            {"reason": reason, "attempt_id": attempt["id"]},
+            lease_token=token,
+        )
+        return "human", "waiting_approval", reason
+
+    def _reconcile_target(self, db, row, task_id, running, terminal, open_human, current, token):
+        next_node = row["current_node"]
+        next_status = "queued"
+        reason = "租约已重协调，等待重新领取"
+        if open_human is not None:
+            # A pre-existing manual pause is never silently resumed by a
+            # lease recovery.  Keep its waiting status and human cursor,
+            # even when a terminal cleanup intent is already recorded.
+            return _human_pause_target(row)
+        if row["status"] in {"succeeded", "failed", "cancelled"}:
+            return next_node, row["status"], row["blocked_reason"]
+        if terminal:
+            # Cancellation/rejection intent is durable and wins over any
+            # late worker result; only cleanup may be reclaimed.
+            db.execute(
+                "UPDATE rd_nodes SET status='queued',updated=? WHERE task_id=? AND node='cleanup'",
+                (current, task_id),
+            )
+            return "cleanup", "cancelling", "租约已重协调，等待清理"
+        if _side_effect_node(running) is not None:
+            return self._reconcile_side_effect(db, task_id, running, current, token)
+        if next_node == "human":
+            return next_node, "waiting_approval", "人工处理游标缺少待办，需人工核对"
+        managed_retry = None
+        if (
+            running
+            and row["source"] == "requirement"
+            and next_node in {"validate", "repository", "environment", "execute", "checks"}
+        ):
+            from .requirements import consume_infra_retry
+
+            managed_retry = consume_infra_retry(db, task_id, current)
+        if managed_retry is False:
+            reason = "基础设施重试次数已用尽"
+            self.store._open_human(
+                db,
+                task_id,
+                next_node,
+                "retry_exhausted",
+                next_node,
+                current,
+                {"message": reason},
+                lease_token=token,
+            )
+            return "human", "waiting_approval", reason
+        db.execute(
+            "UPDATE rd_nodes SET status='queued',updated=? WHERE task_id=? AND node=?",
+            (current, task_id, next_node),
+        )
+        return next_node, next_status, reason
+
     def reconcile(
         self,
         lease_or_company: Any,
@@ -609,107 +715,15 @@ class LeaseQueue:
             running = db.execute(
                 "SELECT * FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)
             ).fetchall()
-            for attempt in running:
-                db.execute(
-                    "UPDATE rd_attempts SET status='failed',finished=?,error=? WHERE id=? AND status='running'",
-                    (current, "租约过期后经确认已停止", attempt["id"]),
-                )
-                self.store._event(
-                    db,
-                    task_id,
-                    "attempt_fenced",
-                    {"attempt_id": attempt["id"], "reason": "lease_expired_reconciled"},
-                    node=attempt["node"],
-                    attempt_id=attempt["id"],
-                    lease_token=token,
-                )
-                db.execute(
-                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=?",
-                    (current, task_id, attempt["node"]),
-                )
+            self._fence_running_attempts(db, task_id, running, current, token)
             terminal = row["terminal_status"]
             open_human = db.execute(
                 "SELECT * FROM rd_human_tasks WHERE task_id=? AND status='open' ORDER BY created DESC LIMIT 1",
                 (task_id,),
             ).fetchone()
-            next_node = row["current_node"]
-            next_status = "queued"
-            reason = "租约已重协调，等待重新领取"
-            if open_human is not None:
-                # A pre-existing manual pause is never silently resumed by a
-                # lease recovery.  Keep its waiting status and human cursor,
-                # even when a terminal cleanup intent is already recorded.
-                next_node = "human"
-                next_status = (
-                    row["status"]
-                    if row["status"] in {"waiting_approval", "waiting_user", "waiting_info"}
-                    else "waiting_approval"
-                )
-                reason = "租约已重协调，保留待处理人工单"
-            elif row["status"] in {"succeeded", "failed", "cancelled"}:
-                next_status = row["status"]
-                reason = row["blocked_reason"]
-            elif terminal:
-                # Cancellation/rejection intent is durable and wins over any
-                # late worker result; only cleanup may be reclaimed.
-                next_node = "cleanup"
-                next_status = "cancelling"
-                reason = "租约已重协调，等待清理"
-                db.execute(
-                    "UPDATE rd_nodes SET status='queued',updated=? WHERE task_id=? AND node='cleanup'",
-                    (current, task_id),
-                )
-            elif any(attempt["node"] in {"delivery", "knowledge"} for attempt in running):
-                # These nodes may have external side effects.  A blind retry
-                # could duplicate delivery/knowledge writes, so require an
-                # explicit human reconciliation decision.
-                side_effect_attempt = next(
-                    attempt for attempt in running if attempt["node"] in {"delivery", "knowledge"}
-                )
-                next_node = "human"
-                next_status = "waiting_approval"
-                reason = "租约恢复涉及外部副作用，等待人工核对"
-                self.store._open_human(
-                    db,
-                    task_id,
-                    side_effect_attempt["node"],
-                    "reconcile_required",
-                    side_effect_attempt["node"],
-                    current,
-                    {"reason": reason, "attempt_id": side_effect_attempt["id"]},
-                    lease_token=token,
-                )
-            elif next_node == "human":
-                next_status = "waiting_approval"
-                reason = "人工处理游标缺少待办，需人工核对"
-            else:
-                managed_retry = None
-                if (
-                    running
-                    and row["source"] == "requirement"
-                    and next_node in {"validate", "repository", "environment", "execute", "checks"}
-                ):
-                    from .requirements import consume_infra_retry
-
-                    managed_retry = consume_infra_retry(db, task_id, current)
-                if managed_retry is False:
-                    reason = "基础设施重试次数已用尽"
-                    self.store._open_human(
-                        db,
-                        task_id,
-                        next_node,
-                        "retry_exhausted",
-                        next_node,
-                        current,
-                        {"message": reason},
-                        lease_token=token,
-                    )
-                    next_node, next_status = "human", "waiting_approval"
-                else:
-                    db.execute(
-                        "UPDATE rd_nodes SET status='queued',updated=? WHERE task_id=? AND node=?",
-                        (current, task_id, next_node),
-                    )
+            next_node, next_status, reason = self._reconcile_target(
+                db, row, task_id, running, terminal, open_human, current, token
+            )
             db.execute(
                 "UPDATE rd_tasks SET status=?,current_node=?,blocked_reason=?,updated=? WHERE id=?",
                 (next_status, next_node, reason, current, task_id),
