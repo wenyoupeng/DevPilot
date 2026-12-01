@@ -229,6 +229,37 @@ class RequirementStore:
                 continue
         return specs
 
+    def verification_runs(self, company: str) -> list[dict[str, Any]]:
+        with self.store._db() as db:
+            rows = db.execute(
+                """SELECT v.id,v.sha,v.image,v.status,v.category,v.created,v.finished,v.report,
+                q.id AS req_id,q.objective,r.project_id FROM rd_verification_runs v
+                JOIN rd_work_orders o ON o.id=v.work_order_id
+                JOIN rd_requirements q ON q.id=o.req_id
+                JOIN rd_repositories r ON r.id=q.repo_id
+                WHERE q.company=? ORDER BY v.created DESC,v.id LIMIT 100""",
+                (company,),
+            ).fetchall()
+        runs = []
+        for row in rows:
+            item = {
+                key: row[key]
+                for key in ("id", "sha", "image", "status", "category", "created", "finished")
+            }
+            item.update(
+                req_id=row["req_id"], objective=row["objective"], project_id=row["project_id"]
+            )
+            verdicts: list[dict[str, Any]] = []
+            if row["report"]:
+                try:
+                    report = json.loads((self.folder(row["req_id"]) / row["report"]).read_bytes())
+                    verdicts = scenario_verdicts(report)
+                except (OSError, ValueError):
+                    verdicts = []
+            item["scenarios"] = verdicts
+            runs.append(item)
+        return runs
+
     def spec_for(self, company: str, req_id: str) -> str:
         with self.store._db() as db:
             row = self._req(db, company, req_id)
@@ -981,3 +1012,33 @@ class RequirementStore:
             ).fetchall()
             for row in rows:
                 self._escalate(db, row["id"], row["blocked_reason"] or "研发工单未能完成")
+
+
+def scenario_verdicts(value: Any) -> list[dict[str, Any]]:
+    """Collect per-scenario pass/fail verdicts from a verification report.
+
+    Whitelist extraction: only spec_id/passed/executed are surfaced; hidden
+    scenario inputs and assertions never leave the report file.
+    """
+    verdicts: list[dict[str, Any]] = []
+    safe = {"spec_id", "passed", "observed_code", "executed"}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if set(node) <= safe and type(node.get("passed")) is bool:
+                verdicts.append(
+                    {
+                        "spec_id": str(node.get("spec_id", "")),
+                        "passed": node["passed"],
+                        "executed": bool(node.get("executed")),
+                    }
+                )
+                return
+            for item in node.values():
+                walk(item)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(value)
+    return verdicts
