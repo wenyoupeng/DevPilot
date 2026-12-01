@@ -1,6 +1,7 @@
 """Update only devpilot_kb. Password input remains in memory; header stored in user environment."""
 
 import base64
+import contextlib
 import ctypes
 import datetime
 import getpass
@@ -68,10 +69,8 @@ if cursor.exists():
     shutil.copy2(cursor, cursor.with_name("mcp.before-password-mcp-" + stamp + ".json"))
 with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
     winreg.SetValueEx(key, "DEVPILOT_MCP_AUTH", 0, winreg.REG_SZ, header)
-    try:
+    with contextlib.suppress(FileNotFoundError):
         winreg.DeleteValue(key, "WEN_KB_MCP_AUTH")
-    except FileNotFoundError:
-        pass
 target.write_text(candidate, encoding="utf-8")
 cursor.parent.mkdir(parents=True, exist_ok=True)
 cursor.write_text(json.dumps(cdata, ensure_ascii=False, indent=2), encoding="utf-8")

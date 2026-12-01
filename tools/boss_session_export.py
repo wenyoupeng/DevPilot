@@ -6,6 +6,7 @@
 """
 
 import asyncio
+import contextlib
 import json
 import sys
 import tempfile
@@ -31,15 +32,13 @@ async def main():
             print("浏览器已打开，请登录 BOSS（扫码/手机号/密码均可）…")
             name = None
             for _ in range(200):  # 最多等 10 分钟
-                try:
+                with contextlib.suppress(Exception):
                     resp = await context.request.get(USER, timeout=15000)
                     data = json.loads(await resp.body())
                     info = data.get("zpData") or {}
                     name = info.get("showName") or info.get("name")
                     if data.get("code") == 0 and name:
                         break
-                except Exception:
-                    pass
                 await asyncio.sleep(3)
             if not name:
                 print("10 分钟内未检测到登录成功，未导出。")
