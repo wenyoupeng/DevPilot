@@ -14,6 +14,7 @@ writer (worker publish, admin build/rebuild/reconcile) holds the per-company
 store.write_lock.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -23,6 +24,7 @@ import re
 import sqlite3
 import threading
 import time
+import typing
 from pathlib import Path
 
 from devpilot.config import data_path
@@ -55,7 +57,9 @@ INDEX_FP = hashlib.sha256(f"{INDEX_VERSION}:{EMBED_MODEL}:{DIM}".encode()).hexdi
 
 
 def chunk_id(path, doc_sha, start):
-    return hashlib.sha1(f"{INDEX_FP}:{path}:{doc_sha}:{start}".encode()).hexdigest()
+    return hashlib.sha1(
+        f"{INDEX_FP}:{path}:{doc_sha}:{start}".encode(), usedforsecurity=False
+    ).hexdigest()
 
 
 def _state_dir():
@@ -269,7 +273,7 @@ def embed_query(company, query, timeout=3.0):
 class VectorStore:
     """One company's Milvus Lite index; per-company data directory, single writer."""
 
-    _stores: dict[str, "VectorStore"] = {}
+    _stores: typing.ClassVar[dict[str, "VectorStore"]] = {}
     _stores_lock = threading.Lock()
 
     def __init__(self, company):
@@ -596,7 +600,7 @@ def publish_document(store, path, doc_sha, entries, rows, skipped_reason="", col
     present = set(_path_rows(store, path, target))
     if not target_ids <= present:
         raise RetryableIndexError(
-            "新切片复核不完整 path=%s 缺=%d" % (path, len(target_ids - present))
+            "新切片复核不完整 path={} 缺={}.format(path, len(target_ids - present))"
         )
     db = _meta_db()
     try:
@@ -666,10 +670,8 @@ def build_index(kb, company, cfg, rebuild=False):
             store.last_result = stats
             return stats
         except Exception:
-            try:
+            with contextlib.suppress(Exception):
                 store.client().drop_collection(target)
-            except Exception:
-                pass
             raise
     finally:
         store.indexing = False
@@ -797,6 +799,52 @@ def _index_target(store, path, raw, embedder, target):
     return entries, ""
 
 
+def _index_note(store, db, company, name, raw, known, embedder, collection, stats, progress):
+    if collection is not None:
+        digest = hashlib.sha256(raw).hexdigest()
+        if known.get(name) == digest:
+            stats["unchanged"] += 1
+            return
+        entries, why = _index_target(store, name, raw, embedder, collection)
+        now = time.time()
+        if why:
+            stats["skipped"] += 1
+            db.execute("INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)", (company, name, why, now))
+            db.execute("INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)", (company, name, digest))
+            db.execute("DELETE FROM docs WHERE company=? AND path=?", (company, name))
+            db.execute("DELETE FROM chunks WHERE company=? AND path=?", (company, name))
+        else:
+            db.execute("DELETE FROM skipped WHERE company=? AND path=?", (company, name))
+            db.execute("DELETE FROM skipped_sha WHERE company=? AND path=?", (company, name))
+            db.execute("INSERT OR REPLACE INTO docs VALUES(?,?,?,?)", (company, name, digest, now))
+            db.execute("DELETE FROM chunks WHERE company=? AND path=?", (company, name))
+            db.executemany(
+                "INSERT INTO chunks VALUES(?,?,?,?,?,?)",
+                [(cid, company, name, digest, s, e) for cid, s, e in entries],
+            )
+            stats["indexed"] += 1
+            stats["chunks"] += len(entries)
+        if progress:
+            progress(stats)
+        return
+    # 正式索引走单文档发布协议：目标块集合不完整才重新 embedding。
+    digest, keep, why, meta = scan_blocks(name, raw)
+    target_ids = {chunk_id(name, digest, b["start"]) for b in keep}
+    present = set(_path_rows(store, name)) if target_ids else set()
+    if not why and known.get(name) == digest and target_ids <= present:
+        stats["unchanged"] += 1
+    elif why:
+        publish_document(store, name, digest, [], [], skipped_reason=why)
+        stats["skipped"] += 1
+    else:
+        rows, entries = build_rows(name, digest, keep, embedder, meta.get("status", ""))
+        publish_document(store, name, digest, entries, rows)
+        stats["indexed"] += 1
+        stats["chunks"] += len(entries)
+    if progress:
+        progress(stats)
+
+
 def index_pass(kb, company, embedder, progress=None, collection=None):
     """Incremental pass over visible notes; skips unchanged doc_sha. Records
     zero-chunk documents in 'skipped'/'skipped_sha' for content governance."""
@@ -815,57 +863,7 @@ def index_pass(kb, company, embedder, progress=None, collection=None):
             except (OSError, ValueError):
                 continue
             seen.add(name)
-            if collection is not None:
-                digest = hashlib.sha256(raw).hexdigest()
-                if known.get(name) == digest:
-                    stats["unchanged"] += 1
-                    continue
-                entries, why = _index_target(store, name, raw, embedder, collection)
-                now = time.time()
-                if why:
-                    stats["skipped"] += 1
-                    db.execute(
-                        "INSERT OR REPLACE INTO skipped VALUES(?,?,?,?)", (company, name, why, now)
-                    )
-                    db.execute(
-                        "INSERT OR REPLACE INTO skipped_sha VALUES(?,?,?)", (company, name, digest)
-                    )
-                    db.execute("DELETE FROM docs WHERE company=? AND path=?", (company, name))
-                    db.execute("DELETE FROM chunks WHERE company=? AND path=?", (company, name))
-                else:
-                    db.execute("DELETE FROM skipped WHERE company=? AND path=?", (company, name))
-                    db.execute(
-                        "DELETE FROM skipped_sha WHERE company=? AND path=?", (company, name)
-                    )
-                    db.execute(
-                        "INSERT OR REPLACE INTO docs VALUES(?,?,?,?)", (company, name, digest, now)
-                    )
-                    db.execute("DELETE FROM chunks WHERE company=? AND path=?", (company, name))
-                    db.executemany(
-                        "INSERT INTO chunks VALUES(?,?,?,?,?,?)",
-                        [(cid, company, name, digest, s, e) for cid, s, e in entries],
-                    )
-                    stats["indexed"] += 1
-                    stats["chunks"] += len(entries)
-                if progress:
-                    progress(stats)
-                continue
-            # 正式索引走单文档发布协议：目标块集合不完整才重新 embedding。
-            digest, keep, why, meta = scan_blocks(name, raw)
-            target_ids = {chunk_id(name, digest, b["start"]) for b in keep}
-            present = set(_path_rows(store, name)) if target_ids else set()
-            if not why and known.get(name) == digest and target_ids <= present:
-                stats["unchanged"] += 1
-            elif why:
-                publish_document(store, name, digest, [], [], skipped_reason=why)
-                stats["skipped"] += 1
-            else:
-                rows, entries = build_rows(name, digest, keep, embedder, meta.get("status", ""))
-                publish_document(store, name, digest, entries, rows)
-                stats["indexed"] += 1
-                stats["chunks"] += len(entries)
-            if progress:
-                progress(stats)
+            _index_note(store, db, company, name, raw, known, embedder, collection, stats, progress)
         if collection is None:  # 只对正式索引做删除对账，重建期不动线上数据
             for old in set(known) - seen:
                 store.delete_path(old)

@@ -135,7 +135,7 @@ def _split_atomic(start, ulines):
     for part in parts:
         seg = list(prefix) + part
         if suffix:
-            seg = seg + [suffix]
+            seg = [*seg, suffix]
         out.append((start + offset, seg))
         offset += len(part)
     return out
@@ -185,7 +185,7 @@ def _emit(chain, seg, events, out):
         h3 = [k for k, (i, _) in enumerate(seg) if events.get(i, (0,))[0] == 3]
         if h3:
             pieces, prev, sub_title = [], 0, None
-            for k in h3 + [len(seg)]:
+            for k in [*h3, len(seg)]:
                 piece = seg[prev:k]
                 if piece:
                     pieces.append((chain + ([sub_title] if sub_title else []), piece))

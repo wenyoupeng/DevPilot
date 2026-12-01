@@ -237,20 +237,26 @@ class Tenants:
         }:
             raise ValueError("排查记录必须标记 investigating 或 blocked，不能冒充已验证案例。")
         if meta.get("type") == "bug":
-            if not meta.get("title", "").strip():
-                raise ValueError("缺少案例标题")
-            if meta.get("status") not in {"resolved", "已解决"}:
-                raise ValueError("正式故障案例必须已解决并验证")
-            for heading in ["现象", "根因", "排查步骤", "解决方案", "验证结果", "适用范围", "来源"]:
-                match = re.search(
-                    r"^## " + heading + r"\s*\n(.+?)(?=^## |\Z)", content, re.M | re.S
-                )
-                if (
-                    not match
-                    or not match[1].strip()
-                    or match[1].strip() in {"待补充", "未知", "无", "未验证"}
-                ):
-                    raise ValueError("缺少有效章节：" + heading)
+            cls._validate_bug_meta(meta, content)
+        cls._validate_dates(meta, kind)
+
+    @staticmethod
+    def _validate_bug_meta(meta, content):
+        if not meta.get("title", "").strip():
+            raise ValueError("缺少案例标题")
+        if meta.get("status") not in {"resolved", "已解决"}:
+            raise ValueError("正式故障案例必须已解决并验证")
+        for heading in ["现象", "根因", "排查步骤", "解决方案", "验证结果", "适用范围", "来源"]:
+            match = re.search(r"^## " + heading + r"\s*\n(.+?)(?=^## |\Z)", content, re.M | re.S)
+            if (
+                not match
+                or not match[1].strip()
+                or match[1].strip() in {"待补充", "未知", "无", "未验证"}
+            ):
+                raise ValueError("缺少有效章节：" + heading)
+
+    @staticmethod
+    def _validate_dates(meta, kind):
         for field in ["created", "updated"] if kind == "case" else ["updated"]:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", meta.get(field, "")):
                 raise ValueError("需要有效的updated日期")
@@ -258,6 +264,26 @@ class Tenants:
                 __import__("datetime").date.fromisoformat(meta[field])
             except ValueError:
                 raise ValueError("日期不存在") from None
+
+    @staticmethod
+    def _check_already_present(kb, db, company, path, content, preview_id):
+        try:
+            kb.raw(path)
+        except FileNotFoundError:
+            return None
+        if kb.raw(path) != content.encode():
+            raise ValueError("原文已存在，请提交修改建议")
+        result = {
+            "path": path,
+            "status": "already_present",
+            "knowledge_path": company,
+            "preview_id": preview_id,
+        }
+        db.execute(
+            "UPDATE receipts SET result=? WHERE id=?",
+            (json.dumps(result, ensure_ascii=False), preview_id),
+        )
+        return result
 
     def preview(self, owner, company, path, content, original=""):
         if not isinstance(original, str) or (
@@ -375,24 +401,9 @@ class Tenants:
                     + content
                 )
             else:
-                try:
-                    kb.raw(path)
-                except FileNotFoundError:
-                    pass
-                else:
-                    if kb.raw(path) != content.encode():
-                        raise ValueError("原文已存在，请提交修改建议")
-                    result = {
-                        "path": path,
-                        "status": "already_present",
-                        "knowledge_path": company,
-                        "preview_id": preview_id,
-                    }
-                    db.execute(
-                        "UPDATE receipts SET result=? WHERE id=?",
-                        (json.dumps(result, ensure_ascii=False), preview_id),
-                    )
-                    return result
+                present = self._check_already_present(kb, db, company, path, content, preview_id)
+                if present is not None:
+                    return present
                 destination = "MCP收件箱/待审稿/" + preview_id + ".md"
             envelope = {
                 "operation": "proposal" if original else "create",
@@ -414,7 +425,7 @@ class Tenants:
                     result = incoming.save(queued, packet)
                 except (FileExistsError, ValueError):
                     if incoming.raw(queued) != packet.encode():
-                        raise ValueError("收件箱已存在不同内容，未覆盖")
+                        raise ValueError("收件箱已存在不同内容，未覆盖") from None
                     result = {"path": queued, "sha256": hashlib.sha256(packet.encode()).hexdigest()}
             result["target_path"] = destination
             result.update(

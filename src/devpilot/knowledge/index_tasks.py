@@ -125,10 +125,13 @@ def _now():
     return time.time()
 
 
+_system_random = random.SystemRandom()
+
+
 def backoff(attempts, base=30.0, cap=900.0, jitter=0.2):
     """指数退避：attempts 已含本次失败，30/60/120/240/480s，上限 900s，±20% 抖动。"""
     delay = min(cap, base * (2 ** max(0, attempts - 1)))
-    return delay * (1 + random.uniform(-jitter, jitter))
+    return delay * (1 + _system_random.uniform(-jitter, jitter))
 
 
 def apply_manifest(db, company, manifest, allow_deletes=True, now=None):
@@ -541,8 +544,7 @@ def _fmt_task_status(data):
     lines = [f"任务库时间基准 {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(data['now']))}Z"]
     worker = data["worker"] or {}
     lines.append(
-        "消费者: %s last_poll=%s last_ok=%s"
-        % (
+        "消费者: {} last_poll={} last_ok={}".format(
             worker.get("consumer", "无记录"),
             round(data["now"] - worker["last_poll"], 1) if worker.get("last_poll") else "-",
             round(data["now"] - worker["last_ok"], 1) if worker.get("last_ok") else "-",
@@ -560,8 +562,7 @@ def _fmt_task_status(data):
     )
     for r in data["running"]:
         lines.append(
-            "  running #%s %s/%s worker=%s 租约=%ss 心跳=%ss attempts=%s"
-            % (
+            "  running #{} {}/{} worker={} 租约={}s 心跳={}s attempts={}".format(
                 r["id"],
                 r["company"],
                 r["doc_path"],
@@ -573,8 +574,9 @@ def _fmt_task_status(data):
         )
     for r in data["recent_errors"]:
         lines.append(
-            "  error %s/%s %s %s: %s"
-            % (r["company"], r["doc_path"], r["op"], r["status"], r["last_error"])
+            "  error {}/{} {} {}: {}".format(
+                r["company"], r["doc_path"], r["op"], r["status"], r["last_error"]
+            )
         )
     return "\n".join(lines)
 

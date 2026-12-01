@@ -38,8 +38,7 @@ def _git() -> str:
 def _run(args: list[str], timeout: int) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         [_git(), *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         timeout=timeout,
         check=False,
     )
@@ -168,6 +167,23 @@ def clone_branch_info(path: Path) -> dict:
     }
 
 
+def _sync_remote_refs(path: Path, remote: dict, current: str, timeout: int) -> None:
+    for name, sha in sorted(remote.items()):
+        if name == current:
+            continue
+        result = _run(["-C", str(path), "update-ref", "refs/heads/" + name, sha], timeout)
+        if result.returncode != 0:
+            raise _failed("写入项目分支失败", result)
+
+
+def _prune_deleted_branches(path: Path, remote: dict, timeout: int) -> None:
+    for name in local_branches(path):
+        if name not in remote:
+            result = _run(["-C", str(path), "update-ref", "-d", "refs/heads/" + name], timeout)
+            if result.returncode != 0:
+                raise _failed("清理已删除分支失败", result)
+
+
 def materialize_clone_branches(path: Path, timeout: int = 60) -> dict:
     """Materialize every fetched origin branch as a local branch in the controlled cache."""
     path = Path(path)
@@ -183,12 +199,7 @@ def materialize_clone_branches(path: Path, timeout: int = 60) -> dict:
     head = _remote_head(path)
     names = sorted(remote)
     default = head if head in remote else current if current in remote else names[0]
-    for name, sha in sorted(remote.items()):
-        if name == current:
-            continue
-        result = _run(["-C", str(path), "update-ref", "refs/heads/" + name, sha], timeout)
-        if result.returncode != 0:
-            raise _failed("写入项目分支失败", result)
+    _sync_remote_refs(path, remote, current, timeout)
     previous = current
     if current != default:
         result = _run(["-C", str(path), "switch", default], timeout)
@@ -204,11 +215,7 @@ def materialize_clone_branches(path: Path, timeout: int = 60) -> dict:
     result = _run(["-C", str(path), "reset", "--hard", remote[default]], timeout)
     if result.returncode != 0:
         raise _failed("重置项目默认分支失败", result)
-    for name in local_branches(path):
-        if name not in remote:
-            result = _run(["-C", str(path), "update-ref", "-d", "refs/heads/" + name], timeout)
-            if result.returncode != 0:
-                raise _failed("清理已删除分支失败", result)
+    _prune_deleted_branches(path, remote, timeout)
     _run(
         [
             "-C",
