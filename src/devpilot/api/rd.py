@@ -483,6 +483,20 @@ def _requirement_api(auth, store, company, actor, path, body, post):
 
     if path and path[0] in {"profiles", "profile-changes"}:
         return _profile_api(auth, store, requirements, company, actor, path, body, post, authorized)
+    if path == ["verification-runs"]:
+        if post:
+            return JSONResponse({"error": "验收记录不支持此方法"}, 405)
+        names = {item["id"]: item["name"] for item in auth.registered_git_projects(actor, company)}
+        return JSONResponse(
+            {
+                "enabled": True,
+                "runs": [
+                    {**run, "project_name": names.get(run["project_id"], "")}
+                    for run in requirements.verification_runs(company)
+                    if authorized(run["project_id"])
+                ],
+            }
+        )
     if path == ["requirement-repositories"] and post:
         project_id = _identifier(body.get("project_id"), "项目编号")
         workspace = _text(body.get("workspace"), "业务域", limit=60)
@@ -585,7 +599,13 @@ def _requirement_api(auth, store, company, actor, path, body, post):
 
 
 def _dispatch(auth, store, request, company, actor, path, body, post, skills):
-    if path and path[0] in {"requirements", "requirement-repositories", "profiles", "profile-changes"}:
+    if path and path[0] in {
+        "requirements",
+        "requirement-repositories",
+        "profiles",
+        "profile-changes",
+        "verification-runs",
+    }:
         return _requirement_api(auth, store, company, actor, path, body, post)
     if path == ["options"] and not post:
         return JSONResponse(_options(auth, company, actor, skills, store))

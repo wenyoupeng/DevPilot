@@ -726,3 +726,98 @@ async def test_profile_changes_routes_and_authorization(rd_app, monkeypatch):
 
         await login(browser, "rd_member")
         assert (await browser.get(RD + "profile-changes", headers=headers)).status_code == 403
+
+
+async def test_verification_runs_hide_scenario_details(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    store = RdStore(os.environ["KB_RD_ROOT"])
+    requirements = RequirementStore(store)
+    repo = requirements.bind(
+        PERSONAL,
+        "需求试点",
+        project_id,
+        "sample",
+        "git@example.invalid:sample.git",
+        "main",
+        "a" * 40,
+        {"source_count": 1},
+        initialized=False,
+    )
+    monkeypatch.setenv("RD_REQUIREMENT_COMPANIES", "personal")
+    employee = store.save_employee(PERSONAL, project_id, "rd_owner", {})
+    requirement = requirements.create(
+        PERSONAL,
+        "rd_owner",
+        {
+            "repo_id": repo["id"],
+            "employee_id": employee["id"],
+            "request_id": "req-runs",
+            "objective": "验收入口",
+            "skip_pm": True,
+            "scenarios": [
+                {"type": "CLI", "public_expectation": "ok", "args": ["x"], "exit_code": 0}
+            ],
+        },
+        lambda _: True,
+    )
+    import json as jsonlib
+
+    report = {
+        "action": "rework",
+        "scenarios": [
+            {"spec_id": "s1", "passed": True, "observed_code": 0, "executed": True},
+            {"spec_id": "s2", "passed": False, "observed_code": 1, "executed": True},
+        ],
+        "hidden": {"input": "SECRET-INPUT", "assertion": "SECRET-ASSERT"},
+    }
+    folder = requirements.folder(requirement["id"]) / "m1" / "reports"
+    folder.mkdir(parents=True)
+    (folder / "r1.json").write_text(jsonlib.dumps(report), encoding="utf-8")
+    import sqlite3 as sqlite
+
+    with sqlite.connect(store.path) as db:
+        db.execute("PRAGMA foreign_keys=OFF")
+        order = db.execute(
+            "SELECT id FROM rd_work_orders WHERE req_id=? ORDER BY rowid LIMIT 1",
+            (requirement["id"],),
+        ).fetchone()
+        assert order, "create() 应已建立工单"
+        db.execute(
+            "INSERT INTO rd_verification_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "run-1",
+                order[0],
+                "attempt-1",
+                "task-1",
+                "c" * 40,
+                "image:1",
+                "FAILED",
+                "m1/reports/r1.json",
+                "CODE_DEFECT",
+                None,
+                1000.0,
+                1060.0,
+            ),
+        )
+
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        listing = await browser.get(RD + "verification-runs", headers=headers)
+        assert listing.status_code == 200, listing.text
+        payload = listing.json()
+        assert payload["enabled"] is True and len(payload["runs"]) == 1
+        run = payload["runs"][0]
+        assert run["objective"] == "验收入口" and run["status"] == "FAILED"
+        assert run["category"] == "CODE_DEFECT" and run["project_name"] == "演示项目"
+        assert run["scenarios"] == [
+            {"spec_id": "s1", "passed": True, "executed": True},
+            {"spec_id": "s2", "passed": False, "executed": True},
+        ]
+        raw = listing.text
+        assert "SECRET-INPUT" not in raw and "SECRET-ASSERT" not in raw and "rework" not in raw
+
+        denied = await browser.post(RD + "verification-runs", headers=headers, json={})
+        assert denied.status_code == 405
+
+        await login(browser, "rd_member")
+        assert (await browser.get(RD + "verification-runs", headers=headers)).status_code == 403

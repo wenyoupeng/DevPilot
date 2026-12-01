@@ -342,3 +342,32 @@
 .rd-requirement-case { min-width: 0; border: 1px solid var(--border, #d5dbe3); border-radius: .6rem; padding: .75rem; }
 .rd-requirement-case .form-grid { margin: .5rem 0; }
 .rd-requirement-spec { font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- 产品组与 QA 组 ---------- */
+
+.rd-studio-tabs{display:flex;gap:.5rem;margin:.75rem 0;}
+.rd-tab{border:1px solid var(--line,#d0d0d0);background:transparent;border-radius:.5rem;padding:.4rem 1rem;cursor:pointer;font-size:.95rem;color:inherit;}
+.rd-tab.active{background:var(--accent,#3455db);color:#fff;border-color:transparent;}
+.rd-tab:focus-visible{outline:2px solid var(--accent,#3455db);outline-offset:2px;}
+.rd-group-panel{display:block;}
+.rd-intake{margin-bottom:1rem;}
+.rd-intake-result{margin-top:.75rem;display:grid;gap:.5rem;}
+.rd-intake-verdict{display:flex;gap:.5rem;align-items:center;}
+.rd-profile-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem;}
+.rd-profile-card{border:1px solid var(--line,#d0d0d0);border-radius:.75rem;padding:1rem;display:grid;gap:.5rem;align-content:start;}
+.rd-profile-head{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;}
+.rd-profile-positioning{margin:0;}
+.rd-profile-capabilities{margin:0;white-space:pre-wrap;font-size:.85rem;max-height:8rem;overflow:auto;}
+.rd-profile-edit{display:grid;gap:.5rem;border-top:1px solid var(--line,#d0d0d0);padding-top:.75rem;}
+.rd-change-list{display:grid;gap:.75rem;margin-bottom:1rem;}
+.rd-change-row{border:1px solid var(--line,#d0d0d0);border-radius:.75rem;padding:1rem;display:grid;gap:.5rem;}
+.rd-change-proposed{display:grid;gap:.35rem;}
+.rd-change-proposed p{margin:0;}
+@media (prefers-reduced-motion:no-preference){
+ .rd-tab{transition:background .15s ease;}
+}
+
+.rd-flow{display:flex;gap:0;list-style:none;padding:0;margin:.5rem 0;flex-wrap:wrap;}
+.rd-flow-step{padding:.3rem .8rem;font-size:.85rem;color:var(--muted,#777);border-bottom:2px solid var(--line,#d0d0d0);}
+.rd-flow-step.done{color:var(--ok,#2e7d4f);border-bottom-color:var(--ok,#2e7d4f);}
+.rd-flow-step.current{color:var(--accent,#3455db);border-bottom-color:var(--accent,#3455db);font-weight:600;}
