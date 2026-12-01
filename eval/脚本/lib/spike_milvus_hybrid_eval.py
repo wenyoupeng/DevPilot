@@ -36,27 +36,8 @@ def doc_paths(hits):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--kb", required=True, type=Path)
-    ap.add_argument("--set", required=True, type=Path)
-    ap.add_argument("--db", required=True, type=Path)
-    ap.add_argument("--limit", type=int, default=0)
-    args = ap.parse_args()
-
-    key = os.environ.get("DASHSCOPE_API_KEY", "")
-    assert key, "需要 DASHSCOPE_API_KEY"
-
-    from pymilvus import AnnSearchRequest, DataType, Function, FunctionType, MilvusClient, RRFRanker
-
-    chunks = collect_chunks(args.kb)
-    print(f"分块 {len(chunks)} 段", flush=True)
-
-    if args.db.is_dir():
-        shutil.rmtree(args.db)
-    elif args.db.exists():
-        args.db.unlink()
-    client = MilvusClient(str(args.db))
+def build_schema():
+    from pymilvus import DataType, Function, FunctionType, MilvusClient
 
     schema = MilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
     schema.add_field(
@@ -99,6 +80,10 @@ def main():
             output_field_names=["sparse_ident"],
         )
     )
+    return schema
+
+
+def build_index_params(client):
     ip = client.prepare_index_params()
     ip.add_index(field_name="dense", index_type="FLAT", metric_type="COSINE")
     for f in ("sparse_text", "sparse_ident"):
@@ -108,6 +93,33 @@ def main():
             metric_type="BM25",
             params={"bm25_k1": 1.2, "bm25_b": 0.75},
         )
+    return ip
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--kb", required=True, type=Path)
+    ap.add_argument("--set", required=True, type=Path)
+    ap.add_argument("--db", required=True, type=Path)
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args()
+
+    key = os.environ.get("DASHSCOPE_API_KEY", "")
+    assert key, "需要 DASHSCOPE_API_KEY"
+
+    from pymilvus import AnnSearchRequest, MilvusClient, RRFRanker
+
+    chunks = collect_chunks(args.kb)
+    print(f"分块 {len(chunks)} 段", flush=True)
+
+    if args.db.is_dir():
+        shutil.rmtree(args.db)
+    elif args.db.exists():
+        args.db.unlink()
+    client = MilvusClient(str(args.db))
+
+    schema = build_schema()
+    ip = build_index_params(client)
     client.create_collection(collection_name="chunks", schema=schema, index_params=ip)
 
     vecs = embed_all([c["text"] for c in chunks], key)

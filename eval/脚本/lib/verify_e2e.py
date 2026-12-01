@@ -41,6 +41,70 @@ def recall(matches, question, n):
     return any(expected_hit(question, p) for p in paths)
 
 
+def eval_mode(kb, questions, mode, cfg):
+    from devpilot.knowledge.retrieval import retrieve
+
+    lat, ranks, rerank_hit, rerank_neg = [], {}, [], []
+    hits = 0
+    total = 0
+    recall = {}
+    for q in questions:
+        negative = q.get("kind") != "hit"
+        t = time.time()
+        try:
+            result = retrieve(kb, q["query"], limit=10, config=cfg)
+        except Exception as exc:
+            print("查询失败:", q.get("id"), exc, flush=True)
+            continue
+        lat.append((time.time() - t) * 1000)
+        if result.get("retrieval_mode") != mode:
+            print("  非预期降级:", q.get("id"), result.get("retrieval_mode"), flush=True)
+        matches = result["matches"]
+        top_score = matches[0]["score"] if matches else None
+        if negative:
+            if mode == "hybrid_rerank":
+                rerank_neg.append(top_score)
+            continue
+        total += 1
+        hit = next((i + 1 for i, m in enumerate(matches) if expected_hit(q, m["path"])), 0)
+        if hit:
+            hits += 1
+            ranks[q.get("id", str(total))] = hit
+            if mode == "hybrid_rerank" and top_score is not None:
+                rerank_hit.append(top_score)
+        for n in (1, 3, 5):
+            if hit and hit <= n:
+                recall.setdefault(f"R@{n}", []).append(1)
+            else:
+                recall.setdefault(f"R@{n}", []).append(0)
+    agg = {k: round(sum(v) / len(v), 3) for k, v in recall.items()}
+    agg.update(
+        {
+            "total": total,
+            "hits": hits,
+            "p50_ms": round(percentile(lat, 0.5), 1),
+            "p95_ms": round(percentile(lat, 0.95), 1),
+        }
+    )
+    if mode == "hybrid_rerank":
+
+        def dist(v):
+            return (
+                {
+                    "n": len(v),
+                    "p10": round(percentile(v, 0.1), 3),
+                    "p50": round(percentile(v, 0.5), 3),
+                    "p90": round(percentile(v, 0.9), 3),
+                }
+                if v
+                else {}
+            )
+
+        agg["rerank_hit_top1"] = dist(rerank_hit)
+        agg["rerank_neg_top1"] = dist(rerank_neg)
+    return agg
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kb", required=True)
@@ -77,65 +141,8 @@ def main():
         cfg["mode"] = mode
         if mode == "hybrid_rerank":
             cfg["rerank_min_score"] = 0.0  # 分布校准阶段先不过滤
-        lat, ranks, rerank_hit, rerank_neg = [], {}, [], []
-        hits = 0
-        total = 0
-        for q in questions:
-            negative = q.get("kind") != "hit"
-            t = time.time()
-            try:
-                result = retrieve(kb, q["query"], limit=10, config=cfg)
-            except Exception as exc:
-                print("查询失败:", q.get("id"), exc, flush=True)
-                continue
-            lat.append((time.time() - t) * 1000)
-            if result.get("retrieval_mode") != mode:
-                print("  非预期降级:", q.get("id"), result.get("retrieval_mode"), flush=True)
-            matches = result["matches"]
-            top_score = matches[0]["score"] if matches else None
-            if negative:
-                if mode == "hybrid_rerank":
-                    rerank_neg.append(top_score)
-                continue
-            total += 1
-            hit = next((i + 1 for i, m in enumerate(matches) if expected_hit(q, m["path"])), 0)
-            if hit:
-                hits += 1
-                ranks[q.get("id", str(total))] = hit
-                if mode == "hybrid_rerank" and top_score is not None:
-                    rerank_hit.append(top_score)
-            for n in (1, 3, 5):
-                if hit and hit <= n:
-                    report.setdefault(mode, {}).setdefault(f"R@{n}", []).append(1)
-                else:
-                    report.setdefault(mode, {}).setdefault(f"R@{n}", []).append(0)
-        agg = {k: round(sum(v) / len(v), 3) for k, v in report.get(mode, {}).items()}
-        agg.update(
-            {
-                "total": total,
-                "hits": hits,
-                "p50_ms": round(percentile(lat, 0.5), 1),
-                "p95_ms": round(percentile(lat, 0.95), 1),
-            }
-        )
-        if mode == "hybrid_rerank":
-
-            def dist(v):
-                return (
-                    {
-                        "n": len(v),
-                        "p10": round(percentile(v, 0.1), 3),
-                        "p50": round(percentile(v, 0.5), 3),
-                        "p90": round(percentile(v, 0.9), 3),
-                    }
-                    if v
-                    else {}
-                )
-
-            agg["rerank_hit_top1"] = dist(rerank_hit)
-            agg["rerank_neg_top1"] = dist(rerank_neg)
-        report[mode] = agg
-        print(mode, agg, flush=True)
+        report[mode] = eval_mode(kb, questions, mode, cfg)
+        print(mode, report[mode], flush=True)
 
     # 降级证据：embed_query 不可用时应落 fallback_lexical
     orig = vectors.embed_query
