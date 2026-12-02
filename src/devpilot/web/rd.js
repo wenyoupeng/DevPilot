@@ -312,8 +312,8 @@ function rdRouteTicketSpec(key){
  };
  if(key==='profile')return{
   station:'画像',title:'还没有确认的项目画像',
-  reason:'画像告诉产品组每个项目能做什么。生成草稿后核对确认，需求归属判断就会启用。',
-  actions:[{label:'去建画像',onClick:()=>rdGoProjectMap(rdEpoch)}]
+  reason:'AI 会阅读仓库资料起草画像，你核对确认后，需求归属判断就会启用。',
+  actions:[{label:'去让 AI 分析',onClick:()=>rdGoProjectMap(rdEpoch)}]
  };
  if(key==='assign')return{
   station:'派活',title:'还没有派过活',
@@ -1643,35 +1643,101 @@ async function rdStudioGroup(group,epoch){
 function rdProfileCard(profile,reload){
  const stale=profile.stale,confirmed=profile.status==='confirmed',missing=profile.missing===true;
  const needsRepository=missing&&!rdProjectRepositoryBound(profile.project_id);
+ const keys=[['positioning','定位'],['capabilities','能做什么'],['boundaries','不做什么'],['relations','项目衔接']];
  const head=rdGroup('div','rd-profile-head',el('strong','',profile.project_name||profile.project_id),
   missing?badge('未建立','warn'):badge(confirmed?'已确认':'草稿',confirmed?'board':'gray'),!missing&&stale?badge('已过期','warn'):null);
- const missingCopy=needsRepository?'尚未建立画像。生成草稿需要先绑定仓库；绑定后回到这里让 AI 起草，核对后确认。':'尚未建立画像。展开下方表单，先「生成草稿」让 AI 起草，核对后「确认画像」启用归属判断。';
- const positioning=el('p','rd-profile-positioning',profile.positioning||(missing?missingCopy:'尚未填写定位'));
- const capabilities=el('pre','rd-profile-capabilities',profile.capabilities||'');
- const card=rdGroup('div','rd-profile-card',head,positioning,capabilities);
- const toggle=button(missing?'创建画像':'编辑画像',()=>{form.hidden=!form.hidden;},'secondary');
+ const card=rdGroup('div','rd-profile-card',head);
  const fields={};
- for(const[key,label]of[['positioning','定位'],['capabilities','能做什么'],['boundaries','不做什么'],['relations','项目衔接']]){
-  fields[key]=rdControl(label,'profile-'+key,profile[key]||'',{multiline:true,rows:key==='positioning'?2:4});
- }
+ for(const[key,label]of keys)fields[key]=rdControl(label,'profile-'+key,profile[key]||'',{multiline:true,rows:key==='positioning'?2:4});
+ const fillFields=(values={})=>{for(const[key]of keys)fields[key].control.value=rdValue(values[key]);};
  const hint=el('p','muted',missing?'首次保存即建立画像，确认后归属判断才会启用。':'画像对应提交 '+(profile.based_on_sha||'').slice(0,12)+' · 版本 '+profile.version+(stale?' · 仓库已有新提交':''));
- const save=confirm=>async()=>{
+ const saveBody=(values,confirm)=>{
   const body={version:profile.version,confirm};
-  for(const key of['positioning','capabilities','boundaries','relations'])body[key]=fields[key].control.value;
-  await api('rd/profiles/'+encodeURIComponent(profile.project_id),body);
+  for(const[key]of keys)body[key]=rdValue(values[key]);
+  return body;
+ };
+ const save=confirm=>async()=>{
+  const values={};for(const[key]of keys)values[key]=fields[key].control.value;
+  await api('rd/profiles/'+encodeURIComponent(profile.project_id),saveBody(values,confirm));
+  toast(confirm?'画像已确认':'草稿已保存');await reload();
+ };
+ const saveGenerated=(values,confirm)=>async()=>{
+  await api('rd/profiles/'+encodeURIComponent(profile.project_id),saveBody(values,confirm));
   toast(confirm?'画像已确认':'草稿已保存');await reload();
  };
  const draft=async()=>{
   const data=await api('rd/profiles/'+encodeURIComponent(profile.project_id)+'/draft',{});
-  for(const key of['positioning','capabilities','boundaries','relations'])fields[key].control.value=data.draft[key]||'';
-  toast('草稿已生成，请核对后确认');
+  fillFields(data.draft||{});
+  toast('AI 分析完成，请核对后确认');
  };
- const draftAction=needsRepository?button('先绑定仓库',()=>rdOpenRequirements(draftAction),'primary'):button('生成草稿',draft,'secondary');
+ const draftAction=needsRepository?button('先绑定仓库',()=>rdOpenRequirements(draftAction),'primary'):button('AI 重新分析',draft,'secondary');
  const actions=needsRepository?rdGroup('div','actions',button('保存草稿',save(false),'secondary'),button('确认画像',save(true),'primary')):rdGroup('div','actions',button('保存草稿',save(false),'secondary'),button('确认画像',save(true),'primary'),draftAction);
  const gate=needsRepository?rdGroup('div','rd-profile-gate',el('p','guide','生成草稿需要先绑定仓库。'),draftAction):null;
  const form=rdGroup('div','rd-profile-edit',gate,fields.positioning.wrapper,fields.capabilities.wrapper,fields.boundaries.wrapper,fields.relations.wrapper,hint,actions);
- form.hidden=!missing;
- card.append(toggle,form);
+ form.hidden=true;
+
+ if(missing){
+  if(needsRepository){
+   form.hidden=false;
+   card.append(el('p','rd-profile-positioning','尚未建立画像。生成草稿需要先绑定仓库；绑定后回到这里让 AI 起草，核对后确认。'),form);
+   return card;
+  }
+  const aiPanel=el('div','rd-profile-ai');
+  const introText='还没有画像。AI 会阅读仓库的 README、依赖清单和文档，起草项目定位与能力，你只需要核对确认。';
+  const intro=el('p','rd-profile-positioning',introText);
+  const previewField=(label,value)=>{
+   const item=rdGroup('div','rd-profile-preview-field',el('h4','',label));
+   item.append(value.trim()?el('pre','rd-profile-preview-text',value):el('p','faint','AI 没找到依据，留空'));
+   return item;
+  };
+  const showForm=(values={})=>{fillFields(values);form.hidden=false;form.scrollIntoView({block:'nearest',behavior:studioReduced()?'auto':'smooth'});};
+  const runAnalyze=async()=>{
+   const busy=el('button','primary','AI 正在阅读仓库…');busy.type='button';busy.disabled=true;
+   intro.textContent=introText;
+   aiPanel.replaceChildren(busy,el('p','muted rd-profile-ai-note','通常需要十几秒到一分钟'));
+   try{
+    const data=await api('rd/profiles/'+encodeURIComponent(profile.project_id)+'/draft',{});
+    const values={};for(const[key]of keys)values[key]=rdValue(data.draft?.[key]);
+    if(keys.every(([key])=>!values[key].trim())){
+     aiPanel.replaceChildren(rdBlocker({
+      title:'仓库里能读到的资料太少',
+      reason:'AI 没法下结论。在仓库根目录补一份 README 后重新分析，或者直接手动填写。',
+      actions:[
+       {label:'重新分析',onClick:()=>runAnalyze()},
+       {label:'手动填写',onClick:()=>showForm()}
+      ]
+     }));
+     return;
+    }
+    intro.textContent='AI 已根据仓库资料起草如下内容，核对无误后确认即可。';
+    const preview=rdGroup('div','rd-profile-preview',...keys.map(([key,label])=>previewField(label,values[key])));
+    const confirmDraft=button('确认画像',saveGenerated(values,true),'primary');
+    const editDraft=button('修改后确认',()=>showForm(values),'secondary');
+    const again=button('重新分析',()=>runAnalyze(),'text-button');
+    aiPanel.replaceChildren(preview,rdGroup('div','actions',confirmDraft,editDraft,again));
+   }catch(err){
+    aiPanel.replaceChildren(el('p','error',err.message||'AI 分析失败'),button('重新分析',()=>runAnalyze(),'secondary'));
+   }
+  };
+  const start=button('AI 分析项目',()=>runAnalyze(),'primary');
+  aiPanel.append(start);
+  card.append(intro,aiPanel,form);
+  return card;
+ }
+
+ const positioning=el('p','rd-profile-positioning',profile.positioning||'尚未填写定位');
+ const capabilities=el('pre','rd-profile-capabilities',profile.capabilities||'');
+ card.append(positioning,capabilities);
+ const topActions=rdGroup('div','rd-profile-top-actions');
+ const toggle=button('编辑画像',()=>{form.hidden=!form.hidden;},'secondary');
+ topActions.append(toggle);
+ if(!confirmed&&(profile.positioning||profile.capabilities||profile.boundaries||profile.relations)){
+  topActions.append(button('确认画像',saveGenerated({
+   positioning:profile.positioning,capabilities:profile.capabilities,boundaries:profile.boundaries,relations:profile.relations
+  },true),'primary'));
+ }
+ if(stale)topActions.append(button('AI 重新分析',async()=>{form.hidden=false;await draft();},'secondary'));
+ card.append(topActions,form);
  return card;
 }
 
@@ -1750,11 +1816,39 @@ async function rdRenderProduct(panel,epoch){
   parts.push(el('h3','','待确认的画像变更 ('+pending.length+')'));
   parts.push(rdGroup('div','rd-change-list',...pending.map(item=>rdChangeRow(item,reload))));
  }
- parts.push(el('h3','','项目地图'));
  const profiles=profilesData.profiles||[];
  const profiled=new Set(profiles.map(item=>item.project_id));
  const missing=(rdState.projects||[]).filter(item=>rdProjectId(item)&&!profiled.has(rdProjectId(item)));
- if(!profiles.length&&!missing.length)parts.push(el('p','empty','还没有项目画像。先登记仓库，回到这里用「生成草稿」起步，确认后归属判断才会启用。'));
+ const mapTitle=el('h3','','项目地图');
+ const mapHead=rdGroup('div','rd-profile-map-head',mapTitle);
+ const analyzable=missing.filter(item=>rdProjectRepositoryBound(rdProjectId(item)));
+ if(analyzable.length>=2){
+  const progress=el('span','muted rd-profile-bulk-progress');
+  const analyzeAll=async()=>{
+   let succeeded=0,failed=0,thin=0;
+   for(const[index,item]of analyzable.entries()){
+    const projectId=rdProjectId(item),name=rdProjectName(item)||projectId;
+    progress.textContent='正在分析 '+(index+1)+'/'+analyzable.length+'：'+name;
+    try{
+     const data=await api('rd/profiles/'+encodeURIComponent(projectId)+'/draft',{});
+     const generated=data.draft||{};
+     if(!['positioning','capabilities','boundaries','relations'].some(key=>rdValue(generated[key]).trim())){thin+=1;continue;}
+     await api('rd/profiles/'+encodeURIComponent(projectId),{
+      version:0,confirm:false,
+      positioning:generated.positioning||'',capabilities:generated.capabilities||'',
+      boundaries:generated.boundaries||'',relations:generated.relations||''
+     });
+     succeeded+=1;
+    }catch(err){failed+=1;}
+   }
+   toast('AI 分析完成：成功 '+succeeded+' 个'+(thin?'，'+thin+' 个资料太少未保存':'')+(failed?'，失败 '+failed+' 个':''));
+   await reload();
+  };
+  const analyzeButton=button('AI 分析全部项目（'+analyzable.length+' 个）',analyzeAll,'primary');
+  mapHead.append(rdGroup('div','rd-profile-map-actions',analyzeButton,progress));
+ }
+ parts.push(mapHead);
+ if(!profiles.length&&!missing.length)parts.push(el('p','empty','还没有项目画像。先登记仓库，回到这里用「AI 分析」起草，确认后归属判断才会启用。'));
  else{
   const cards=profiles.map(item=>rdProfileCard(item,reload));
   for(const item of missing){
