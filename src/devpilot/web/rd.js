@@ -158,6 +158,211 @@ function rdNormalizeEmployees(data){
  return {employees,projects};
 }
 
+function rdNoticeIcon(){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'22',height:'22',fill:'none',stroke:'currentColor','stroke-width':'1.6','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))svg.setAttribute(key,value);
+ const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('cx','12');circle.setAttribute('cy','12');circle.setAttribute('r','8.5');
+ const stem=document.createElementNS(svg.namespaceURI,'path');stem.setAttribute('d','M12 7.4v5.4');
+ const dot=document.createElementNS(svg.namespaceURI,'path');dot.setAttribute('d','M12 16.2v.6');
+ svg.append(circle,stem,dot);return svg;
+}
+
+/* 卡点票：所有阻断入口共用。actions 可传按钮节点，或传 {label,onClick,className}；对象形式的 onClick 会收到按钮本身。 */
+function rdBlocker({title,reason,actions=[],station}){
+ const ticket=el('div','rd-blocker');ticket.setAttribute('role','status');
+ const stub=el('div','rd-blocker-stub');
+ if(station)stub.append(el('span','rd-blocker-station',station));
+ else{stub.classList.add('rd-blocker-stub-icon');stub.append(rdNoticeIcon());}
+ const tear=el('span','rd-blocker-tear');tear.setAttribute('aria-hidden','true');
+ const body=el('div','rd-blocker-body');
+ body.append(el('strong','rd-blocker-title',title));
+ if(reason)body.append(el('p','rd-blocker-reason',reason));
+ const nodes=[];
+ actions.forEach((action,index)=>{
+  if(!action)return;
+  if(action instanceof Node){nodes.push(action);return;}
+  const run=action.onClick||(()=>{});
+  const node=button(action.label||'处理',()=>run(node),action.className||(index===0?'primary':'secondary'));
+  nodes.push(node);
+ });
+ if(nodes.length)body.append(rdGroup('div','rd-blocker-actions',...nodes));
+ ticket.append(stub,tear,body);return ticket;
+}
+
+function rdRequirementInfo(){
+ const data=rdState?.requirementsData;
+ return {enabled:!!data?.enabled,repositories:Array.isArray(data?.repositories)?data.repositories:[]};
+}
+
+function rdProjectRepositoryBound(projectId){
+ const id=rdValue(projectId);
+ return rdRequirementInfo().repositories.some(item=>rdValue(item.project_id)===id);
+}
+
+function rdTaskTotal(){
+ return (rdState?.employees||[]).reduce((total,employee)=>total+Object.values(employee.summary||{}).reduce((sum,value)=>sum+(Number(value)||0),0),0);
+}
+
+function rdRouteStations(){
+ const projects=rdState?.projects||[],employees=rdState?.employees||[];
+ const requirement=rdRequirementInfo(),profiles=Array.isArray(rdState?.profilesData?.profiles)?rdState.profilesData.profiles:[];
+ const confirmed=profiles.filter(item=>item.status==='confirmed').length;
+ const profileTotal=Math.max(profiles.length,projects.length);
+ const tasks=rdTaskTotal();
+ const stations=[
+  {key:'project',name:'登记项目',short:'项目',done:projects.length>0,status:projects.length?projects.length+' 个项目':'未登记'},
+  {key:'employee',name:'招同事',short:'同事',done:employees.length>0,status:employees.length?employees.length+' 位同事':'办公室空着'},
+ ];
+ if(requirement.enabled){
+  stations.push(
+   {key:'repository',name:'绑仓库',short:'仓库',done:requirement.repositories.length>0,status:requirement.repositories.length?requirement.repositories.length+' 个仓库':'未绑定'},
+   {key:'profile',name:'建画像',short:'画像',done:confirmed>0,status:'已确认 '+confirmed+'/'+profileTotal},
+  );
+ }
+ stations.push({key:'assign',name:'派第一个活',short:'派活',done:tasks>0,status:tasks?tasks+' 个历史任务':'未派活'});
+ return stations;
+}
+
+async function rdLoadRouteExtras(epoch){
+ const [requirements,profiles,changes]=await Promise.all([
+  api('rd/requirements').catch(()=>null),
+  api('rd/profiles').catch(()=>null),
+  api('rd/profile-changes').catch(()=>null),
+ ]);
+ if(!rdAlive(epoch))return;
+ rdState.requirementsData=requirements||{enabled:false,repositories:[],requirements:[]};
+ rdState.profilesData=profiles||{profiles:[]};
+ rdState.changesData=changes||{changes:[]};
+ if(rdState.requirementsButton)rdState.requirementsButton.hidden=!rdRequirementInfo().enabled;
+ rdRenderJourney();
+}
+
+async function rdReloadOfficeData(epoch){
+ rdState?.loadErrorHost?.replaceChildren();
+ await Promise.all([rdLoadOptions(epoch),rdLoadEmployees(epoch),rdLoadRouteExtras(epoch)]);
+}
+
+async function rdReloadOffice(){
+ try{await rdReloadOfficeData(rdEpoch);}
+ catch(err){rdRenderOfficeError(err.message||'研发组读取失败');}
+}
+
+function rdRenderOfficeError(message){
+ const host=rdState?.loadErrorHost;if(!host)return;
+ const retry=button('重新读取',rdReloadOffice,'primary');
+ host.replaceChildren(rdBlocker({
+  title:'研发组暂时读不到数据',
+  reason:(message||'研发组读取失败')+'。可以重试；如果一直这样，请联系平台管理员检查研发服务。',
+  actions:[retry],station:'读取'
+ }));
+}
+
+function rdRenderJourney(){
+ rdRenderRoute();rdRenderReminders();
+}
+
+function rdRenderRoute(){
+ const host=rdState?.routeHost;if(!host)return;
+ host.replaceChildren();
+ if(!rdState.readAt)return;
+ const stations=rdRouteStations(),currentIndex=stations.findIndex(item=>!item.done),finished=currentIndex===-1;
+ const route=el('ol','rd-route'+(finished?' rd-route--done':'')+(rdState.routeAnimated?'':' rd-route--animate'));
+ route.setAttribute('aria-label','开工线路');
+ stations.forEach((station,index)=>{
+  const item=el('li','rd-route-stop'+(station.done?' done':'')+(!finished&&index===currentIndex?' current':''));
+  item.style.setProperty('--i',String(index));item.style.setProperty('--delay',(index*70)+'ms');
+  if(!finished&&index===currentIndex)item.setAttribute('aria-current','step');
+  const before=el('span','rd-route-link rd-route-link-before'),after=el('span','rd-route-link rd-route-link-after'),dot=el('span','rd-route-dot');
+  before.setAttribute('aria-hidden','true');after.setAttribute('aria-hidden','true');dot.setAttribute('aria-hidden','true');
+  const text=el('span','rd-route-text');
+  text.append(el('span','rd-route-name',station.name),el('small','rd-route-status',station.status));
+  item.append(before,dot,text,after);route.append(item);
+ });
+ host.append(route);
+ if(!finished){
+  const station=stations[currentIndex],spec=rdRouteTicketSpec(station.key);
+  if(spec){
+   const wrap=el('div','rd-route-ticket');
+   wrap.style.setProperty('--at',((currentIndex+.5)/stations.length*100).toFixed(3)+'%');
+   wrap.append(rdBlocker(spec));host.append(wrap);
+  }
+ }
+ if(!rdState.routeAnimated){
+  rdState.routeAnimated=true;
+  setTimeout(()=>{host.querySelector('.rd-route')?.classList.remove('rd-route--animate');},1000);
+ }
+}
+
+function rdRouteTicketSpec(key){
+ const first=(rdState?.employees||[])[0];
+ if(key==='project')return{
+  station:'项目',title:'还没有可用的 Git 项目',
+  reason:'研发同事只能接手已登记 Git 地址的项目。登记后回到这里，线路会自动往下走。',
+  actions:[{label:'去登记项目',onClick:()=>navigate('users')},{label:'重新读取',onClick:()=>rdReloadOffice()}]
+ };
+ if(key==='employee')return{
+  station:'同事',title:'办公室还空着',
+  reason:'招一位同事并绑定一个项目，他就能接活了。',
+  actions:[{label:'招一位同事',onClick:btn=>rdOpenNewEmployee(btn)}]
+ };
+ if(key==='repository')return{
+  station:'仓库',title:'需求还没有落地的仓库',
+  reason:'绑定仓库后，产品组才能把需求交给研发同事。',
+  actions:[{label:'绑定仓库',onClick:btn=>rdOpenRequirements(btn)}]
+ };
+ if(key==='profile')return{
+  station:'画像',title:'还没有确认的项目画像',
+  reason:'画像告诉产品组每个项目能做什么。生成草稿后核对确认，需求归属判断就会启用。',
+  actions:[{label:'去建画像',onClick:()=>rdGoProjectMap(rdEpoch)}]
+ };
+ if(key==='assign')return{
+  station:'派活',title:'还没有派过活',
+  reason:'点一位同事，写下需求和验收条件就能开工。',
+  actions:[{label:'给'+rdValue(first?.project_name||first?.project_id||'同事')+'派活',onClick:btn=>rdOpenEmployee(first,btn,'assign')}]
+ };
+ return null;
+}
+
+function rdRenderReminders(){
+ const host=rdState?.reminderHost;if(!host)return;
+ host.replaceChildren();
+ const rows=[];
+ for(const employee of rdState?.employees||[]){
+  const summary=employee.summary||{},waiting=(summary.waiting_approval||0)+(summary.waiting_user||0)+(summary.waiting_info||0);
+  const project=rdValue(employee.project_name||employee.project_id||'项目');
+  if(waiting>0){
+   const open=button('去处理',()=>rdOpenEmployee(employee,open,'tasks'),'secondary');
+   rows.push(rdGroup('div','rd-reminder-row',el('p','',project+' 有 '+waiting+' 个任务等你处理'),open));
+  }
+  if(employee.project_authorized===false){
+   const hire=button('招一位同事接手',()=>rdOpenNewEmployee(hire),'secondary');
+   rows.push(rdGroup('div','rd-reminder-row',el('p','',project+' 的执行授权已撤销'),hire));
+  }
+ }
+ const pending=(Array.isArray(rdState?.changesData?.changes)?rdState.changesData.changes:[]).filter(item=>item.status==='pending').length;
+ if(pending){
+  const confirm=button('去确认',()=>rdStudioGroup('product',rdEpoch),'secondary');
+  rows.push(rdGroup('div','rd-reminder-row',el('p','',pending+' 条画像变更待确认'),confirm));
+ }
+ host.hidden=!rows.length;
+ if(rows.length)host.append(el('div','rd-reminders-title','需要你处理'),...rows);
+}
+
+function rdFocusProjectMap(){
+ const panel=rdState?.groupPanel;if(!panel)return false;
+ const heading=Array.from(panel.querySelectorAll('h3')).find(item=>item.textContent.trim()==='项目地图');
+ if(!heading)return false;
+ heading.tabIndex=-1;
+ heading.scrollIntoView({block:'start',behavior:studioReduced()?'auto':'smooth'});
+ heading.focus({preventScroll:true});
+ return true;
+}
+
+async function rdGoProjectMap(epoch){
+ await rdStudioGroup('product',epoch);
+ requestAnimationFrame(()=>rdFocusProjectMap());
+}
+
 function rdOptionItems(items,selected=[]){
  const values=new Set(),options=[];
  for(const item of items||[]){
@@ -233,6 +438,7 @@ async function rdLoadEmployees(epoch){
 
 function rdRenderFloor(){
  const floor=rdState?.floor;if(!floor)return;
+ if(rdState.floorWrap)rdState.floorWrap.hidden=rdState.group!=='dev';
  const idleMem={};
  for(const desk of floor.querySelectorAll('.studio-desk[data-state="idle"]'))
   idleMem[desk.dataset.employee]={idle:desk.dataset.idle,next:desk._idleNext};
@@ -248,7 +454,7 @@ function rdRenderFloor(){
  }
  floor.append(studioEmptyDesk(desk=>rdOpenNewEmployee(desk)));
  rdMarkFloor();
- if(rdState.guide)rdState.guide.hidden=rdState.employees.length>0;
+ rdRenderJourney();
  if(rdState.readAtNode)rdState.readAtNode.textContent=rdState.readAt?'状态读取于 '+rdState.readAt.toLocaleTimeString('zh-CN',{hour12:false}):'尚未读取';
 }
 
@@ -398,8 +604,10 @@ function rdRenderEmployeeDetail(epoch){
  const derived=studioDerive(employee);
  d.badgeHost.replaceChildren(badge(derived.badge[0],derived.badge[1]));
  d.subHost.textContent=rdEmployeeSummary(employee);
- if(employee.project_authorized===false)
-  d.panes.assign.replaceChildren(el('p','guide','该员工绑定的项目当前已撤销授权，只能查看历史任务与执行记录。'));
+ if(employee.project_authorized===false){
+  const hire=button('招一位同事接手',()=>rdOpenNewEmployee(hire),'primary');
+  d.panes.assign.replaceChildren(el('p','guide','该员工绑定的项目当前已撤销授权，只能查看历史任务与执行记录。'),rdGroup('div','actions',hire));
+ }
  else d.panes.assign.replaceChildren(rdTaskForm(employee,epoch));
  d.panes.config.replaceChildren(rdEmployeeForm(employee,epoch));
  rdRenderTasksPane(epoch);
@@ -763,6 +971,7 @@ function rdTaskBanner(data,epoch){
  const attempts=Array.isArray(data.attempts)?data.attempts:[];
  const status=rdValue(task.status||data.status),current=rdValue(task.current_node);
  const open=(Array.isArray(data.human_tasks)?data.human_tasks:[]).find(item=>item.status==='open');
+ const failures=rdRecentFailures(attempts,current);
  const line=(text,cls)=>el('p','rd-banner-line'+(cls?' '+cls:''),text);
  let tone='info',headline='';const lines=[];
  if(open){
@@ -800,13 +1009,28 @@ function rdTaskBanner(data,epoch){
    headline='排队中，等待 Worker 领取';
    if(task.blocked_reason)lines.push(line(rdConfigReason(task.blocked_reason),'muted'));
   }
-  const failures=rdRecentFailures(attempts,current);
   if(failures.count>=1)lines.push(line('上一次失败：'+(failures.error||'未记录错误'),'warn'));
   if(failures.count>=3){tone='bad';lines.push(line('已连续失败 '+failures.count+' 次，可能在空转。建议取消任务后排查。'));}
  }
  const banner=el('div','rd-banner '+tone);
  banner.append(el('strong','rd-banner-title',headline),...lines);
  if(open)banner.append(rdBannerActions(open,taskId,epoch));
+ else{
+  const recovery=[];
+  if(status==='failed')recovery.push(button('按原需求重新派活',()=>{
+   if(!rdState)return;
+   rdState.taskPrefill={requirements:rdValue(task.requirements),acceptance:rdValue(task.acceptance)};
+   rdSetTab('assign');
+   const d=rdState.drawer,employee=rdState.employeeDetail;
+   if(d?.panes?.assign&&employee){
+    d.panes.assign.replaceChildren(rdTaskForm(employee,epoch));
+    d.panes.assign.querySelector('textarea')?.focus();
+   }
+  },'primary'));
+  if(failures.count>=3)recovery.push(button('取消任务',()=>rdCancelTask(taskId,epoch),'secondary'));
+  if(rdValue(task.blocked_reason).startsWith('缺少配置'))recovery.push(button('打开平台配置',()=>navigate('rd-settings'),'secondary'));
+  if(recovery.length)banner.append(rdGroup('div','rd-banner-buttons',...recovery));
+ }
  return banner;
 }
 
@@ -1100,9 +1324,11 @@ function rdEmployeeForm(employee,epoch){
   finally{if(rdAlive(epoch))syncBtn.disabled=false;}
  },'text-button');
  syncRow.append(syncBtn,syncMsg);projectGroup.append(syncRow,repoPanel);
- const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支；点「重新拉取项目仓库」拉取。');discoveryNote.hidden=true;
+ const discoveryNote=el('p','guide','服务器尚未找到该项目的工作目录，暂时无法列出分支；点「重新拉取项目仓库」拉取。');
+ const discoveryAction=button('重新拉取项目仓库',()=>syncBtn.click(),'secondary');
+ const discoveryBox=rdGroup('div','rd-discovery',discoveryNote,discoveryAction);discoveryBox.hidden=true;
  const branchPick=rdPick('从哪个分支开工','baseline_branch',[],'');
- projectGroup.append(branchPick.wrapper,discoveryNote);
+ projectGroup.append(branchPick.wrapper,discoveryBox);
  form.append(projectGroup);
  const workGroup=rdFormGroup('用什么干活','执行器与模型决定在哪个环境里、用哪个引擎完成任务。');
  const execPick=rdPick('默认执行器','executor',rdExecutorOptions(value.executor),value.executor||'');
@@ -1130,9 +1356,9 @@ function rdEmployeeForm(employee,epoch){
  function updateProject(initial=false){
   const pid=projectId(),info=rdProjectCatalog(pid),branches=Array.isArray(info.branches)?info.branches:[];
   if(pid)rdRenderRepositoryPanel(repoPanel,info);else repoPanel.replaceChildren();
-  discoveryNote.hidden=true;
-  if(pid&&info.repository_status==='unmapped'){discoveryNote.textContent='服务器尚未找到该项目的工作目录，暂时无法列出分支；点「重新拉取项目仓库」拉取。';discoveryNote.hidden=false;}
-  if(pid&&info.repository_status==='empty'){discoveryNote.textContent='远端仓库当前没有任何分支；先推送首个提交，再重新拉取。';discoveryNote.hidden=false;}
+  discoveryBox.hidden=true;
+  if(pid&&info.repository_status==='unmapped'){discoveryNote.textContent='服务器尚未找到该项目的工作目录，暂时无法列出分支；点「重新拉取项目仓库」拉取。';discoveryBox.hidden=false;}
+  if(pid&&info.repository_status==='empty'){discoveryNote.textContent='远端仓库当前没有任何分支；先推送首个提交，再重新拉取。';discoveryBox.hidden=false;}
   branchPick.setOptions(branches.map(item=>({value:rdValue(item.id??item),label:rdValue(item.label??item.id??item)})),
    initial&&value.baseline_branch?value.baseline_branch:info.default_branch||'');
   checkProfiles=Array.isArray(info.checks)?[...info.checks]:[];
@@ -1172,8 +1398,9 @@ function rdEmployeeForm(employee,epoch){
 function rdTaskForm(employee,epoch){
  const form=el('form','rd-form rd-task-form');const fields=el('div','form-grid');
  let lastRequest=null;
- const requirements=rdControl('需求','requirements','',{multiline:true,rows:7,required:true});fields.append(requirements.wrapper);
- const acceptance=rdControl('验收条件','acceptance','',{multiline:true,rows:7,required:true});fields.append(acceptance.wrapper);form.append(fields);
+ const prefill=rdState?.taskPrefill||{};if(rdState)rdState.taskPrefill=null;
+ const requirements=rdControl('需求','requirements',prefill.requirements||'',{multiline:true,rows:7,required:true});fields.append(requirements.wrapper);
+ const acceptance=rdControl('验收条件','acceptance',prefill.acceptance||'',{multiline:true,rows:7,required:true});fields.append(acceptance.wrapper);form.append(fields);
  const details=el('details','rd-overrides');details.append(el('summary','','这次临时换配置（可选）'));
  const overrides=el('div','rd-overrides-body');
  const inherit=[{value:'',label:'沿用员工配置'}];
@@ -1215,7 +1442,15 @@ async function rdLoadSettings(epoch){
  try{const data=await api('rd/settings');if(!rdAlive(epoch))return;rdState.settings=data.settings||data;rdState.delivery=data.delivery||null;rdRenderSettings(epoch);}catch(err){if(rdAlive(epoch))rdRenderSettingsError(err.message||'平台配置尚不可读');}
 }
 
-function rdRenderSettingsError(message){if(rdState?.settingsPanel)rdState.settingsPanel.replaceChildren(el('p','error',message),el('p','guide','缺少配置时任务会安全阻塞。请确认当前账号具备研发组配置权限。'));}
+function rdRenderSettingsError(message){
+ if(!rdState?.settingsPanel)return;
+ const retry=button('重新读取',()=>rdLoadSettings(rdEpoch),'primary');
+ rdState.settingsPanel.replaceChildren(rdBlocker({
+  title:'平台配置暂时读不到数据',
+  reason:(message||'平台配置读取失败')+'。缺少配置时任务会安全阻塞；请确认当前账号具备研发组配置权限，或重新读取。',
+  actions:[retry],station:'配置'
+ }));
+}
 
 function rdSettingsForm(epoch){
  const settings=rdState.settings||{};const form=el('form','rd-form rd-settings-form');const fields=el('div','rd-stepper-grid');
@@ -1277,14 +1512,18 @@ async function renderRDOffice(root){
  rdState={employees:[],projects:[],options:null,settings:null,selectedEmployee:null,selectedTask:null,
   employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,timelinePaged:false,
   taskRaw:'',taskReadAt:null,taskStamp:null,openSections:new Set(),closedSections:new Set(),flowOutputs:{},pollTimer:null,polling:false,pollTick:0,
-  floor:null,guide:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null};
+  floor:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null,taskPrefill:null,
+  requirementsData:null,profilesData:null,changesData:null,routeHost:null,reminderHost:null,loadErrorHost:null,requirementsButton:null,routeAnimated:false};
  root.classList.add('rd-root');
  const readAt=el('span','muted studio-readat','尚未读取');rdState.readAtNode=readAt;
- const refresh=button('重新读取',async()=>{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);},'secondary');
+ const refresh=button('重新读取',rdReloadOffice,'secondary');
  const rules=button('办公室规则',()=>rdOpenRules(rules),'secondary rd-rules-btn');
  const requirements=button('需求',()=>rdOpenRequirements(requirements),'secondary');requirements.hidden=true;
+ rdState.requirementsButton=requirements;
  root.append(rdGroup('div','rd-toolbar',readAt,rdGroup('div','actions',requirements,rules,refresh)));
- api('rd/requirements').then(data=>{if(rdAlive(epoch))requirements.hidden=!data.enabled;}).catch(()=>{});
+ rdState.loadErrorHost=el('div','rd-load-error-host');root.append(rdState.loadErrorHost);
+ rdState.routeHost=el('div','rd-route-host');rdState.reminderHost=el('div','rd-reminders');rdState.reminderHost.hidden=true;
+ root.append(rdState.routeHost,rdState.reminderHost);
  rdState.group='dev';
  const tabs=el('div','rd-studio-tabs');
  rdState.groupTabs={};
@@ -1293,14 +1532,13 @@ async function renderRDOffice(root){
   tab.onclick=()=>rdStudioGroup(id,epoch);rdState.groupTabs[id]=tab;tabs.append(tab);
  }
  root.append(tabs);
- const floorWrap=el('div','studio-floor-wrap');
+ const floorWrap=el('div','studio-floor-wrap');floorWrap.hidden=true;
  rdState.floorWrap=floorWrap;
  rdState.floor=el('div','studio-floor');
- rdState.guide=el('p','studio-guide','办公室还空着。先招一位同事，绑定一个已登记的 Git 项目。');rdState.guide.hidden=true;
- floorWrap.append(rdState.floor,rdState.guide);root.append(floorWrap);
+ floorWrap.append(rdState.floor);root.append(floorWrap);
  const groupPanel=el('div','rd-group-panel');groupPanel.hidden=true;
  rdState.groupPanel=groupPanel;root.append(groupPanel);
- try{await rdLoadOptions(epoch);await rdLoadEmployees(epoch);}catch(err){if(rdAlive(epoch))root.append(el('p','error',err.message||'研发组读取失败'));}
+ try{await rdReloadOfficeData(epoch);}catch(err){if(rdAlive(epoch))rdRenderOfficeError(err.message||'研发组读取失败');}
  if(rdAlive(epoch)&&!studioReduced())rdState.idleTimer=setInterval(()=>{if(rdAlive(epoch)&&rdState.floor)studioIdleTick(rdState.floor);},1000);
  if(rdAlive(epoch))rdState.pollTimer=setInterval(()=>{rdPollTick(epoch);},3000);
 }
@@ -1361,7 +1599,11 @@ async function renderGuestRD(root){
 async function renderDigitalStudio(root){
  if(session?.user?.role==='guest')return renderGuestRD(root);
  if(allowedViews().includes('rd'))await renderRDOffice(root);
- else root.append(el('p','empty','研发组对「'+(session.rd_company||'personal')+'」负责人开放。'));
+ else root.append(rdBlocker({
+  title:'研发组只在个人项目空间开放',
+  reason:'当前账号属于「'+rdValue(session?.user?.company||currentCompany||'未绑定公司')+'」。研发组开放给「'+rdValue(session?.rd_company||'personal')+'」的负责人，公司绑定不能切换，请换用该空间的负责人账号登录。',
+  actions:[{label:'换个账号登录',onClick:()=>$('#logout').click()}]
+ }));
 }
 
 async function renderRD(root){
@@ -1400,9 +1642,11 @@ async function rdStudioGroup(group,epoch){
 
 function rdProfileCard(profile,reload){
  const stale=profile.stale,confirmed=profile.status==='confirmed',missing=profile.missing===true;
+ const needsRepository=missing&&!rdProjectRepositoryBound(profile.project_id);
  const head=rdGroup('div','rd-profile-head',el('strong','',profile.project_name||profile.project_id),
   missing?badge('未建立','warn'):badge(confirmed?'已确认':'草稿',confirmed?'board':'gray'),!missing&&stale?badge('已过期','warn'):null);
- const positioning=el('p','rd-profile-positioning',profile.positioning||(missing?'尚未建立画像。展开下方表单，先「生成草稿」让 AI 起草，核对后「确认画像」启用归属判断。':'尚未填写定位'));
+ const missingCopy=needsRepository?'尚未建立画像。生成草稿需要先绑定仓库；绑定后回到这里让 AI 起草，核对后确认。':'尚未建立画像。展开下方表单，先「生成草稿」让 AI 起草，核对后「确认画像」启用归属判断。';
+ const positioning=el('p','rd-profile-positioning',profile.positioning||(missing?missingCopy:'尚未填写定位'));
  const capabilities=el('pre','rd-profile-capabilities',profile.capabilities||'');
  const card=rdGroup('div','rd-profile-card',head,positioning,capabilities);
  const toggle=button(missing?'创建画像':'编辑画像',()=>{form.hidden=!form.hidden;},'secondary');
@@ -1422,8 +1666,10 @@ function rdProfileCard(profile,reload){
   for(const key of['positioning','capabilities','boundaries','relations'])fields[key].control.value=data.draft[key]||'';
   toast('草稿已生成，请核对后确认');
  };
- const actions=rdGroup('div','actions',button('保存草稿',save(false),'secondary'),button('确认画像',save(true),'primary'),button('生成草稿',draft,'secondary'));
- const form=rdGroup('div','rd-profile-edit',fields.positioning.wrapper,fields.capabilities.wrapper,fields.boundaries.wrapper,fields.relations.wrapper,hint,actions);
+ const draftAction=needsRepository?button('先绑定仓库',()=>rdOpenRequirements(draftAction),'primary'):button('生成草稿',draft,'secondary');
+ const actions=needsRepository?rdGroup('div','actions',button('保存草稿',save(false),'secondary'),button('确认画像',save(true),'primary')):rdGroup('div','actions',button('保存草稿',save(false),'secondary'),button('确认画像',save(true),'primary'),draftAction);
+ const gate=needsRepository?rdGroup('div','rd-profile-gate',el('p','guide','生成草稿需要先绑定仓库。'),draftAction):null;
+ const form=rdGroup('div','rd-profile-edit',gate,fields.positioning.wrapper,fields.capabilities.wrapper,fields.boundaries.wrapper,fields.relations.wrapper,hint,actions);
  form.hidden=!missing;
  card.append(toggle,form);
  return card;
@@ -1451,7 +1697,8 @@ function rdIntakePanel(epoch,reload){
    const data=await api('rd/requirements/intake',{text:input.control.value});
    if(!rdAlive(epoch))return;
    if(!data.intake){
-    result.replaceChildren(el('p','guide',data.message||'尚无已确认的项目画像。'));return;
+    const build=button('去建画像',()=>rdGoProjectMap(epoch),'primary');
+    result.replaceChildren(el('p','guide',data.message||'尚无已确认的项目画像。'),rdGroup('div','actions',build));return;
    }
    const intake=data.intake;
    const rows=[rdGroup('div','rd-intake-verdict',badge(RD_INTAKE_KINDS[intake.kind]||intake.kind,'board'),
@@ -1489,8 +1736,11 @@ function rdChangeRow(change,reload){
 }
 
 async function rdRenderProduct(panel,epoch){
- const[profilesData,changesData]=await Promise.all([api('rd/profiles'),api('rd/profile-changes')]);
+ const[profilesData,changesData,requirementsData]=await Promise.all([api('rd/profiles'),api('rd/profile-changes'),api('rd/requirements').catch(()=>null)]);
  if(!rdAlive(epoch)||rdState.group!=='product')return;
+ rdState.profilesData=profilesData;rdState.changesData=changesData;
+ if(requirementsData)rdState.requirementsData=requirementsData;
+ if(rdState.requirementsButton)rdState.requirementsButton.hidden=!rdRequirementInfo().enabled;
  const reload=()=>rdStudioGroup('product',epoch);
  const parts=[];
  const intakeTitle=el('h3','','提需求');
@@ -1513,6 +1763,7 @@ async function rdRenderProduct(panel,epoch){
   parts.push(rdGroup('div','rd-profile-grid',...cards));
  }
  panel.replaceChildren(...parts);
+ rdRenderJourney();
 }
 
 async function rdRenderQA(panel,epoch){
@@ -1531,7 +1782,15 @@ async function rdRenderQA(panel,epoch){
    total?passed+' / '+total+' 通过':'—',
   ];
  });
- panel.replaceChildren(el('h3','','验收记录'),
-  el('p','muted','独立 QA 对固定提交的验收结果，只读。隐藏场景的输入与断言不会离开验收环境。'),
-  table(['时间','需求','项目','提交','结果','失败归类','场景'],rows));
+ const head=[el('h3','','验收记录'),
+  el('p','muted','独立 QA 对固定提交的验收结果，只读。隐藏场景的输入与断言不会离开验收环境。')];
+ if(!rows.length){
+  panel.replaceChildren(...head,rdBlocker({
+   station:'验收',title:'还没有验收记录',
+   reason:'需求交付后，独立 QA 的验收结果会出现在这里。',
+   actions:[{label:'去提需求',onClick:()=>rdStudioGroup('product',epoch)}]
+  }));
+  return;
+ }
+ panel.replaceChildren(...head,table(['时间','需求','项目','提交','结果','失败归类','场景'],rows));
 }
