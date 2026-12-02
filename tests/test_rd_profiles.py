@@ -1,7 +1,9 @@
 """Project capability profiles: migration, versioning, staleness and draft generation."""
 
 import json
+import shutil
 import sqlite3
+import subprocess
 
 import pytest
 
@@ -221,3 +223,77 @@ def test_profile_draft_requires_repository_and_authorization(tmp_path):
     )
     with pytest.raises(PermissionError, match="授权"):
         denying.profile_draft(COMPANY, ACTOR, PROJECT)
+
+
+def run_git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=False)
+
+
+def test_project_digest_reads_selected_repository_files(tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git executable is unavailable")
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "README.md").write_text("订单项目\n" + "a" * 7000, encoding="utf-8")
+    (source / "package.json").write_text('{"name":"orders"}', encoding="utf-8")
+    (source / "docs").mkdir()
+    (source / "docs" / "a.md").write_text("架构说明", encoding="utf-8")
+    (source / "docs" / "b.txt").write_text("不应入选", encoding="utf-8")
+    (source / "node_modules").mkdir()
+    (source / "node_modules" / "x").mkdir()
+    (source / "node_modules" / "x" / "README.md").write_text("依赖说明", encoding="utf-8")
+    (source / "src").mkdir()
+    (source / "src" / "app.py").write_text("print('ok')", encoding="utf-8")
+    run_git(source, "init", "-b", "main")
+    run_git(source, "config", "user.email", "test@example.invalid")
+    run_git(source, "config", "user.name", "Test")
+    run_git(source, "add", ".")
+    run_git(source, "commit", "-m", "initial")
+    sha = run_git(source, "rev-parse", "HEAD").stdout.decode("ascii").strip()
+
+    store = RdStore(tmp_path / "rd")
+    requirements = RequirementStore(store)
+    target = requirements.store.root / "requirement-bases" / (sha + ".git")
+    target.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "clone", "--bare", str(source), str(target)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(target), "update-ref", "refs/heads/baseline", sha],
+        check=True,
+        capture_output=True,
+    )
+
+    git = RequirementGit(requirements, WorkspaceManager(requirements.store.root / "workspaces"))
+    digest = git.project_digest(sha)
+    assert "README.md" in digest and "package.json" in digest and "docs/a.md" in digest
+    assert "node_modules/x/README.md" not in digest and "docs/b.txt" not in digest
+    assert len(digest["README.md"]) <= 6000
+    assert "架构说明" in digest["docs/a.md"]
+
+
+def test_profile_draft_includes_repository_files_and_survives_digest_errors(tmp_path, monkeypatch):
+    _, requirements, _ = bound(tmp_path)
+    roles = make_roles(requirements)
+    captured = {}
+
+    def infer(self, company, prompt, schema, cancelled):
+        captured["prompt"] = prompt
+        return dict(FIELDS)
+
+    monkeypatch.setattr(RequirementRoles, "infer", infer)
+    monkeypatch.setattr(
+        RequirementGit,
+        "project_digest",
+        lambda self, sha: {"README.md": "订单履约中台说明"},
+    )
+    assert roles.profile_draft(COMPANY, ACTOR, PROJECT) == FIELDS
+    assert "订单履约中台说明" in captured["prompt"]
+
+    def failing_digest(self, sha):
+        raise ConflictError("基线不一致")
+
+    monkeypatch.setattr(RequirementGit, "project_digest", failing_digest)
+    assert roles.profile_draft(COMPANY, ACTOR, PROJECT) == FIELDS

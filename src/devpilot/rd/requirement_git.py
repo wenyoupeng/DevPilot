@@ -18,6 +18,17 @@ from .workspace import WorkspaceError, WorkspaceManager
 
 SHA = re.compile(r"[0-9a-f]{40}")
 BASELINE = "baseline"
+MANIFEST_NAMES = {
+    "pyproject.toml",
+    "package.json",
+    "go.mod",
+    "Cargo.toml",
+    "pom.xml",
+    "openapi.yaml",
+    "openapi.json",
+}
+
+
 EXTENSIONS = {
     ".py",
     ".js",
@@ -205,13 +216,9 @@ class RequirementGit:
             self.pin(source, sha)
             return sha
 
-    def summary(self, sha: str) -> dict[str, Any]:
-        source = self.checked(sha)
-        result = self.manager._run(["ls-tree", "-r", "-z", sha], cwd=source, timeout=30)
-        paths: list[str] = []
-        source_count = 0
-        manifests = []
-        languages: set[str] = set()
+    @staticmethod
+    def _tree_paths(result: subprocess.CompletedProcess[bytes]) -> list[str]:
+        paths = []
         for entry in result.stdout.split(b"\0"):
             mode, separator, raw_path = entry.partition(b"\t")
             if not separator or not mode.startswith(b"100"):
@@ -224,17 +231,21 @@ class RequirementGit:
                 for part in path.parts[:-1]
             ):
                 continue
+            paths.append(name)
+        return paths
+
+    def summary(self, sha: str) -> dict[str, Any]:
+        source = self.checked(sha)
+        result = self.manager._run(["ls-tree", "-r", "-z", sha], cwd=source, timeout=30)
+        paths: list[str] = []
+        source_count = 0
+        manifests = []
+        languages: set[str] = set()
+        for name in self._tree_paths(result):
+            path = PurePosixPath(name)
             if len(paths) < 300:
                 paths.append(name)
-            if path.name in {
-                "pyproject.toml",
-                "package.json",
-                "go.mod",
-                "Cargo.toml",
-                "pom.xml",
-                "openapi.yaml",
-                "openapi.json",
-            }:
+            if path.name in MANIFEST_NAMES:
                 manifests.append(name)
             if path.suffix.lower() in EXTENSIONS:
                 source_count += 1
@@ -245,6 +256,45 @@ class RequirementGit:
             technologies=sorted(languages),
             manifests=manifests[:30] if source_count else [],
         )
+
+    def project_digest(self, sha: str) -> dict[str, str]:
+        source = self.checked(sha)
+        result = self.manager._run(["ls-tree", "-r", "-z", sha], cwd=source, timeout=30)
+        names = self._tree_paths(result)
+        positioned = [PurePosixPath(name) for name in names]
+        readmes = sorted(
+            path
+            for path in positioned
+            if len(path.parts) == 1 and path.name.lower().startswith("readme")
+        )
+        manifests = sorted(
+            (path for path in positioned if path.name in MANIFEST_NAMES),
+            key=lambda path: (len(path.parts), str(path)),
+        )[:6]
+        docs = sorted(
+            path
+            for path in positioned
+            if len(path.parts) > 1 and path.parts[0] == "docs" and path.suffix.lower() == ".md"
+        )[:4]
+        selected: list[PurePosixPath] = []
+        for path in [*readmes[:1], *manifests, *docs]:
+            if path not in selected:
+                selected.append(path)
+        digest: dict[str, str] = {}
+        total = 0
+        for path in selected:
+            name = str(path)
+            limit = 6000 if path in readmes[:1] else 2000
+            content = (
+                self.manager._run(["cat-file", "blob", f"{sha}:{name}"], cwd=source, timeout=30)
+                .stdout[:limit]
+                .decode("utf-8", errors="replace")
+            )
+            if total + len(content) > 20000:
+                break
+            digest[name] = content
+            total += len(content)
+        return digest
 
     def stage_paths(self, source: Path, base: str) -> set[str]:
         paths: set[str] = set()
