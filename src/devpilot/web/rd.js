@@ -1399,18 +1399,18 @@ async function rdStudioGroup(group,epoch){
 }
 
 function rdProfileCard(profile,reload){
- const stale=profile.stale,confirmed=profile.status==='confirmed';
+ const stale=profile.stale,confirmed=profile.status==='confirmed',missing=profile.missing===true;
  const head=rdGroup('div','rd-profile-head',el('strong','',profile.project_name||profile.project_id),
-  badge(confirmed?'已确认':'草稿',confirmed?'board':'gray'),stale?badge('已过期','warn'):null);
- const positioning=el('p','rd-profile-positioning',profile.positioning||'尚未填写定位');
+  missing?badge('未建立','warn'):badge(confirmed?'已确认':'草稿',confirmed?'board':'gray'),!missing&&stale?badge('已过期','warn'):null);
+ const positioning=el('p','rd-profile-positioning',profile.positioning||(missing?'尚未建立画像。展开下方表单，先「生成草稿」让 AI 起草，核对后「确认画像」启用归属判断。':'尚未填写定位'));
  const capabilities=el('pre','rd-profile-capabilities',profile.capabilities||'');
  const card=rdGroup('div','rd-profile-card',head,positioning,capabilities);
- const toggle=button('编辑画像',()=>{form.hidden=!form.hidden;},'secondary');
+ const toggle=button(missing?'创建画像':'编辑画像',()=>{form.hidden=!form.hidden;},'secondary');
  const fields={};
  for(const[key,label]of[['positioning','定位'],['capabilities','能做什么'],['boundaries','不做什么'],['relations','项目衔接']]){
   fields[key]=rdControl(label,'profile-'+key,profile[key]||'',{multiline:true,rows:key==='positioning'?2:4});
  }
- const hint=el('p','muted','画像对应提交 '+(profile.based_on_sha||'').slice(0,12)+' · 版本 '+profile.version+(stale?' · 仓库已有新提交':''));
+ const hint=el('p','muted',missing?'首次保存即建立画像，确认后归属判断才会启用。':'画像对应提交 '+(profile.based_on_sha||'').slice(0,12)+' · 版本 '+profile.version+(stale?' · 仓库已有新提交':''));
  const save=confirm=>async()=>{
   const body={version:profile.version,confirm};
   for(const key of['positioning','capabilities','boundaries','relations'])body[key]=fields[key].control.value;
@@ -1424,7 +1424,7 @@ function rdProfileCard(profile,reload){
  };
  const actions=rdGroup('div','actions',button('保存草稿',save(false),'secondary'),button('确认画像',save(true),'primary'),button('生成草稿',draft,'secondary'));
  const form=rdGroup('div','rd-profile-edit',fields.positioning.wrapper,fields.capabilities.wrapper,fields.boundaries.wrapper,fields.relations.wrapper,hint,actions);
- form.hidden=true;
+ form.hidden=!missing;
  card.append(toggle,form);
  return card;
 }
@@ -1502,8 +1502,16 @@ async function rdRenderProduct(panel,epoch){
  }
  parts.push(el('h3','','项目地图'));
  const profiles=profilesData.profiles||[];
- if(!profiles.length)parts.push(el('p','empty','还没有项目画像。绑定仓库后，用「生成草稿」起步，确认归属判断才会启用。'));
- else parts.push(rdGroup('div','rd-profile-grid',...profiles.map(item=>rdProfileCard(item,reload))));
+ const profiled=new Set(profiles.map(item=>item.project_id));
+ const missing=(rdState.projects||[]).filter(item=>rdProjectId(item)&&!profiled.has(rdProjectId(item)));
+ if(!profiles.length&&!missing.length)parts.push(el('p','empty','还没有项目画像。先登记仓库，回到这里用「生成草稿」起步，确认后归属判断才会启用。'));
+ else{
+  const cards=profiles.map(item=>rdProfileCard(item,reload));
+  for(const item of missing){
+   cards.push(rdProfileCard({project_id:rdProjectId(item),project_name:rdProjectName(item),version:0,status:'draft',missing:true},reload));
+  }
+  parts.push(rdGroup('div','rd-profile-grid',...cards));
+ }
  panel.replaceChildren(...parts);
 }
 
