@@ -207,8 +207,17 @@ def test_cache_detects_same_size_same_mtime_tampering(tmp_path):
     store.get(RUN, COMPANY)
     path = folder / "summary.md"
     before = path.stat()
-    path.write_bytes(b"# changed")
-    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    import time
+
+    deadline = time.monotonic() + 2
+    while True:
+        path.write_bytes(b"# changed")
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        if path.stat().st_ctime_ns != before.st_ctime_ns:
+            break
+        if time.monotonic() >= deadline:
+            pytest.fail("文件系统未在 2 秒内更新 ctime，无法验证篡改检测")
+        time.sleep(0.003)
     with pytest.raises(ValueError):
         store.get(RUN, COMPANY)
 
