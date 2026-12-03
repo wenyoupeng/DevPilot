@@ -37,7 +37,9 @@ const RD_EVENT_LABELS={
  lease_claimed:'Worker 已领取',lease_quarantined:'租约过期 · 隔离中',lease_reconciled:'租约已恢复 · 重新排队',
  lease_checkpoint_confirmed:'现场已保存',lease_exit_confirmed:'进程已确认退出',lease_released:'租约已释放',
  attempt_fenced:'尝试被中止',checkpoint_blocked:'现场保存受阻',attempt_paused:'转人工处理',cli_progress:'执行进展',
- cli_prompt:'下发提示词'
+ cli_prompt:'下发提示词',artifact_publish_started:'开始保存产物',artifact_published:'产物已保存',
+ artifact_publish_failed:'产物保存失败',artifact_publish_recovered:'产物已恢复',artifact_expired:'产物已过期',
+ artifact_expiry_scheduled:'产物已计划清理',artifact_delete_failed:'产物清理失败'
 };
 const RD_HUMAN_LABELS={sql_feedback:'等待用户执行 SQL',missing_information:'补充任务信息',
  timeout:'无进展超时',cleanup_failed:'清理失败',rework_exhausted:'返工次数已用尽',retry_exhausted:'故障重试已用尽',
@@ -46,6 +48,15 @@ const RD_HUMAN_LABELS={sql_feedback:'等待用户执行 SQL',missing_information
 const RD_NODE_LABELS={
  validate:'校验任务',repository:'准备仓库',environment:'准备执行环境',execute:'执行任务',
  checks:'固定检查',human:'人工处理',delivery:'交付结果',knowledge:'知识沉淀',cleanup:'清理环境'
+};
+const RD_ARTIFACT_LABELS={
+ cli_transcript:'执行输出',check_transcript:'检查输出',test_report:'测试报告',checks:'检查结果',
+ diff:'代码差异',patch:'补丁',report:'报告',log:'日志',delivery_manifest:'交付清单',
+ delivery_bundle:'交付包',delivery_receipt:'交付回执',knowledge_candidate:'知识草稿',
+ cli_session:'执行会话',workspace_snapshot:'工作区快照'
+};
+const RD_ARTIFACT_STATUS_LABELS={
+ available:'可用',publishing:'保存中',failed:'保存失败',expired:'已清理',deleting:'清理中',delete_failed:'清理失败'
 };
 const RD_STATUS_BADGES={succeeded:'',running:'board',queued:'gray',not_started:'gray',waiting_approval:'warn',waiting_user:'warn',waiting_info:'warn',failed:'bad',cancelling:'warn',cancelled:'gray',skipped:'gray',paused:'warn'};
 const RD_TERMINAL=['succeeded','failed','cancelled','skipped'];
@@ -1153,6 +1164,98 @@ function rdFlowSteps(data,taskId){
  return cards;
 }
 
+function rdArtifactLabel(value){
+ const key=rdValue(value);
+ return RD_ARTIFACT_LABELS[key]||key||'未命名产物';
+}
+
+function rdArtifactStatus(value){
+ const key=rdValue(value);
+ return RD_ARTIFACT_STATUS_LABELS[key]||key||'状态未知';
+}
+
+function rdFormatBytes(value){
+ const size=Number(value);
+ if(!Number.isFinite(size)||size<0)return '—';
+ if(size<1024)return size+' B';
+ if(size<1024*1024)return (size/1024).toFixed(size<10240?1:0)+' KB';
+ return (size/1024/1024).toFixed(1)+' MB';
+}
+
+function rdArtifactLink(item,taskId,label){
+ if(!item||!item.downloadable||rdValue(item.status)!=='available')return null;
+ const link=el('a','text-button rd-run-evidence',label||'查看证据');
+ link.href='/api/admin/rd/tasks/'+encodeURIComponent(taskId)+'/artifacts/'+encodeURIComponent(item.id);
+ link.target='_blank';
+ link.rel='noopener noreferrer';
+ return link;
+}
+
+function rdRunMetric(label,value){
+ return rdGroup('div','rd-run-metric',el('span','',label),el('strong','',value));
+}
+
+function rdRunExplorer(data,taskId,epoch){
+ const run=data.run||{},counts=run.counts||{};
+ const artifacts=Array.isArray(data.artifacts)?data.artifacts:[];
+ const attempts=Number(counts.attempts)||0,failed=Number(counts.failed_attempts)||0;
+ const eventsLoaded=(Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[]).length;
+ const eventsTotal=Number(counts.events)||eventsLoaded;
+ const wrap=el('section','rd-detail-section rd-run-explorer');
+ const head=el('div','rd-run-head');
+ head.append(
+  rdGroup('div','rd-run-title',el('strong','','运行票根'),rdBadge(run.status)),
+  el('span','rd-run-node','当前节点：'+rdNode(run.current_node))
+ );
+ if(rdState.timelineCanPage)head.append(button('读取更多事件',()=>rdLoadTimeline(epoch),'secondary rd-run-more'));
+ wrap.append(head);
+ const duration=Number(run.duration_seconds)||0;
+ const durationText=duration?rdDuration(duration)||'少于一秒':'—';
+ const metrics=el('div','rd-run-metrics');
+ metrics.append(
+  rdRunMetric('运行时长',durationText),
+  rdRunMetric('尝试',attempts+' 次'+(failed?' · '+failed+' 失败':'')),
+  rdRunMetric('事件',eventsLoaded+' / '+eventsTotal),
+  rdRunMetric('产物',(Number(counts.available_artifacts)||0)+' / '+(Number(counts.artifacts)||0)+' 可用'),
+  rdRunMetric('人工介入',(Number(counts.open_human_tasks)||0)+' 待处理 / '+(Number(counts.human_tasks)||0)+' 总数')
+ );
+ wrap.append(metrics);
+ const failure=run.latest_failure;
+ if(failure){
+  const text=['最近失败：'+rdNode(failure.node),rdValue(failure.error)].filter(Boolean).join(' · ');
+  wrap.append(el('p','rd-run-failure',text));
+ }
+ const artifactById=new Map(artifacts.map(item=>[rdValue(item.id),item]));
+ const events=Array.isArray(rdState.timelineEvents)?rdState.timelineEvents:[];
+ if(events.length){
+  const rows=events.map(event=>{
+   const artifactId=rdValue(event?.payload?.artifact_id);
+   const artifact=artifactId?artifactById.get(artifactId):null;
+   const evidence=rdArtifactLink(artifact,taskId,'证据')||(artifact?rdArtifactLabel(artifact.kind)+' · '+rdArtifactStatus(artifact.status):'—');
+   const summary=rdEventSummary(event)||(artifact?rdArtifactLabel(artifact.kind):'—');
+   return [event.at?timeText(event.at):'—',rdNode(event.node),rdEventLabel(event.kind),summary,evidence];
+  });
+  wrap.append(rdTable('运行流水',['时间','节点','事件','摘要','证据'],rows,'rd-run-table'));
+ }
+ if(artifacts.length){
+  const rows=artifacts.slice().reverse().map(item=>{
+   const action=rdArtifactLink(item,taskId,'下载')||'—';
+   const attempt=item.attempt_id?'#'+rdValue(item.attempt_id).slice(0,8):'—';
+   return [
+    item.created?timeText(item.created):'—',
+    rdNode(item.node||'delivery'),
+    rdArtifactLabel(item.kind),
+    rdArtifactStatus(item.status),
+    rdFormatBytes(item.size),
+    attempt,
+    action
+   ];
+  });
+  wrap.append(rdTable('产物台账',['时间','节点','类型','状态','大小','尝试','操作'],rows,'rd-artifact-table'));
+ }
+ return wrap;
+}
+
 function rdTaskFolds(data,taskId,epoch){
  const task=data.task||{},folds=[];
  const requirements=rdValue(task.requirements),acceptance=rdValue(task.acceptance);
@@ -1164,6 +1267,7 @@ function rdTaskFolds(data,taskId,epoch){
  }
  const attempts=Array.isArray(data.attempts)?data.attempts:[];
  const nodes=Array.isArray(data.nodes)?data.nodes:[];
+ if(data.run)folds.push(rdFold('run','运行视图','· 事件、产物与尝试统一台账',[rdRunExplorer(data,taskId,epoch)],true));
  if(nodes.length){
   const effective=attempts[attempts.length-1]?.config?.effective||{};
   const note=[effective.executor,effective.model].map(rdValue).filter(Boolean).join(' · ');

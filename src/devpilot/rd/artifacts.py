@@ -503,6 +503,20 @@ class ArtifactStore:
         # Unknown states and an unconfirmed exit are deliberately protected.
         return not bool(row["exit_confirmed"])
 
+    @staticmethod
+    def _publish_provenance(
+        db: Any, task_id: str, lease_token: int | None
+    ) -> tuple[str, str | None]:
+        if lease_token is None:
+            return "delivery", None
+        attempt = db.execute(
+            "SELECT id,node FROM rd_attempts WHERE task_id=? AND lease_token=? AND status='running' ORDER BY started DESC LIMIT 1",
+            (task_id, lease_token),
+        ).fetchone()
+        if attempt is None:
+            return "delivery", None
+        return str(attempt["node"]), str(attempt["id"])
+
     def _mark_publish_failed(
         self,
         company: str,
@@ -528,12 +542,14 @@ class ArtifactStore:
                     (_clock(), artifact_id, task_id),
                 ).rowcount
                 if changed:
+                    node, attempt_id = self._publish_provenance(db, task_id, lease_token)
                     self.store._event(
                         db,
                         task_id,
                         "artifact_publish_failed",
                         {"artifact_id": artifact_id, "reason": reason},
-                        node="delivery",
+                        node=node,
+                        attempt_id=attempt_id,
                         lease_token=lease_token,
                     )
                 return bool(changed)
@@ -592,12 +608,16 @@ class ArtifactStore:
                         now,
                     ),
                 )
+                publish_node, publish_attempt_id = self._publish_provenance(
+                    db, task_id, lease_token
+                )
                 self.store._event(
                     db,
                     task_id,
                     "artifact_publish_started",
                     {"artifact_id": artifact_id, "kind": kind},
-                    node="delivery",
+                    node=publish_node,
+                    attempt_id=publish_attempt_id,
                     lease_token=lease_token,
                 )
             task_dir = self._task_scope(company, task_id)
@@ -643,7 +663,8 @@ class ArtifactStore:
                     task_id,
                     "artifact_published",
                     {"artifact_id": artifact_id, "kind": kind, "sha256": digest, "size": size},
-                    node="delivery",
+                    node=publish_node,
+                    attempt_id=publish_attempt_id,
                     lease_token=lease_token,
                 )
             published = True

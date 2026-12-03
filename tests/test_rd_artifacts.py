@@ -149,6 +149,32 @@ def test_publish_checksum_metadata_and_scoped_public_open(tmp_path):
         assert stream.read() == data
 
 
+def test_run_view_links_artifact_events_to_their_running_attempt(tmp_path):
+    store = _store(tmp_path)
+    task = _task(store)
+    artifacts = ArtifactStore(store)
+    _lease(store, task["id"], token=1)
+    attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True, lease_token=1)
+
+    record = artifacts.publish_bytes(COMPANY, task["id"], "cli_transcript", b"trace", lease_token=1)
+    detail = store.task(COMPANY, task["id"])
+
+    artifact = next(item for item in detail["artifacts"] if item["id"] == record["id"])
+    assert artifact["node"] == "validate"
+    assert artifact["attempt_id"] == attempt["id"]
+    publish_events = [
+        event
+        for event in detail["events"]
+        if event["kind"] == "artifact_published"
+        and event["payload"].get("artifact_id") == record["id"]
+    ]
+    assert publish_events[0]["node"] == "validate"
+    assert publish_events[0]["attempt_id"] == attempt["id"]
+    assert detail["run"]["counts"]["running_attempts"] == 1
+    assert detail["run"]["counts"]["artifacts"] == 1
+    assert detail["run"]["counts"]["events"] >= 3
+
+
 def test_checksum_mismatch_does_not_publish_an_available_record(tmp_path):
     store = _store(tmp_path)
     task = _task(store)
