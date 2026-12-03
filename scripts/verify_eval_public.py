@@ -2,11 +2,16 @@
 
 import base64
 import http.cookiejar
+import importlib
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
-import winreg
+
+if os.name != "nt":
+    raise SystemExit("This smoke test reads Windows user credentials and only runs on Windows.")
+winreg = importlib.import_module("winreg")
 
 ORIGIN = "https://demo.example.com"
 

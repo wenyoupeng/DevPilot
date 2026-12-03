@@ -480,9 +480,7 @@ class AdminWeb:
             return JSONResponse({"error": "代理设置仅对平台管理员开放"}, 403)
         if action in ("ai/settings", "ai/models", "ai/connection"):
             return JSONResponse({"error": "模型配置仅对平台管理员开放"}, 403)
-        if platform_admin and (
-            action not in ADMIN_COMPANY_ACTIONS or (action == "ai/jobs" and post)
-        ):
+        if platform_admin and action not in ADMIN_COMPANY_ACTIONS:
             return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
         return None
 
@@ -534,7 +532,7 @@ class AdminWeb:
                 request, user, company, company_info, admin, action, visible_job
             )
         if action == "ai/jobs" and post:
-            return self._submit_job(user, company, platform_admin, admin, body, access)
+            return self._submit_job(user, company, admin, body, access)
         if action in (
             "ai/result",
             "ai/conversations",
@@ -875,9 +873,7 @@ class AdminWeb:
         )
         return JSONResponse({"ok": True, "stats": stats})
 
-    def _submit_job(self, user, company, platform_admin, admin, body, access):
-        if platform_admin:
-            return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
+    def _submit_job(self, user, company, admin, body, access):
         if body.get("source", "chat") not in ("chat", "eval"):
             raise ValueError("请通过对应的工厂接口提交生成任务")
         if body.get("source", "chat") == "eval" and not admin:

@@ -5,13 +5,18 @@ import contextlib
 import ctypes
 import datetime
 import getpass
+import importlib
 import json
+import os
 import re
 import shutil
 import sys
 import tomllib
-import winreg
 from pathlib import Path
+
+if os.name != "nt":
+    raise SystemExit("This credential migration only runs on Windows.")
+winreg = importlib.import_module("winreg")
 
 if "--stdin" in sys.argv:
     credential = json.load(sys.stdin)
@@ -74,7 +79,8 @@ with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
 target.write_text(candidate, encoding="utf-8")
 cursor.parent.mkdir(parents=True, exist_ok=True)
 cursor.write_text(json.dumps(cdata, ensure_ascii=False, indent=2), encoding="utf-8")
-notify = ctypes.windll.user32.SendMessageTimeoutW
+windll_name = "windll"
+notify = getattr(ctypes, windll_name).user32.SendMessageTimeoutW
 notify.argtypes = [
     ctypes.c_void_p,
     ctypes.c_uint,

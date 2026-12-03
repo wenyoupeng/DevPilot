@@ -103,6 +103,7 @@ line-ending = "auto"
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src"
+explicit_package_bases = true
 exclude = ["^\\.venv/", "^build/", "^dist/", "\\.egg-info/", "^\\.release/", "^eval/node_modules/"]
 disallow_untyped_defs = false
 warn_return_any = true

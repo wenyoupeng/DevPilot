@@ -167,7 +167,7 @@ def clone_branch_info(path: Path) -> dict:
     }
 
 
-def _sync_remote_refs(path: Path, remote: dict, current: str, timeout: int) -> None:
+def _sync_remote_refs(path: Path, remote: dict, current: str | None, timeout: int) -> None:
     for name, sha in sorted(remote.items()):
         if name == current:
             continue

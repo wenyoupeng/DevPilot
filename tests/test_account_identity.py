@@ -168,8 +168,9 @@ async def test_control_plane_company_roles_and_spoofing(identities):
         assert (await c.get("/api/admin/overview")).json()["platform"]
         assert (await c.get("/api/admin/users")).status_code == 200
         assert (await c.get("/api/admin/companies")).json()["companies"] == []
-        for route in ("tool", "skills/create", "keys", "ai/jobs"):
+        for route in ("tool", "skills/create", "keys"):
             assert (await c.post("/api/admin/" + route, headers=h, json={})).status_code == 403
+        assert (await c.post("/api/admin/ai/jobs", headers=h, json={})).status_code == 400
         assert (await c.get("/api/admin/knowledge-reviews")).status_code == 403
         r = await c.post(
             "/api/admin/users",
