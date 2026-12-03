@@ -16,6 +16,8 @@ from datetime import datetime, timedelta, timezone, tzinfo
 
 from jsonschema import ValidationError, validate
 
+from devpilot.agents.runtime import ToolDispatcher, ToolExecutionResult
+
 try:
     from zoneinfo import ZoneInfo
 
@@ -247,7 +249,7 @@ def _shape(name, result, limit):
     return result
 
 
-class ToolExecutor:
+class ToolExecutor(ToolDispatcher):
     """Whitelist dispatch over the two read-only knowledge tools.
 
     Backends are callables search(query=.., limit=.., project=.., doc_type=..)
@@ -265,16 +267,22 @@ class ToolExecutor:
             self.backends["kb_read"] = read
         self.retries, self.sleep = retries, sleep
 
-    def dispatch(self, name, arguments, limit=DEFAULT_BUDGET["tool_result_chars"]):
-        """Returns (payload_for_model, status, sanitized_args, error_code)."""
+    def dispatch(
+        self, name: str, arguments, limit: int = DEFAULT_BUDGET["tool_result_chars"]
+    ) -> ToolExecutionResult:
+        """Validate and execute one tool call through the shared runtime port."""
         if name not in TOOL_NAMES:
-            return _error("unknown_tool", "工具不在白名单内"), "rejected", {}, "unknown_tool"
+            return ToolExecutionResult(
+                _error("unknown_tool", "工具不在白名单内"), "rejected", {}, "unknown_tool"
+            )
         backend = self.backends.get(name)
         if backend is None:
-            return _error("unavailable", "该工具未配置"), "error", {}, "unavailable"
+            return ToolExecutionResult(
+                _error("unavailable", "该工具未配置"), "error", {}, "unavailable"
+            )
         args, invalid = _arguments(name, arguments)
         if invalid is not None:
-            return invalid, "error", {}, "invalid_arguments"
+            return ToolExecutionResult(invalid, "error", {}, "invalid_arguments")
         for attempt in range(self.retries + 1):
             try:
                 result = backend(**args)
@@ -283,8 +291,9 @@ class ToolExecutor:
                 if code == "unavailable" and attempt < self.retries:
                     self.sleep(1)
                     continue
-                return payload, "error", args, code
-            return _shape(name, result, limit), "ok", args, None
+                return ToolExecutionResult(payload, "error", args, code)
+            return ToolExecutionResult(_shape(name, result, limit), "ok", args, None)
+        raise RuntimeError("工具重试次数配置无效")
 
 
 class _Evidence:
@@ -642,8 +651,12 @@ def _dispatch_calls(
         seq += 1
         calls += 1
         started = time.monotonic()
-        payload, status, args, code = tools.dispatch(
-            call["name"], call["arguments"], budget["tool_result_chars"]
+        execution = tools.dispatch(call["name"], call["arguments"], budget["tool_result_chars"])
+        payload, status, args, code = (
+            execution.payload,
+            execution.status,
+            execution.arguments,
+            execution.error_code,
         )
         entry = {
             "seq": seq,
@@ -692,7 +705,7 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
     job: {'id', 'question', 'context'} — identity/company are resolved by the
     caller-side tool backends, never from model arguments.
     call_turn(messages, tools, response_format, stage) -> {'content','tool_calls','finish_reason',...}
-    tools: ToolExecutor
+    tools: a ToolDispatcher implementation
     """
     budget = dict(DEFAULT_BUDGET, **(budget or {}))
     question = job.get("question") or ""

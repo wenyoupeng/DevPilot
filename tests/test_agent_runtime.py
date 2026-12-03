@@ -1,4 +1,10 @@
-from devpilot.agents.runtime import ExecutionContext, NodePause, NodeResult, SavedExecution
+from devpilot.agents.runtime import (
+    ExecutionContext,
+    NodePause,
+    NodeResult,
+    SavedExecution,
+    ToolExecutionResult,
+)
 from devpilot.rd import worker as rd_worker
 
 
@@ -15,3 +21,15 @@ def test_node_pause_carries_sanitized_human_gate_metadata():
     assert result.pause_kind == "tool_approval"
     assert result.evidence == {"tool": "npm", "reason": "不在白名单内"}
     assert not SavedExecution(checkpointed=True, stopped=False).stopped
+
+
+def test_tool_execution_result_is_explicit_runtime_contract():
+    result = ToolExecutionResult(
+        payload={"error": {"code": "unknown_tool"}},
+        status="rejected",
+        arguments={},
+        error_code="unknown_tool",
+    )
+    assert result.status == "rejected"
+    assert result.error_code == "unknown_tool"
+    assert result.arguments == {}
