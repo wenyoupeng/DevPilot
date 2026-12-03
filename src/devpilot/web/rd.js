@@ -216,7 +216,7 @@ function rdRouteStations(){
  if(requirement.enabled){
   stations.push(
    {key:'repository',name:'绑仓库',short:'仓库',done:requirement.repositories.length>0,status:requirement.repositories.length?requirement.repositories.length+' 个仓库':'未绑定'},
-   {key:'profile',name:'建画像',short:'画像',done:confirmed>0,status:'已确认 '+confirmed+'/'+profileTotal},
+   {key:'profile',name:'确认画像',short:'画像',done:confirmed>0,status:'已确认 '+confirmed+'/'+profileTotal},
   );
  }
  stations.push({key:'assign',name:'派第一个活',short:'派活',done:tasks>0,status:tasks?tasks+' 个历史任务':'未派活'});
@@ -240,6 +240,7 @@ async function rdLoadRouteExtras(epoch){
 async function rdReloadOfficeData(epoch){
  rdState?.loadErrorHost?.replaceChildren();
  await Promise.all([rdLoadOptions(epoch),rdLoadEmployees(epoch),rdLoadRouteExtras(epoch)]);
+ rdQueueMissingProfileAnalysis(epoch);
 }
 
 async function rdReloadOffice(){
@@ -310,11 +311,14 @@ function rdRouteTicketSpec(key){
   reason:'绑定仓库后，产品组才能把需求交给研发同事。',
   actions:[{label:'绑定仓库',onClick:btn=>rdOpenRequirements(btn)}]
  };
- if(key==='profile')return{
-  station:'画像',title:'还没有确认的项目画像',
-  reason:'AI 会阅读仓库资料起草画像，你核对确认后，需求归属判断就会启用。',
-  actions:[{label:'去让 AI 分析',onClick:()=>rdGoProjectMap(rdEpoch)}]
- };
+ if(key==='profile'){
+  const running=rdState?.profileAutomation?.running===true;
+  return{
+   station:'画像',title:running?'AI 正在自动建立项目画像':'项目画像等待确认',
+   reason:running?'系统正在阅读仓库资料并起草画像，不需要你手写；完成后核对确认即可。':'AI 会阅读仓库资料自动起草画像，不需要你手写；核对确认后，需求归属判断就会启用。',
+   actions:[{label:running?'查看分析进度':'查看项目地图',onClick:()=>rdGoProjectMap(rdEpoch)}]
+  };
+ }
  if(key==='assign')return{
   station:'派活',title:'还没有派过活',
   reason:'点一位同事，写下需求和验收条件就能开工。',
@@ -1513,7 +1517,8 @@ async function renderRDOffice(root){
   employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,timelinePaged:false,
   taskRaw:'',taskReadAt:null,taskStamp:null,openSections:new Set(),closedSections:new Set(),flowOutputs:{},pollTimer:null,polling:false,pollTick:0,
   floor:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null,taskPrefill:null,
-  requirementsData:null,profilesData:null,changesData:null,routeHost:null,reminderHost:null,loadErrorHost:null,requirementsButton:null,routeAnimated:false};
+  requirementsData:null,profilesData:null,changesData:null,routeHost:null,reminderHost:null,loadErrorHost:null,requirementsButton:null,routeAnimated:false,
+  profileAutomation:null,profileAutomationNode:null,profileAnalysisAttempts:new Set()};
  root.classList.add('rd-root');
  const readAt=el('span','muted studio-readat','尚未读取');rdState.readAtNode=readAt;
  const refresh=button('重新读取',rdReloadOffice,'secondary');
@@ -1624,6 +1629,100 @@ async function renderRDSettings(root){
 
 const RD_INTAKE_KINDS={FEATURE:'新功能',CHANGE:'功能调整',BUG:'缺陷修复',QUESTION:'咨询',NEW_PROJECT:'需要新立项'};
 const RD_RUN_CATEGORY={CODE_DEFECT:'代码缺陷',SPEC_GAP:'规格缺口',FLAKY:'验收不稳定',INFRA_ERROR:'基础设施'};
+const RD_PROFILE_KEYS=[['positioning','定位'],['capabilities','能做什么'],['boundaries','不做什么'],['relations','项目衔接']];
+
+function rdProfilePreviewField(label,value){
+ const item=rdGroup('div','rd-profile-preview-field',el('h4','',label));
+ const text=rdValue(value);
+ item.append(text.trim()?el('pre','rd-profile-preview-text',text):el('p','faint','暂无内容'));
+ return item;
+}
+
+function rdProfileAutomationText(){
+ const auto=rdState?.profileAutomation;
+ if(!auto)return '';
+ if(auto.running)return 'AI 正在自动分析 '+(auto.current||1)+'/'+auto.total+'：'+(auto.name||'项目');
+ const parts=[];
+ if(auto.saved)parts.push('已起草 '+auto.saved+' 个画像');
+ if(auto.thin)parts.push(auto.thin+' 个仓库资料不足');
+ if(auto.failed)parts.push(auto.failed+' 个分析失败');
+ return parts.length?'AI 自动分析完成：'+parts.join('，'):'';
+}
+
+function rdUpdateProfileAutomation(){
+ const node=rdState?.profileAutomationNode;
+ if(node)node.textContent=rdProfileAutomationText();
+}
+
+function rdRememberProfile(profile){
+ const list=Array.isArray(rdState?.profilesData?.profiles)?rdState.profilesData.profiles:[];
+ const index=list.findIndex(item=>item.project_id===profile.project_id);
+ if(index>=0)list[index]=profile;
+ else list.push(profile);
+ if(rdState?.profilesData)rdState.profilesData.profiles=list;
+ rdRenderJourney();
+}
+
+function rdReplaceProfileCard(profile,reload){
+ rdRememberProfile(profile);
+ const host=rdState?.groupPanel;
+ const current=host?Array.from(host.querySelectorAll('.rd-profile-card[data-project-id]')).find(item=>item.dataset.projectId===profile.project_id):null;
+ if(current)current.replaceWith(rdProfileCard(profile,reload));
+}
+
+function rdStartProfileAutomation(items,epoch,reload){
+ if(!rdState||rdState.profileAutomation?.running)return;
+ const queue=(items||[]).map(item=>({id:rdProjectId(item),name:rdProjectName(item)||rdProjectId(item)}))
+  .filter(item=>item.id&&!rdState.profileAnalysisAttempts.has(item.id));
+ if(!queue.length)return;
+ rdState.profileAutomation={running:true,total:queue.length,current:0,saved:0,thin:0,failed:0,name:''};
+ const run=async()=>{
+  for(const [index,item] of queue.entries()){
+   if(!rdAlive(epoch)||!rdState.profileAutomation)return;
+   const auto=rdState.profileAutomation;
+   auto.current=index+1;auto.name=item.name;rdUpdateProfileAutomation();
+   try{
+    const data=await api('rd/profiles/'+encodeURIComponent(item.id)+'/draft',{});
+    const generated=data.draft||{};
+    if(!RD_PROFILE_KEYS.some(([key])=>rdValue(generated[key]).trim())){
+     auto.thin+=1;rdState.profileAnalysisAttempts.add(item.id);rdUpdateProfileAutomation();continue;
+    }
+    const saved=await api('rd/profiles/'+encodeURIComponent(item.id),{
+     version:0,confirm:false,
+     positioning:generated.positioning||'',capabilities:generated.capabilities||'',
+     boundaries:generated.boundaries||'',relations:generated.relations||''
+    });
+    auto.saved+=1;rdState.profileAnalysisAttempts.add(item.id);
+    if(saved.profile)rdReplaceProfileCard(saved.profile,reload);
+   }catch(err){
+    auto.failed+=1;rdState.profileAnalysisAttempts.add(item.id);
+   }
+   rdUpdateProfileAutomation();
+  }
+  if(!rdAlive(epoch)||!rdState.profileAutomation)return;
+  const auto=rdState.profileAutomation;
+  auto.running=false;auto.name='';rdUpdateProfileAutomation();rdRenderJourney();
+  const parts=[];
+  if(auto.saved)parts.push('已起草 '+auto.saved+' 个，请核对确认');
+  if(auto.thin)parts.push(auto.thin+' 个仓库资料不足');
+  if(auto.failed)parts.push(auto.failed+' 个分析失败');
+  toast('AI 自动分析完成'+(parts.length?'：'+parts.join('，'):''));
+ };
+ run().catch(()=>{
+  if(!rdAlive(epoch)||!rdState.profileAutomation)return;
+  rdState.profileAutomation.running=false;rdUpdateProfileAutomation();rdRenderJourney();
+ });
+}
+
+function rdQueueMissingProfileAnalysis(epoch){
+ if(!rdState||!rdRequirementInfo().enabled)return;
+ const profiles=Array.isArray(rdState.profilesData?.profiles)?rdState.profilesData.profiles:[];
+ const profiled=new Set(profiles.map(item=>item.project_id));
+ const missing=(rdState.projects||[]).filter(item=>rdProjectId(item)&&!profiled.has(rdProjectId(item)));
+ const analyzable=missing.filter(item=>rdProjectRepositoryBound(rdProjectId(item)));
+ rdStartProfileAutomation(analyzable,epoch,()=>rdStudioGroup('product',epoch));
+}
+
 
 async function rdStudioGroup(group,epoch){
  if(!rdAlive(epoch))return;rdState.group=group;
@@ -1643,14 +1742,15 @@ async function rdStudioGroup(group,epoch){
 function rdProfileCard(profile,reload){
  const stale=profile.stale,confirmed=profile.status==='confirmed',missing=profile.missing===true;
  const needsRepository=missing&&!rdProjectRepositoryBound(profile.project_id);
- const keys=[['positioning','定位'],['capabilities','能做什么'],['boundaries','不做什么'],['relations','项目衔接']];
+ const keys=RD_PROFILE_KEYS;
  const head=rdGroup('div','rd-profile-head',el('strong','',profile.project_name||profile.project_id),
   missing?badge('未建立','warn'):badge(confirmed?'已确认':'草稿',confirmed?'board':'gray'),!missing&&stale?badge('已过期','warn'):null);
  const card=rdGroup('div','rd-profile-card',head);
+ card.dataset.projectId=profile.project_id;
  const fields={};
  for(const[key,label]of keys)fields[key]=rdControl(label,'profile-'+key,profile[key]||'',{multiline:true,rows:key==='positioning'?2:4});
  const fillFields=(values={})=>{for(const[key]of keys)fields[key].control.value=rdValue(values[key]);};
- const hint=el('p','muted',missing?'首次保存即建立画像，确认后归属判断才会启用。':'画像对应提交 '+(profile.based_on_sha||'').slice(0,12)+' · 版本 '+profile.version+(stale?' · 仓库已有新提交':''));
+ const hint=el('p','muted',missing?'草稿保存后仍需核对确认，确认后归属判断才会启用。':'画像对应提交 '+(profile.based_on_sha||'').slice(0,12)+' · 版本 '+profile.version+(stale?' · 仓库已有新提交':''));
  const saveBody=(values,confirm)=>{
   const body={version:profile.version,confirm};
   for(const[key]of keys)body[key]=rdValue(values[key]);
@@ -1679,17 +1779,16 @@ function rdProfileCard(profile,reload){
  if(missing){
   if(needsRepository){
    form.hidden=false;
-   card.append(el('p','rd-profile-positioning','尚未建立画像。生成草稿需要先绑定仓库；绑定后回到这里让 AI 起草，核对后确认。'),form);
+   card.append(el('p','rd-profile-positioning','尚未建立画像。先绑定仓库，之后 AI 会自动起草；你只需核对确认。'),form);
    return card;
   }
   const aiPanel=el('div','rd-profile-ai');
-  const introText='还没有画像。AI 会阅读仓库的 README、依赖清单和文档，起草项目定位与能力，你只需要核对确认。';
+  const automationActive=rdState?.profileAutomation?.running===true;
+  const attempted=rdState?.profileAnalysisAttempts?.has(profile.project_id)===true;
+  const introText=automationActive?'AI 正在自动阅读仓库的 README、依赖清单和文档，起草项目定位与能力；完成后你只需要核对确认。':
+   attempted?'自动分析没有形成可确认的画像。可以补充 README 后重新分析，或手动调整。':
+   'AI 会自动阅读仓库的 README、依赖清单和文档，起草项目定位与能力；你只需要核对确认。';
   const intro=el('p','rd-profile-positioning',introText);
-  const previewField=(label,value)=>{
-   const item=rdGroup('div','rd-profile-preview-field',el('h4','',label));
-   item.append(value.trim()?el('pre','rd-profile-preview-text',value):el('p','faint','AI 没找到依据，留空'));
-   return item;
-  };
   const showForm=(values={})=>{fillFields(values);form.hidden=false;form.scrollIntoView({block:'nearest',behavior:studioReduced()?'auto':'smooth'});};
   const runAnalyze=async()=>{
    const busy=el('button','primary','AI 正在阅读仓库…');busy.type='button';busy.disabled=true;
@@ -1710,7 +1809,7 @@ function rdProfileCard(profile,reload){
      return;
     }
     intro.textContent='AI 已根据仓库资料起草如下内容，核对无误后确认即可。';
-    const preview=rdGroup('div','rd-profile-preview',...keys.map(([key,label])=>previewField(label,values[key])));
+    const preview=rdGroup('div','rd-profile-preview',...keys.map(([key,label])=>rdProfilePreviewField(label,values[key])));
     const confirmDraft=button('确认画像',saveGenerated(values,true),'primary');
     const editDraft=button('修改后确认',()=>showForm(values),'secondary');
     const again=button('重新分析',()=>runAnalyze(),'text-button');
@@ -1719,15 +1818,15 @@ function rdProfileCard(profile,reload){
     aiPanel.replaceChildren(el('p','error',err.message||'AI 分析失败'),button('重新分析',()=>runAnalyze(),'secondary'));
    }
   };
-  const start=button('AI 分析项目',()=>runAnalyze(),'primary');
+  const start=button(automationActive?'AI 自动分析中…':(attempted?'AI 重新分析':'AI 分析项目'),()=>runAnalyze(),'primary');
+  start.disabled=automationActive;
   aiPanel.append(start);
   card.append(intro,aiPanel,form);
   return card;
  }
 
- const positioning=el('p','rd-profile-positioning',profile.positioning||'尚未填写定位');
- const capabilities=el('pre','rd-profile-capabilities',profile.capabilities||'');
- card.append(positioning,capabilities);
+ const preview=rdGroup('div','rd-profile-preview',...keys.map(([key,label])=>rdProfilePreviewField(label,profile[key])));
+ card.append(preview);
  const topActions=rdGroup('div','rd-profile-top-actions');
  const toggle=button('编辑画像',()=>{form.hidden=!form.hidden;},'secondary');
  topActions.append(toggle);
@@ -1763,8 +1862,10 @@ function rdIntakePanel(epoch,reload){
    const data=await api('rd/requirements/intake',{text:input.control.value});
    if(!rdAlive(epoch))return;
    if(!data.intake){
-    const build=button('去建画像',()=>rdGoProjectMap(epoch),'primary');
-    result.replaceChildren(el('p','guide',data.message||'尚无已确认的项目画像。'),rdGroup('div','actions',build));return;
+    const autoActive=rdState?.profileAutomation?.running===true;
+    const build=button(autoActive?'查看分析进度':'查看项目地图',()=>rdGoProjectMap(epoch),'primary');
+    const message=autoActive?'AI 正在自动建立项目画像，完成后只需核对确认。':'AI 会自动起草项目画像；打开项目地图核对确认后，归属判断就会启用。';
+    result.replaceChildren(el('p','guide',message),rdGroup('div','actions',build));return;
    }
    const intake=data.intake;
    const rows=[rdGroup('div','rd-intake-verdict',badge(RD_INTAKE_KINDS[intake.kind]||intake.kind,'board'),
@@ -1821,34 +1922,15 @@ async function rdRenderProduct(panel,epoch){
  const missing=(rdState.projects||[]).filter(item=>rdProjectId(item)&&!profiled.has(rdProjectId(item)));
  const mapTitle=el('h3','','项目地图');
  const mapHead=rdGroup('div','rd-profile-map-head',mapTitle);
- const analyzable=missing.filter(item=>rdProjectRepositoryBound(rdProjectId(item)));
- if(analyzable.length>=2){
-  const progress=el('span','muted rd-profile-bulk-progress');
-  const analyzeAll=async()=>{
-   let succeeded=0,failed=0,thin=0;
-   for(const[index,item]of analyzable.entries()){
-    const projectId=rdProjectId(item),name=rdProjectName(item)||projectId;
-    progress.textContent='正在分析 '+(index+1)+'/'+analyzable.length+'：'+name;
-    try{
-     const data=await api('rd/profiles/'+encodeURIComponent(projectId)+'/draft',{});
-     const generated=data.draft||{};
-     if(!['positioning','capabilities','boundaries','relations'].some(key=>rdValue(generated[key]).trim())){thin+=1;continue;}
-     await api('rd/profiles/'+encodeURIComponent(projectId),{
-      version:0,confirm:false,
-      positioning:generated.positioning||'',capabilities:generated.capabilities||'',
-      boundaries:generated.boundaries||'',relations:generated.relations||''
-     });
-     succeeded+=1;
-    }catch(err){failed+=1;}
-   }
-   toast('AI 分析完成：成功 '+succeeded+' 个'+(thin?'，'+thin+' 个资料太少未保存':'')+(failed?'，失败 '+failed+' 个':''));
-   await reload();
-  };
-  const analyzeButton=button('AI 分析全部项目（'+analyzable.length+' 个）',analyzeAll,'primary');
-  mapHead.append(rdGroup('div','rd-profile-map-actions',analyzeButton,progress));
- }
+ rdQueueMissingProfileAnalysis(epoch);
+ const automationText=rdProfileAutomationText();
+ if(automationText){
+  const progress=el('span','muted rd-profile-bulk-progress',automationText);
+  rdState.profileAutomationNode=progress;
+  mapHead.append(rdGroup('div','rd-profile-map-actions',progress));
+ }else rdState.profileAutomationNode=null;
  parts.push(mapHead);
- if(!profiles.length&&!missing.length)parts.push(el('p','empty','还没有项目画像。先登记仓库，回到这里用「AI 分析」起草，确认后归属判断才会启用。'));
+ if(!profiles.length&&!missing.length)parts.push(el('p','empty','还没有项目画像。登记并绑定仓库后，AI 会自动起草；你只需核对确认。'));
  else{
   const cards=profiles.map(item=>rdProfileCard(item,reload));
   for(const item of missing){

@@ -419,7 +419,7 @@
 .rd-intake{margin-bottom:1rem;}
 .rd-intake-result{margin-top:.75rem;display:grid;gap:.5rem;}
 .rd-intake-verdict{display:flex;gap:.5rem;align-items:center;}
-.rd-profile-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:1rem;}
+.rd-profile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem;}
 .rd-profile-card{border:1px solid var(--line,#d0d0d0);border-radius:.75rem;padding:1rem;display:grid;gap:.5rem;align-content:start;}
 .rd-profile-head{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;}
 .rd-profile-positioning{margin:0;}
@@ -427,18 +427,18 @@
 .rd-profile-gate{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border:1px solid var(--line-soft);border-radius:6px;background:#FBF8EE}
 .rd-profile-gate .guide{margin:0;font-size:11px}
 .rd-profile-gate .primary{min-height:32px;padding:6px 11px;font-size:11px;flex:0 0 auto}
-.rd-profile-map-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:1.25rem}
+.rd-profile-map-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:1.25rem;flex-wrap:wrap}
 .rd-profile-map-head h3{margin:0}
 .rd-profile-map-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .rd-profile-bulk-progress{font-size:11px}
 .rd-profile-top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rd-profile-ai{display:grid;gap:9px;justify-items:start}
 .rd-profile-ai-note{margin:0;font-size:11px}
-.rd-profile-preview{display:grid;gap:10px;width:100%;padding:11px;border:1px solid var(--line-soft);border-radius:7px;background:#FBF8EE}
+.rd-profile-preview{display:grid;gap:10px;width:100%;box-sizing:border-box;padding:11px;border:1px solid var(--line-soft);border-radius:7px;background:#FBF8EE}
 .rd-profile-preview-field{display:grid;gap:4px}
 .rd-profile-preview-field h4{margin:0;font-size:11px;font-weight:650;color:var(--muted)}
 .rd-profile-preview-field p{margin:0;font-size:12px}
-.rd-profile-preview-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 ui-monospace,Consolas,monospace;color:var(--ink)}
+.rd-profile-preview-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
 .rd-profile-card .rd-blocker{margin-top:2px}
 .rd-profile-edit{display:grid;gap:.5rem;border-top:1px solid var(--line,#d0d0d0);padding-top:.75rem;}
 .rd-change-list{display:grid;gap:.75rem;margin-bottom:1rem;}

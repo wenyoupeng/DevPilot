@@ -471,7 +471,7 @@ def _intake_api(auth, store, requirements, company, actor, body):
         return JSONResponse(
             {
                 "intake": None,
-                "message": "尚无已确认的项目画像，请先确认画像或直接手动选择项目",
+                "message": "尚无已确认的项目画像；项目地图会自动起草画像，确认后即可启用归属判断",
             }
         )
     return JSONResponse(
