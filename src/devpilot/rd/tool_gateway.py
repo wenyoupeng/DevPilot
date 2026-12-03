@@ -207,19 +207,19 @@ def _blocked_reason(uses: list[tuple[str, list[str]]]) -> str | None:
     return None
 
 
-def _approval_operation(uses: list[tuple[str, list[str]]]) -> tuple[str, str] | None:
+def _approval_operation(uses: list[tuple[str, list[str]]]) -> tuple[str, str, str] | None:
     for executable, tokens in uses:
         arguments = _real_arguments(tokens)
         if executable == "npm":
             if arguments & {"install", "i"}:
-                return "npm:install", "依赖安装会改变环境并可能访问网络，需要人工审批"
+                return "npm:install", "依赖安装会改变环境并可能访问网络，需要人工审批", "npm"
             if arguments & {"exec", "dlx"}:
-                return "npm:exec", "远程包执行会改变环境并可能访问网络，需要人工审批"
+                return "npm:exec", "远程包执行会改变环境并可能访问网络，需要人工审批", "npm"
         if executable == "dotnet":
             if "restore" in arguments:
-                return "dotnet:restore", "依赖恢复会改变环境并可能访问网络，需要人工审批"
+                return "dotnet:restore", "依赖恢复会改变环境并可能访问网络，需要人工审批", "dotnet"
             if arguments & {"add", "remove"}:
-                return "dotnet:project-change", "项目引用变更需要人工审批"
+                return "dotnet:project-change", "项目引用变更需要人工审批", "dotnet"
     return None
 
 
@@ -253,12 +253,12 @@ class ToolGateway:
         approval = _approval_operation(uses)
         operation = approval[0] if approval else ""
         missing = sorted({executable for executable, _ in uses if executable not in self.allowed})
+        approval_tool = approval[2] if approval else ""
         if missing:
-            return ToolDecision(
-                "human", missing[0], "execute", "命令工具不在当前任务白名单内", operation
-            )
+            tool = approval_tool if approval_tool in missing else missing[0]
+            return ToolDecision("human", tool, "execute", "命令工具不在当前任务白名单内", operation)
         if approval is not None and operation not in self.approved_operations:
-            return ToolDecision("human", uses[0][0], "execute", approval[1], operation)
+            return ToolDecision("human", approval_tool, "execute", approval[1], operation)
         return ToolDecision("allow", uses[0][0], "execute", "命令工具在当前任务白名单内", operation)
 
     def remember_acp_tool(self, update: dict[str, Any]) -> None:

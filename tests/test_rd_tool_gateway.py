@@ -42,6 +42,20 @@ def test_gateway_requires_explicit_operation_approval_once():
     assert approved.action == "allow"
 
 
+def test_compound_command_reports_tool_that_owns_operation():
+    result = decision("git status && npm install", tools=["git"])
+    assert result.action == "human"
+    assert result.tool == "npm"
+    assert result.operation == "npm:install"
+
+
+def test_operation_owner_is_reported_even_when_tool_is_already_allowed():
+    result = decision("git status && npm install", tools=["git", "npm"])
+    assert result.action == "human"
+    assert result.tool == "npm"
+    assert result.reason.startswith("依赖安装")
+
+
 def test_gateway_fail_closed_for_unparseable_or_dynamic_shell():
     for command in (
         "python -m pytest &&",
