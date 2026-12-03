@@ -1605,7 +1605,7 @@ async function renderDigitalStudio(root){
  if(session?.user?.role==='guest')return renderGuestRD(root);
  if(allowedViews().includes('rd'))await renderRDOffice(root);
  else root.append(rdBlocker({
-  title:'研发组只在个人项目空间开放',
+  title:'研发组只在个人研发空间开放',
   reason:'当前账号属于「'+rdValue(session?.user?.company||currentCompany||'未绑定公司')+'」。研发组开放给「'+rdValue(session?.rd_company||'personal')+'」的负责人，公司绑定不能切换，请换用该空间的负责人账号登录。',
   actions:[{label:'换个账号登录',onClick:()=>$('#logout').click()}]
  }));

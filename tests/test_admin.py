@@ -4,7 +4,10 @@ import json
 import httpx
 import pytest
 
+from conftest import accounts
 from test_http import headers
+
+__all__ = ["accounts"]
 
 PASS = "Synthetic-QA-password-2026"
 ORIGIN = "https://demo.example.com"
@@ -12,20 +15,6 @@ ORIGIN = "https://demo.example.com"
 
 def basic(username="qa_admin", password=PASS):
     return "Basic " + base64.b64encode((username + ":" + password).encode()).decode()
-
-
-@pytest.fixture
-def accounts(service, monkeypatch):
-    monkeypatch.delenv("KB_LEGACY_BEARER", raising=False)
-    pid = service.store.create_user("qa_platform", PASS, "admin")
-    actor = service.store.identity(pid)
-    a = service.store.create_user("qa_admin", PASS, "owner", "acme-travel", actor)
-    b = service.store.create_user("qa_viewer", PASS, "viewer", "acme-travel", actor)
-    from test_http import TOKENS
-
-    TOKENS["read-token"] = service.store.create_key(service.store.identity(b), "read")["token"]
-    TOKENS["write-token"] = service.store.create_key(service.store.identity(a), "write")["token"]
-    return service, a, b
 
 
 async def login(c, username="qa_admin", password=PASS):
@@ -277,7 +266,7 @@ def test_index_scripts_allowed_by_asset_whitelist():
     )
     allowed = set(
         re.findall(
-            r"'([\w.-]+\.(?:js|css|png|svg))'",
+            r"""['"]([\w.-]+\.(?:js|css|png|svg))['"]""",
             (pkg / "api" / "admin.py").read_text(encoding="utf-8"),
         )
     )

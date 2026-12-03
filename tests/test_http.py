@@ -1,43 +1,13 @@
-import hashlib
-import importlib
 import json
-import sys
 
 import httpx
 import pytest
 
+from conftest import service
+
+__all__ = ["service"]
+
 TOKENS: dict[str, str] = {}
-
-
-@pytest.fixture
-def service(tmp_path, monkeypatch):
-    TOKENS.clear()
-    root = tmp_path / "notes"
-    root.mkdir()
-    inbox = tmp_path / "inbox"
-    inbox.mkdir()
-    (inbox / "acme-travel").mkdir()
-    (root / "00-知识库首页.md").write_text("knowledge example")
-    (root / "test.md").write_text("unregistered root note")
-    auth = tmp_path / "auth.json"
-    auth.write_text(
-        json.dumps(
-            {
-                "credentials": [
-                    {"sha256": hashlib.sha256(b"read-token").hexdigest(), "role": "read"},
-                    {"sha256": hashlib.sha256(b"write-token").hexdigest(), "role": "write"},
-                ]
-            }
-        )
-    )
-    monkeypatch.setenv("KB_ROOT", str(root))
-    monkeypatch.setenv("KB_INBOX", str(inbox))
-    monkeypatch.setenv("KB_STATE", str(tmp_path / "state"))
-    monkeypatch.setenv("KB_AI_QUEUE", str(tmp_path / "queue"))
-    monkeypatch.setenv("KB_AUTH_FILE", str(auth))
-    monkeypatch.setenv("KB_LEGACY_BEARER", "1")
-    sys.modules.pop("devpilot.api.server", None)
-    return importlib.import_module("devpilot.api.server")
 
 
 def headers(token="read-token"):
