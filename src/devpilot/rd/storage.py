@@ -1278,8 +1278,38 @@ class RdStore:
         artifact_rows = db.execute(
             "SELECT * FROM rd_artifacts WHERE task_id=? ORDER BY created,id", (row["id"],)
         ).fetchall()
-        artifacts = [
-            {
+        artifact_refs: dict[str, dict[str, Any]] = {}
+        for event in db.execute(
+            """
+            SELECT seq,node,attempt_id,kind,payload_json FROM rd_events
+            WHERE task_id=? AND kind IN (
+                'artifact_publish_started','artifact_published','artifact_publish_failed',
+                'artifact_publish_recovered','artifact_expired','artifact_expiry_scheduled',
+                'artifact_delete_failed'
+            )
+            ORDER BY seq
+            """,
+            (row["id"],),
+        ).fetchall():
+            artifact_id = _loads(event["payload_json"], {}).get("artifact_id")
+            if not isinstance(artifact_id, str) or not artifact_id:
+                continue
+            rank = 2 if event["kind"] in {"artifact_published", "artifact_publish_recovered"} else 1
+            current = artifact_refs.get(artifact_id)
+            if (
+                current is None
+                or rank > current["rank"]
+                or (rank == current["rank"] and event["seq"] > current["event_seq"])
+            ):
+                artifact_refs[artifact_id] = {
+                    "rank": rank,
+                    "event_seq": event["seq"],
+                    "node": event["node"],
+                    "attempt_id": event["attempt_id"],
+                }
+        artifacts = []
+        for artifact in artifact_rows:
+            item = {
                 "id": artifact["id"],
                 "task_id": artifact["task_id"],
                 "kind": artifact["kind"],
@@ -1291,8 +1321,12 @@ class RdStore:
                 "created": artifact["created"],
                 "updated": artifact["updated"],
             }
-            for artifact in artifact_rows
-        ]
+            ref = artifact_refs.get(artifact["id"])
+            if ref is not None:
+                item["node"] = ref["node"]
+                item["attempt_id"] = ref["attempt_id"]
+                item["event_seq"] = ref["event_seq"]
+            artifacts.append(item)
         events = db.execute(
             "SELECT * FROM rd_events WHERE task_id=? ORDER BY seq LIMIT 50", (row["id"],)
         ).fetchall()
@@ -1309,9 +1343,60 @@ class RdStore:
             }
             for event in events
         ]
+        event_total, last_event_at = db.execute(
+            "SELECT COUNT(*),COALESCE(MAX(at),0) FROM rd_events WHERE task_id=?", (row["id"],)
+        ).fetchone()
+        started_values = [
+            attempt["started"] for attempt in attempts if attempt["started"] is not None
+        ]
+        finished_values = [
+            attempt["finished"] for attempt in attempts if attempt["finished"] is not None
+        ]
+        started = min(started_values) if started_values else row["created"]
+        terminal = row["status"] in {"succeeded", "failed", "cancelled"}
+        end = max(finished_values) if terminal and finished_values else _now()
+        failed_attempt = next(
+            (attempt for attempt in reversed(attempts) if attempt["status"] == "failed"), None
+        )
+        run = {
+            "status": row["status"],
+            "current_node": row["current_node"],
+            "started": started,
+            "last_event_at": last_event_at or None,
+            "duration_seconds": round(max(0.0, end - started), 3),
+            "counts": {
+                "nodes": len(nodes),
+                "completed_nodes": sum(
+                    1 for node in nodes if node["status"] in {"succeeded", "skipped"}
+                ),
+                "attempts": len(attempts),
+                "running_attempts": sum(
+                    1 for attempt in attempts if attempt["status"] == "running"
+                ),
+                "failed_attempts": sum(1 for attempt in attempts if attempt["status"] == "failed"),
+                "events": int(event_total),
+                "artifacts": len(artifacts),
+                "available_artifacts": sum(
+                    1 for artifact in artifacts if artifact["status"] == "available"
+                ),
+                "human_tasks": len(human_tasks),
+                "open_human_tasks": sum(1 for item in human_tasks if item["status"] == "open"),
+            },
+            "latest_failure": (
+                {
+                    "attempt_id": failed_attempt["id"],
+                    "node": failed_attempt["node"],
+                    "error": failed_attempt["error"],
+                    "finished": failed_attempt["finished"],
+                }
+                if failed_attempt is not None
+                else None
+            ),
+        }
         return {
             **task,
             "task": task.copy(),
+            "run": run,
             "nodes": nodes,
             "attempts": attempts,
             "human_tasks": human_tasks,
