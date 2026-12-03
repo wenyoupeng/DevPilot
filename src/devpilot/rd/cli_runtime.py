@@ -212,7 +212,7 @@ def _session_mode(result):
         for item in available or []
         if isinstance(item, dict) and isinstance(item.get("id"), str)
     }
-    for preferred in ("default", "ask", "accept_edits"):
+    for preferred in ("ask", "default", "accept_edits"):
         if preferred in ids:
             return preferred
     return "bypass"

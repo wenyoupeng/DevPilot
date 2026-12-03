@@ -62,7 +62,7 @@ class Transport:
             if self.modes:
                 result["modes"] = {
                     "currentModeId": "default",
-                    "availableModes": [{"id": "default"}, {"id": "bypass"}],
+                    "availableModes": [{"id": "default"}, {"id": "ask"}, {"id": "bypass"}],
                 }
         elif method == "session/load" or method == "session/set_mode":
             result = {}
@@ -322,7 +322,7 @@ def test_gateway_can_allow_permission_before_execution_and_uses_ask_mode():
     assert result.session_id == "session-123"
     responses = [json.loads(data) for data in transport.writes]
     set_mode = next(item for item in responses if item.get("method") == "session/set_mode")
-    assert set_mode["params"]["modeId"] == "default"
+    assert set_mode["params"]["modeId"] == "ask"
     answer = next(item for item in responses if item.get("id") == 7 and "method" not in item)
     assert answer["result"]["outcome"] == {"outcome": "selected", "optionId": "allow-once"}
     decisions = [event for event in events if event.kind == "tool_call_decision"]
