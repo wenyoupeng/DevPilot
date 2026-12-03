@@ -3,12 +3,12 @@
 import subprocess
 
 import pytest
-from tests.test_rd_profiles import ACTOR, COMPANY, FIELDS, PROJECT, SHA, bound, make_roles
 
 from devpilot.rd.profiles import ProfileStore
 from devpilot.rd.requirement_git import verify_merge_ancestor
 from devpilot.rd.requirement_worker import RequirementRoles
 from devpilot.rd.storage import ConflictError
+from test_rd_profiles import ACTOR, COMPANY, FIELDS, PROJECT, SHA, bound, make_roles
 
 
 def git(cwd, *args):
