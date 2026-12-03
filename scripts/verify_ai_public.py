@@ -2,11 +2,16 @@
 
 import base64
 import http.cookiejar
+import importlib
 import json
+import os
 import time
 import urllib.request
-import winreg
 from datetime import datetime, timedelta, timezone
+
+if os.name != "nt":
+    raise SystemExit("This smoke test reads Windows user credentials and only runs on Windows.")
+winreg = importlib.import_module("winreg")
 
 
 def registry_value(key):

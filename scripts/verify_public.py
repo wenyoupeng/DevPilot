@@ -1,5 +1,6 @@
 """Verify real TLS and MCP using a private credentials file. Never prints a token."""
 
+import importlib
 import json
 import os
 import ssl
@@ -9,7 +10,7 @@ import urllib.request
 base = "https://demo.example.com/mcp"
 authorization = os.environ.get("DEVPILOT_MCP_AUTH") or os.environ.get("WEN_KB_MCP_AUTH")
 if not authorization and os.name == "nt":
-    import winreg
+    winreg = importlib.import_module("winreg")
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
         authorization = None

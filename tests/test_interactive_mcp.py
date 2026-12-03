@@ -75,7 +75,7 @@ async def test_real_http_session_elicits_and_binds_key(
                 helper = tmp_path / "devpilot-client.py"
                 helper.write_text(
                     source.read_text().replace(
-                        "ORIGIN='https://demo.example.com'", "ORIGIN=" + repr(origin)
+                        'ORIGIN = "https://demo.example.com"', "ORIGIN = " + repr(origin)
                     )
                 )
                 company = "acme-travel"

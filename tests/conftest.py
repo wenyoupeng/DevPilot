@@ -36,6 +36,8 @@ def service(tmp_path, monkeypatch):
     monkeypatch.setenv("KB_STATE", str(tmp_path / "state"))
     monkeypatch.setenv("KB_AI_QUEUE", str(tmp_path / "queue"))
     monkeypatch.setenv("KB_AUTH_FILE", str(auth))
+    monkeypatch.setenv("KB_INDEX_TASK_DB", str(tmp_path / "index-tasks.sqlite3"))
+    monkeypatch.setenv("KB_INDEX_CONSUMER", "0")
     monkeypatch.setenv("KB_LEGACY_BEARER", "1")
     sys.modules.pop("devpilot.api.server", None)
     return importlib.import_module("devpilot.api.server")

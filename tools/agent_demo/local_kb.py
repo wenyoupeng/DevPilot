@@ -15,10 +15,13 @@ if os.name != "posix":  # knowledge.core 在模块级 import fcntl
 
     if "fcntl" not in sys.modules:
         fcntl = types.ModuleType("fcntl")
-        fcntl.LOCK_EX = 0
-        fcntl.LOCK_NB = 0
-        fcntl.LOCK_UN = 0
-        fcntl.flock = lambda *a, **k: None
+        for name, value in {
+            "LOCK_EX": 0,
+            "LOCK_NB": 0,
+            "LOCK_UN": 0,
+            "flock": lambda *a, **k: None,
+        }.items():
+            setattr(fcntl, name, value)
         sys.modules["fcntl"] = fcntl
 
 from devpilot.knowledge.core import MAX_BYTES, Knowledge, parts

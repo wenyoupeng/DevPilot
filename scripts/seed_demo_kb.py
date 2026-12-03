@@ -82,10 +82,13 @@ def posix_import_shim() -> None:
     if os.name == "posix" or "fcntl" in sys.modules:
         return
     fcntl = types.ModuleType("fcntl")
-    fcntl.LOCK_EX = 0
-    fcntl.LOCK_NB = 0
-    fcntl.LOCK_UN = 0
-    fcntl.flock = lambda *args, **kwargs: None
+    for name, value in {
+        "LOCK_EX": 0,
+        "LOCK_NB": 0,
+        "LOCK_UN": 0,
+        "flock": lambda *args, **kwargs: None,
+    }.items():
+        setattr(fcntl, name, value)
     sys.modules["fcntl"] = fcntl
 
 
