@@ -11,6 +11,7 @@ from devpilot.rd.cli_runtime import (
     CliRuntime,
     CliRuntimeError,
     CliToolApprovalRequired,
+    _permission_option,
 )
 from devpilot.rd.docker_worker import _WireTap
 from devpilot.rd.tool_gateway import ToolGateway
@@ -135,6 +136,16 @@ class Transport:
 
     def stop_and_confirm(self):
         self.stopped = True
+
+
+def test_permission_choice_prefers_once_over_always_for_least_privilege():
+    params = {
+        "options": [
+            {"optionId": "allow-always", "kind": "allow_always"},
+            {"optionId": "allow-once", "kind": "allow_once"},
+        ]
+    }
+    assert _permission_option(params, ("allow_once", "allow-once", "allow_always")) == "allow-once"
 
 
 def test_codex_execution_and_resume_keep_prompt_out_of_arguments():
