@@ -12,8 +12,10 @@ from pathlib import Path
 
 from devpilot.api.rd import PERSONAL_COMPANY, authorize_rd_project
 from devpilot.auth.store import AuthStore
+from devpilot.config import setting
 
 from .artifacts import ArtifactStore
+from .knowledge_drafts import KnowledgeDraftSubmitter
 from .requirement_git import BASELINE, RequirementGit
 from .requirement_worker import RequirementRoles
 from .requirements import RequirementStore
@@ -25,7 +27,15 @@ from .workspace import WorkspaceManager
 class LocalWorkspace:
     """Persist the clone and internal snapshot across a pause or worker restart."""
 
-    def __init__(self, store: RdStore, project_id: str, origin: Path):
+    def __init__(
+        self,
+        store: RdStore,
+        project_id: str,
+        origin: Path,
+        auth: AuthStore | None = None,
+        knowledge_inbox: Path | None = None,
+        knowledge_state: Path | None = None,
+    ):
         self.project_id = project_id
         self.origin = origin
         self.workspaces = WorkspaceManager(store.root / "workspaces")
@@ -34,6 +44,11 @@ class LocalWorkspace:
         self.fetch = None
         self.requirements = RequirementStore(store)
         self.requirement_git = RequirementGit(self.requirements, self.workspaces)
+        self.knowledge_drafts = (
+            KnowledgeDraftSubmitter(auth, knowledge_inbox, knowledge_state)
+            if auth is not None and knowledge_inbox is not None and knowledge_state is not None
+            else None
+        )
 
     def prepare(self, task, lease):
         if task["current_node"] == "cleanup":
@@ -199,7 +214,14 @@ def main(argv=None):
         parser.error("auth-dir 必须指向已配置的开发账号库")
     store = RdStore(args.rd_dir)
     auth = AuthStore(args.auth_dir, args.auth_dir / "unused-local-legacy.json")
-    local = LocalWorkspace(store, args.project_id, args.origin)
+    local = LocalWorkspace(
+        store,
+        args.project_id,
+        args.origin,
+        auth,
+        Path(setting("INBOX", "/var/lib/devpilot/inbox")),
+        Path(setting("STATE", str(args.auth_dir))),
+    )
     enabled = PERSONAL_COMPANY in {
         name.strip() for name in os.environ.get("RD_REQUIREMENT_COMPANIES", "").split(",")
     }

@@ -162,10 +162,10 @@ class Tenants:
             )
         if p[2] == "项目说明.md" and len(p) == 3:
             return "project-spec"
-        if len(p) >= 4 and p[2] in {"故障案例", "需求规格"}:
-            return "case" if p[2] == "故障案例" else "requirement"
+        if len(p) >= 4 and p[2] in {"故障案例", "需求规格", "研发经验"}:
+            return {"故障案例": "case", "需求规格": "requirement", "研发经验": "experience"}[p[2]]
         raise ValueError(
-            "目标目录不支持。请使用 项目/<项目>/项目说明.md、项目/<项目>/需求规格/<可选子目录>/<文件名>.md、项目/<项目>/故障案例/<文件名>.md 或 共享知识/<文件名>.md。"
+            "目标目录不支持。请使用 项目/<项目>/项目说明.md、项目/<项目>/需求规格/<可选子目录>/<文件名>.md、项目/<项目>/故障案例/<文件名>.md、项目/<项目>/研发经验/<文件名>.md 或 共享知识/<文件名>.md。"
         )
 
     @staticmethod

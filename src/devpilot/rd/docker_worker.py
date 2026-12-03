@@ -1107,8 +1107,6 @@ class DockerExecution:
             self.requirements.guard_delivery(order, context.lease["fencing_token"])
 
     def knowledge(self, context):
-        if self.requirements.order(context.task["id"]):
-            return NodeResult(status="skipped", evidence={"message": "需求以已核对的交付记录归档"})
         task = context.task
         delivery, _ = self._artifact(task, "delivery_receipt")
         if not delivery or delivery["status"] == "skipped":
@@ -1119,14 +1117,43 @@ class DockerExecution:
                 status="skipped", evidence={"message": "已按当前治理流程保留知识草稿"}
             )
         checks, report_id = self._check_evidence(task)
-        candidate = knowledge_candidate(task["id"], DeliveryResult(**delivery), checks, report_id)
+        candidate = knowledge_candidate(
+            task["id"],
+            DeliveryResult(**delivery),
+            checks,
+            report_id,
+            task.get("requirements", ""),
+            task.get("acceptance", ""),
+        )
+        submission = None
+        if self.local.knowledge_drafts is not None:
+            project_id = context.attempt["config"]["effective"].get(
+                "project_id", self.local.project_id
+            )
+            try:
+                submission = self.local.knowledge_drafts.submit(task, candidate, project_id)
+            except (KeyError, OSError, ValueError) as error:
+                return NodeResult(
+                    pause_kind="execution_unavailable",
+                    evidence={"message": "知识草稿进入审核链失败：" + str(error)},
+                )
+        content = submission["content"] if submission else candidate["content"]
         draft = self.local.artifacts.publish_bytes(
             task["company"],
             task["id"],
             "knowledge_candidate",
-            candidate["content"].encode(),
+            content.encode(),
             lease_token=context.lease["fencing_token"],
         )
+        if submission is not None:
+            return NodeResult(
+                evidence={
+                    "artifact_id": draft["id"],
+                    "knowledge_path": submission["path"],
+                    "review_id": submission["review_id"],
+                    "message": "研发经验草稿已进入知识审核链，发布后才会进入知识库。",
+                }
+            )
         return NodeResult(
             pause_kind="knowledge_governance",
             evidence={
