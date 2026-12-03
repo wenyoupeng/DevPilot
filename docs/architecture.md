@@ -20,6 +20,10 @@ MCP 搜索、网页文档搜索、审核相关知识和知识问答共用检索�
 
 证据等级不是正确率：自动答案无引用时为低；有有效引用时为中。高等级保留给未来人工核验流程，本版本不会仅凭模型自评自动给高。
 
+## Agent Runtime
+
+研发 Worker 与知识问答 Agent 正在收敛到共享运行时契约；checkpoint/recovery contract、有界工具调用、验证命令与当前边界集中记录在 [Agent Runtime 关键机制](agent-runtime.md)。
+
 ## HTTP
 
 所有路径以 `/api/admin/` 开头；沿用安全 Cookie、Origin 与 POST CSRF 校验。
