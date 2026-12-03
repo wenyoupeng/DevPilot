@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from devpilot.agents.runtime import ToolDispatcher
 from devpilot.ai.agent import AGENT_TOOLS, DEFAULT_BUDGET, ToolExecutor, _arguments, run_agent
 
 SHA = "a" * 64
@@ -82,10 +83,15 @@ def executor(search=None, read=None, retries=1):
     )
 
 
+def test_tool_executor_implements_shared_runtime_dispatcher_port():
+    assert isinstance(executor(), ToolDispatcher)
+
+
 def test_whitelist_rejects_unknown_tool():
-    payload, status, _args, code = executor().dispatch("shell_exec", {"cmd": "x"})
-    assert status == "rejected" and code == "unknown_tool"
-    assert payload["error"]["code"] == "unknown_tool" and not payload["error"]["retryable"]
+    result = executor().dispatch("shell_exec", {"cmd": "x"})
+    assert result.status == "rejected" and result.error_code == "unknown_tool"
+    assert result.payload["error"]["code"] == "unknown_tool"
+    assert not result.payload["error"]["retryable"]
 
 
 @pytest.mark.parametrize(
@@ -121,11 +127,11 @@ def test_permission_denied_is_not_retried():
         hits.append(1)
         raise ValueError("无权访问此项目文档")
 
-    payload, status, _args, code = executor(read=denied, retries=3).dispatch(
+    result = executor(read=denied, retries=3).dispatch(
         "kb_read", {"path": "项目/邻区项目/需求规格/门禁改造方案.md"}
     )
-    assert code == "permission_denied" and status == "error"
-    assert not payload["error"]["retryable"]
+    assert result.error_code == "permission_denied" and result.status == "error"
+    assert not result.payload["error"]["retryable"]
     assert len(hits) == 1
 
 
@@ -138,34 +144,29 @@ def test_transient_failure_retries_limited_times():
             raise ValueError("知识库检索暂时不可用")
         return dict(READ_RESULT)
 
-    _payload, status, _args, code = executor(read=flaky, retries=2).dispatch(
-        "kb_read", {"path": "项目/p/说明.md"}
-    )
-    assert status == "ok" and len(hits) == 2
+    result = executor(read=flaky, retries=2).dispatch("kb_read", {"path": "项目/p/说明.md"})
+    assert result.status == "ok" and len(hits) == 2
     hits.clear()
 
     def always_down(**kw):
         hits.append(1)
         raise ValueError("知识库检索暂时不可用")
 
-    _payload, status, _args, code = executor(read=always_down, retries=2).dispatch(
-        "kb_read", {"path": "项目/p/说明.md"}
-    )
-    assert code == "unavailable" and len(hits) == 3  # 1 + 2 retries，不无限重试
+    result = executor(read=always_down, retries=2).dispatch("kb_read", {"path": "项目/p/说明.md"})
+    assert result.error_code == "unavailable" and len(hits) == 3  # 1 + 2 retries，不无限重试
 
 
 def test_tool_result_bounded_for_model():
     big = dict(READ_RESULT, content="x" * 50000)
-    payload, status, _, _ = executor(read=lambda **kw: big).dispatch(
-        "kb_read", {"path": "a.md"}, limit=12000
-    )
-    assert status == "ok" and len(payload["content"]) < 12000 and payload["truncated"]
+    result = executor(read=lambda **kw: big).dispatch("kb_read", {"path": "a.md"}, limit=12000)
+    assert result.status == "ok"
+    assert len(result.payload["content"]) < 12000 and result.payload["truncated"]
 
     many = dict(SEARCH_RESULT, matches=[dict(SEARCH_RESULT["matches"][0], excerpt="e" * 800)] * 30)
-    payload, status, _, _ = executor(search=lambda **kw: many).dispatch(
+    result = executor(search=lambda **kw: many).dispatch(
         "kb_search", {"query": "x", "limit": 30}, limit=12000
     )
-    assert status == "ok" and len(json.dumps(payload, ensure_ascii=False)) <= 12000
+    assert result.status == "ok" and len(json.dumps(result.payload, ensure_ascii=False)) <= 12000
 
 
 def test_loop_pairs_assistant_calls_with_tool_messages():

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,27 @@ class SavedExecution:
 
     checkpointed: bool
     stopped: bool
+
+
+ToolExecutionStatus = Literal["ok", "error", "rejected"]
+
+
+@dataclass(frozen=True)
+class ToolExecutionResult:
+    """Sanitized result returned by a data-plane tool executor."""
+
+    payload: dict[str, Any]
+    status: ToolExecutionStatus
+    arguments: dict[str, Any]
+    error_code: str | None = None
+
+
+@runtime_checkable
+class ToolDispatcher(Protocol):
+    """Port through which an agent runtime invokes a governed tool executor."""
+
+    def dispatch(self, name: str, arguments: Any, limit: int) -> ToolExecutionResult:
+        """Validate, authorize, execute and shape one tool call."""
 
 
 class NodePause(Exception):
