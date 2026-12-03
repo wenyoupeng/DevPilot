@@ -1,0 +1,58 @@
+"""Shared runtime contracts for agents that execute resumable work.
+
+The runtime contract is deliberately small: a node handler receives an
+execution context, returns a node result, and may request a human gate by
+raising NodePause.  Concrete agents plug in their own transport, storage and
+model adapters; lifecycle semantics stay shared.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(frozen=True)
+class NodeResult:
+    """Result of one resumable runtime node.
+
+    ``pause_kind`` means the node cannot safely continue autonomously.  The
+    runtime must checkpoint and stop before asking a human; evidence carries
+    only sanitized metadata suitable for the run ledger.
+    """
+
+    status: str = "succeeded"
+    outcome: str | None = None
+    error: str = ""
+    evidence: dict[str, Any] = field(default_factory=dict)
+    pause_kind: str | None = None
+
+
+@dataclass(frozen=True)
+class ExecutionContext:
+    """Control-plane context supplied by the runtime to a node handler."""
+
+    task: dict
+    attempt: dict
+    lease: dict
+    progress: Callable[[str, dict], None]
+    authorize: Callable[[], None]
+    stop_requested: Callable[[], bool]
+
+
+@dataclass(frozen=True)
+class SavedExecution:
+    """Checkpoint proof returned by an execution host before lease release."""
+
+    checkpointed: bool
+    stopped: bool
+
+
+class NodePause(Exception):
+    """Request a human gate after the runtime checkpoints and stops safely."""
+
+    def __init__(self, kind: str, evidence: dict[str, Any]):
+        super().__init__(kind)
+        self.kind = kind
+        self.evidence = evidence

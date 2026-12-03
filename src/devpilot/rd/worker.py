@@ -7,49 +7,14 @@ import math
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
 from typing import Any, cast
+
+from devpilot.agents.runtime import ExecutionContext, NodePause, NodeResult, SavedExecution
 
 from .queue import LeaseQueue
 from .storage import ConflictError, RdStore
 
 LOG = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class NodeResult:
-    status: str = "succeeded"
-    outcome: str | None = None
-    error: str = ""
-    evidence: dict[str, Any] = field(default_factory=dict)
-    pause_kind: str | None = None
-
-
-@dataclass(frozen=True)
-class ExecutionContext:
-    task: dict
-    attempt: dict
-    lease: dict
-    progress: Callable[[str, dict], None]
-    authorize: Callable[[], None]
-    stop_requested: Callable[[], bool]
-
-
-@dataclass(frozen=True)
-class SavedExecution:
-    """The host returns this only after saving retained state and confirming exit."""
-
-    checkpointed: bool
-    stopped: bool
-
-
-class NodePause(Exception):
-    """Handler 主动请求转人工处理；Worker 保存现场并释放租约。"""
-
-    def __init__(self, kind: str, evidence: dict[str, Any]):
-        super().__init__(kind)
-        self.kind = kind
-        self.evidence = evidence
 
 
 class Worker:
