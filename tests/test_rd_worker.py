@@ -560,3 +560,15 @@ def test_delivery_url_other_project_missing_source_clone(tmp_path):
     with pytest.raises(NodePause) as paused:
         worker._delivery_url(_delivery_context("other-project"))
     assert paused.value.kind == "execution_unavailable"
+
+
+def test_tool_gateway_config_no_longer_blocks_execution_but_skills_still_do():
+    worker = object.__new__(DockerExecution)
+    worker.offline_fixture = True
+    assert (
+        worker._execution_unavailable_reason({"executor": "codex", "tools": ["git"]}, None, None)
+        is None
+    )
+    assert "Skills" in worker._execution_unavailable_reason(
+        {"executor": "codex", "tools": ["git"], "skills": ["demo"]}, None, None
+    )

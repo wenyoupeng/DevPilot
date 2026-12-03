@@ -14,7 +14,13 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .cli_runtime import CliPermissionRequired, CliResumeUnsupported, CliRuntime, CliRuntimeError
+from .cli_runtime import (
+    CliPermissionRequired,
+    CliResumeUnsupported,
+    CliRuntime,
+    CliRuntimeError,
+    CliToolApprovalRequired,
+)
 from .delivery import (
     CheckEvidence,
     DeliveryResult,
@@ -28,6 +34,7 @@ from .images import ImageCatalog, ImageInputs
 from .requirement_contract import changed_protected, conflict_report
 from .requirement_qa import RequirementQA
 from .storage import ConflictError, _loads
+from .tool_gateway import ToolGateway
 from .worker import NodePause, NodeResult, SavedExecution
 
 LOG = logging.getLogger(__name__)
@@ -460,6 +467,31 @@ class DockerExecution:
             raise RuntimeError("未能核对配置镜像中的 CLI 版本")
         return versions[-1]
 
+    def _remove_transport(self, task, transport):
+        if transport is None:
+            raise RuntimeError("执行容器未建立")
+        self._remove(task, transport.handle)
+
+    @staticmethod
+    def _tool_gateway(config):
+        return ToolGateway(config.get("tools") or [], config.get("approved_operations") or [])
+
+    @staticmethod
+    def _record_cli_event(context, event):
+        if event.kind == "tool_call_decision":
+            context.progress("tool_call_decision", event.payload)
+        elif event.progress:
+            context.progress("cli_progress", {"event": event.kind})
+
+    @staticmethod
+    def _tool_approval_result(error):
+        decision = error.decision
+        evidence = {
+            **decision.payload(),
+            "message": f"研发 Agent 请求调用工具 {decision.tool}：{decision.reason}",
+        }
+        return NodeResult(pause_kind="tool_approval", evidence=evidence)
+
     def execute(self, context):
         config = context.attempt["config"]["effective"]
         provider, model = config["executor"], config["model"]
@@ -556,19 +588,16 @@ class DockerExecution:
                     session_id=receipt["id"] if receipt else None,
                     authorize=lambda: self._current(context),
                     on_session=save_session,
-                    on_event=lambda event: (
-                        context.progress("cli_progress", {"event": event.kind})
-                        if event.progress
-                        else None
-                    ),
+                    on_event=lambda event: self._record_cli_event(context, event),
+                    tool_gateway=self._tool_gateway(config),
                 )
             finally:
                 trace_stream.close()
                 if trace_path.stat().st_size > 0:
                     self._publish_trace(context, "cli_transcript", trace_path)
-            if transport is None:
-                raise RuntimeError("执行容器未建立")
-            self._remove(task, transport.handle)
+            self._remove_transport(task, transport)
+        except CliToolApprovalRequired as error:
+            return self._tool_approval_result(error)
         except (CliPermissionRequired, CliResumeUnsupported, CliRuntimeError) as error:
             return NodeResult(pause_kind="execution_unavailable", evidence={"message": str(error)})
         result = {
@@ -602,8 +631,8 @@ class DockerExecution:
             return "UAT 模型出口尚未配置"
         if not self.offline_fixture and not self.host.is_internal_network(self.policy.network):
             return "UAT 模型出口需要内部 Docker 网络"
-        if config.get("tools") or config.get("skills"):
-            return "当前运行配置未接入工具或 Skills 注入"
+        if config.get("skills"):
+            return "当前运行配置未接入 Skills 注入"
         return None
 
     def _execute_prompt(self, task, order, config, review):
@@ -614,6 +643,9 @@ class DockerExecution:
         )
         if review:
             prompt += f"\n负责人反馈：{review['feedback']}"
+        approval = self._accepted(self.store.task(task["company"], task["id"]), "tool_approval")
+        if approval and approval.get("feedback"):
+            prompt += f"\n工具审批反馈：{approval['feedback']}"
         if task.get("rework_used"):
             prompt += "\n固定检查未通过。请检查之前的改动与验收条件并修复。"
         if order:

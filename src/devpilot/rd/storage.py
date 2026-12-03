@@ -16,6 +16,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
+from .tool_gateway import CANONICAL_TOOLS
+
 
 class ConflictError(ValueError):
     """请求与现有任务/状态冲突。"""
@@ -2242,6 +2244,71 @@ class RdStore:
             "updated": row["updated"],
         }
 
+    def _approve_tool_request(
+        self, db: sqlite3.Connection, company: str, task: sqlite3.Row, human: sqlite3.Row
+    ) -> dict[str, str] | None:
+        context = _loads(human["context_json"], {})
+        tool = context.get("tool") if isinstance(context, dict) else None
+        operation = context.get("operation") if isinstance(context, dict) else None
+        if not isinstance(tool, str) or not tool:
+            return None
+        if tool not in CANONICAL_TOOLS:
+            raise ValueError("审批上下文中的工具不在受支持目录内")
+        settings = self._settings_dict(self._settings_row(db, company))
+        if tool not in (settings.get("allowed_tools") or []):
+            raise ValueError("该工具尚未加入平台授权，不能通过任务审批绕过")
+        employee = self._employee_dict(self._employee_row(db, company, task["employee_id"]))
+        overrides = _loads(task["overrides_json"], {})
+        if not isinstance(overrides, dict):
+            raise ValueError("任务覆盖配置无效")
+        base = overrides.get("tools", employee.get("tools") or [])
+        if not isinstance(base, list) or not all(isinstance(item, str) for item in base):
+            raise ValueError("任务工具配置无效")
+        tools = sorted(set(base) | {tool})
+        operations = overrides.get("approved_operations", [])
+        if not isinstance(operations, list) or not all(
+            isinstance(item, str) for item in operations
+        ):
+            raise ValueError("任务工具审批配置无效")
+        operation_text = operation if isinstance(operation, str) else ""
+        if operation_text and not re.fullmatch(r"[a-z0-9]+:[a-z0-9-]{1,80}", operation_text):
+            raise ValueError("审批上下文中的工具操作无效")
+        approved_operations = sorted(
+            set(operations) | ({operation_text} if operation_text else set())
+        )
+        if tools == sorted(set(base)) and approved_operations == sorted(set(operations)):
+            return None
+        overrides["tools"] = tools
+        if approved_operations:
+            overrides["approved_operations"] = approved_operations
+        db.execute(
+            "UPDATE rd_tasks SET overrides_json=?,updated=? WHERE id=?",
+            (_json(overrides), _now(), task["id"]),
+        )
+        return {"tool": tool, "operation": operation_text}
+
+    @staticmethod
+    def _validate_decision(human: sqlite3.Row, decision: str, feedback: str, source: Any) -> None:
+        if source not in (None, "user_feedback"):
+            raise ValueError("SQL反馈来源必须是user_feedback")
+        if (decision == "sql_executed" and human["kind"] != "sql_feedback") or (
+            decision == "provide_info" and human["kind"] != "missing_information"
+        ):
+            raise ValueError("处理决定与人工单类型不匹配")
+        if (
+            decision != "reject"
+            and human["kind"] in {"sql_feedback", "missing_information"}
+            and not feedback
+        ):
+            raise ValueError("请填写用户反馈")
+        if human["kind"] == "timeout" and decision == "approve":
+            raise ValueError("请明确选择继续执行或拒绝")
+        if human["kind"] in {"delivery_review", "knowledge_governance"} and decision not in {
+            "approve",
+            "reject",
+        }:
+            raise ValueError("请明确批准或拒绝当前人工单")
+
     def decide(
         self, company: str, task_id: str, human_id: str, actor: str, body: dict[str, Any]
     ) -> dict[str, Any]:
@@ -2265,25 +2332,10 @@ class RdStore:
                 raise ConflictError("人工单已经处理")
             if task["status"] in {"cancelling", "cancelled", "succeeded", "failed"}:
                 raise ConflictError("任务已经取消或结束，不能接受迟到的人工反馈")
-            if feedback_source not in (None, "user_feedback"):
-                raise ValueError("SQL反馈来源必须是user_feedback")
-            if (decision == "sql_executed" and human["kind"] != "sql_feedback") or (
-                decision == "provide_info" and human["kind"] != "missing_information"
-            ):
-                raise ValueError("处理决定与人工单类型不匹配")
-            if (
-                decision != "reject"
-                and human["kind"] in {"sql_feedback", "missing_information"}
-                and not feedback
-            ):
-                raise ValueError("请填写用户反馈")
-            if human["kind"] == "timeout" and decision == "approve":
-                raise ValueError("请明确选择继续执行或拒绝")
-            if human["kind"] in {"delivery_review", "knowledge_governance"} and decision not in {
-                "approve",
-                "reject",
-            }:
-                raise ValueError("请明确批准或拒绝当前人工单")
+            self._validate_decision(human, decision, feedback, feedback_source)
+            tool_approval = None
+            if human["kind"] == "tool_approval" and decision in {"approve", "resume"}:
+                tool_approval = self._approve_tool_request(db, company, task, human)
             feedback_source = "user_feedback" if feedback or decision == "sql_executed" else ""
             now = _now()
             db.execute(
@@ -2297,6 +2349,14 @@ class RdStore:
                 ),
             )
             if decision != "reject":
+                if tool_approval is not None:
+                    self._event(
+                        db,
+                        task_id,
+                        "tool_approval_granted",
+                        tool_approval,
+                        node="human",
+                    )
                 return_node = human["return_node"]
                 db.execute(
                     "UPDATE rd_nodes SET status='succeeded',updated=? WHERE task_id=? AND node='human'",

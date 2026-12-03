@@ -39,12 +39,13 @@ const RD_EVENT_LABELS={
  attempt_fenced:'尝试被中止',checkpoint_blocked:'现场保存受阻',attempt_paused:'转人工处理',cli_progress:'执行进展',
  cli_prompt:'下发提示词',artifact_publish_started:'开始保存产物',artifact_published:'产物已保存',
  artifact_publish_failed:'产物保存失败',artifact_publish_recovered:'产物已恢复',artifact_expired:'产物已过期',
- artifact_expiry_scheduled:'产物已计划清理',artifact_delete_failed:'产物清理失败'
+ artifact_expiry_scheduled:'产物已计划清理',artifact_delete_failed:'产物清理失败',
+ tool_call_decision:'工具调用决策',tool_approval_granted:'工具审批已生效'
 };
 const RD_HUMAN_LABELS={sql_feedback:'等待用户执行 SQL',missing_information:'补充任务信息',
  timeout:'无进展超时',cleanup_failed:'清理失败',rework_exhausted:'返工次数已用尽',retry_exhausted:'故障重试已用尽',
  execution_unavailable:'执行环境待配置',authorization_revoked:'执行授权已撤销',reconcile_required:'等待核对外部操作结果',
- execution_review:'继续执行确认',delivery_review:'隔离交付确认',delivery_reconcile:'交付结果待核对',knowledge_governance:'知识草稿确认'};
+ execution_review:'继续执行确认',delivery_review:'隔离交付确认',delivery_reconcile:'交付结果待核对',knowledge_governance:'知识草稿确认',tool_approval:'工具调用审批'};
 const RD_NODE_LABELS={
  validate:'校验任务',repository:'准备仓库',environment:'准备执行环境',execute:'执行任务',
  checks:'固定检查',human:'人工处理',delivery:'交付结果',knowledge:'知识沉淀',cleanup:'清理环境'
@@ -105,6 +106,11 @@ function rdEventSummary(event){
  if(event?.kind==='human_decided')return '人工决定：'+rdValue(payload.decision||'已提交');
  if(event?.kind==='human_rejected')return '人工决定被拒绝';
  if(event?.kind==='cli_prompt')return '';
+ if(event?.kind==='tool_call_decision'){
+  const decision={allow:'自动允许',deny:'已拒绝',human:'转人工审批'}[rdValue(payload.decision)]||rdValue(payload.decision);
+  return '工具 '+rdValue(payload.tool||'未知')+' · '+decision+(payload.reason?'：'+rdValue(payload.reason):'');
+ }
+ if(event?.kind==='tool_approval_granted')return '已把 '+rdValue(payload.tool)+' 加入当前任务授权'+(payload.operation?'，并批准 '+rdValue(payload.operation):'');
  if(event?.kind==='attempt_finished'){
   const result=payload.result||{};
   const text=[result.message,result.reason,payload.error].find(value=>typeof value==='string'&&value);
@@ -933,7 +939,8 @@ function rdHumanAction(item){
  return item.kind==='sql_feedback'?{value:'sql_executed',label:'提交 SQL 执行反馈'}:
   item.kind==='missing_information'?{value:'provide_info',label:'补充信息并继续'}:
   item.kind==='delivery_review'?{value:'approve',label:'批准隔离交付'}:
-  item.kind==='knowledge_governance'?{value:'approve',label:'保留草稿并结束'}:{value:'resume',label:'继续执行'};
+  item.kind==='knowledge_governance'?{value:'approve',label:'保留草稿并结束'}:
+  item.kind==='tool_approval'?{value:'approve',label:'批准工具并继续'}:{value:'resume',label:'继续执行'};
 }
 function rdAttemptError(attempt){const text=rdValue(attempt?.error);return text?RD_HUMAN_LABELS[text]||text:'';}
 function rdAttemptResult(attempt){
@@ -943,6 +950,10 @@ function rdAttemptResult(attempt){
 }
 function rdHumanMessage(item){
  const context=item?.context;
+ if(item?.kind==='tool_approval'&&context&&typeof context==='object'){
+  const tool=rdValue(context.tool||'未知工具'),reason=rdValue(context.reason||'需要人工确认');
+  return '研发 Agent 请求调用「'+tool+'」：'+reason+'。批准后只加入当前任务授权，不会放开整个平台。';
+ }
  if(context&&typeof context.message==='string')return context.message;
  return rdReadable(context);
 }
@@ -1442,6 +1453,9 @@ function rdEmployeeForm(employee,epoch){
  const execPick=rdPick('默认执行器','executor',rdExecutorOptions(value.executor),value.executor||'');
  const modelPick=rdPick('默认模型','model',[],'');
  workGroup.append(execPick.wrapper,modelPick.wrapper);form.append(workGroup);
+ const capabilityGroup=rdFormGroup('允许 Agent 调用什么','只有勾选后的命令工具能自动执行；未授权调用会保存现场并转人工审批。');
+ const toolChoices=rdChoices('命令工具','tools',rdAuthorized('allowed_tools',rdState.options?.tools),value.tools||[]);
+ capabilityGroup.append(toolChoices.wrapper);form.append(capabilityGroup);
  const checkGroup=rdFormGroup('干完怎么检查','固定检查在交付前运行；失败后按返工次数重做。');
  const checksPick=rdPick('固定检查','check_commands',[],'');
  checkGroup.append(checksPick.wrapper);
@@ -1486,7 +1500,7 @@ function rdEmployeeForm(employee,epoch){
   event.preventDefault();if(!rdAlive(epoch))return;save.disabled=true;const error=rdFormError(form);
   try{
    const body={project_id:projectId(),memory:memoryField.control.value,prompt:promptField.control.value,
-    tools:[],skills:[],check_commands:checkProfiles.find(item=>item.id===checksPick.value())?.commands||[]};
+    tools:toolChoices.values(),skills:[],check_commands:checkProfiles.find(item=>item.id===checksPick.value())?.commands||[]};
    if(branchPick.value().trim())body.baseline_branch=branchPick.value().trim();
    if(execPick.value().trim())body.executor=execPick.value().trim();
    if(modelPick.value().trim())body.model=modelPick.value().trim();
@@ -1570,7 +1584,7 @@ function rdSettingsForm(epoch){
  form.append(fields);
  const lists=el('div','form-grid'),catalog=rdState.options||{},allModels=(catalog.executors||[]).flatMap(item=>item.models||[]);
  const choices={};
- for(const [name,label,items] of [['allowed_executors','授权执行器',catalog.executors],['allowed_models','授权模型',allModels]]){
+ for(const [name,label,items] of [['allowed_executors','授权执行器',catalog.executors],['allowed_models','授权模型',allModels],['allowed_tools','授权命令工具',catalog.tools]]){
   const field=rdChoices(label,name,items,settings[name]||[]);choices[name]=field;lists.append(field.wrapper);
  }
  form.append(lists);
@@ -1584,7 +1598,7 @@ function rdSettingsForm(epoch){
  const {actions,save}=rdFormActions('保存平台配置');form.append(actions);
  form.onsubmit=async event=>{event.preventDefault();save.disabled=true;const error=rdFormError(form);try{const body={node_retry_limits:{}};for(const [name,control] of Object.entries(controls)){const number=rdNumber(control.value.trim());if(number!==undefined)body[name]=number;}
   for(const [name,field] of Object.entries(choices))body[name]=field.values();
-  body.allowed_tools=settings.allowed_tools||[];body.allowed_skills=settings.allowed_skills||[];
+  body.allowed_skills=settings.allowed_skills||[];
   for(const [node,control] of Object.entries(retryControls)){const value=rdNumber(control.value);if(value!==undefined)body.node_retry_limits[node]=value;}
   const result=await api('rd/settings',body);if(!rdAlive(epoch))return;rdState.settings=result.settings||result;toast('平台配置已保存');rdRenderSettings(epoch);
  }catch(err){if(rdAlive(epoch))error.textContent=err.message||'平台配置保存失败';}finally{save.disabled=false;}};return form;

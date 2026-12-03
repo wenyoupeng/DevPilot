@@ -10,8 +10,10 @@ from devpilot.rd.cli_runtime import (
     CliResumeUnsupported,
     CliRuntime,
     CliRuntimeError,
+    CliToolApprovalRequired,
 )
 from devpilot.rd.docker_worker import _WireTap
+from devpilot.rd.tool_gateway import ToolGateway
 
 
 def encoded(value):
@@ -19,11 +21,22 @@ def encoded(value):
 
 
 class Transport:
-    def __init__(self, lines=(), *, acp=False, load=True, permission=False):
+    def __init__(
+        self,
+        lines=(),
+        *,
+        acp=False,
+        load=True,
+        permission=False,
+        modes=False,
+        permission_command="python -m pytest",
+    ):
         self.lines = deque(lines)
         self.acp = acp
         self.load = load
         self.permission = permission
+        self.modes = modes
+        self.permission_command = permission_command
         self.writes = []
         self.stopped = False
         self.closed = False
@@ -34,10 +47,22 @@ class Transport:
             return
         request = json.loads(data)
         method = request.get("method")
+        if method is None and self.permission and request.get("id") == 7:
+            outcome = request.get("result", {}).get("outcome", {})
+            if outcome.get("outcome") == "selected":
+                self.lines.append(
+                    encoded({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}})
+                )
+            return
         if method == "initialize":
             result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": self.load}}
         elif method == "session/new":
             result = {"sessionId": "session-123"}
+            if self.modes:
+                result["modes"] = {
+                    "currentModeId": "default",
+                    "availableModes": [{"id": "default"}, {"id": "bypass"}],
+                }
         elif method == "session/load" or method == "session/set_mode":
             result = {}
         elif method == "session/prompt":
@@ -48,7 +73,19 @@ class Transport:
                             "jsonrpc": "2.0",
                             "id": 7,
                             "method": "session/request_permission",
-                            "params": {"sessionId": "session-123"},
+                            "params": {
+                                "sessionId": "session-123",
+                                "toolCall": {
+                                    "toolCallId": "call-1",
+                                    "kind": "execute",
+                                    "name": "run_command",
+                                    "rawInput": {"command": self.permission_command},
+                                },
+                                "options": [
+                                    {"optionId": "allow-once", "kind": "allow_once"},
+                                    {"optionId": "reject-once", "kind": "reject_once"},
+                                ],
+                            },
                         }
                     )
                 )
@@ -257,6 +294,101 @@ def test_devin_unsupported_resume_and_permission_stop_the_process():
         )
     assert transport.stopped and events[-1].requires_human
     assert json.loads(transport.writes[-1])["result"]["outcome"]["outcome"] == "cancelled"
+
+
+def test_gateway_can_allow_permission_before_execution_and_uses_ask_mode():
+    transport = Transport(acp=True, permission=True, modes=True)
+    events = []
+    result = CliRuntime().run(
+        "devin",
+        "model",
+        "work",
+        lambda _: transport,
+        timeout_seconds=5,
+        on_event=events.append,
+        tool_gateway=ToolGateway(["python"], []),
+    )
+    assert result.session_id == "session-123"
+    responses = [json.loads(data) for data in transport.writes]
+    set_mode = next(item for item in responses if item.get("method") == "session/set_mode")
+    assert set_mode["params"]["modeId"] == "default"
+    answer = next(item for item in responses if item.get("id") == 7 and "method" not in item)
+    assert answer["result"]["outcome"] == {"outcome": "selected", "optionId": "allow-once"}
+    decisions = [event for event in events if event.kind == "tool_call_decision"]
+    assert decisions[0].payload["decision"] == "allow"
+    assert "pytest" not in repr(decisions)
+
+
+def test_gateway_permission_pause_carries_only_bounded_policy_metadata():
+    transport = Transport(acp=True, permission=True, permission_command="npm test")
+    events = []
+    with pytest.raises(CliToolApprovalRequired) as error:
+        CliRuntime().run(
+            "devin",
+            "model",
+            "work",
+            lambda _: transport,
+            timeout_seconds=5,
+            on_event=events.append,
+            tool_gateway=ToolGateway(["python"], []),
+        )
+    assert error.value.decision.tool == "npm"
+    assert error.value.decision.action == "human"
+    assert transport.stopped
+    assert json.loads(transport.writes[-1])["result"]["outcome"]["outcome"] == "cancelled"
+    assert "npm test" not in repr(events)
+
+
+def test_codex_denied_external_command_is_not_turned_into_approval_loop():
+    lines = [
+        encoded({"type": "thread.started", "thread_id": "t1"}),
+        encoded(
+            {
+                "type": "item.started",
+                "item": {"type": "command_execution", "command": "git push origin main"},
+            }
+        ),
+    ]
+    transport = Transport(lines)
+    runtime = CliRuntime()
+    gateway = ToolGateway(["git"])
+
+    try:
+        runtime.run(
+            "codex", "model", "fix", lambda _: transport, timeout_seconds=5, tool_gateway=gateway
+        )
+        raise AssertionError("expected runtime error")
+    except CliRuntimeError as error:
+        assert not isinstance(error, CliToolApprovalRequired)
+        assert "策略拒绝" in str(error)
+
+
+def test_codex_unapproved_command_stops_as_early_as_protocol_allows():
+    lines = [
+        encoded({"type": "thread.started", "thread_id": "thread-123"}),
+        encoded(
+            {
+                "type": "item.started",
+                "item": {"type": "command_execution", "command": "npm test"},
+            }
+        ),
+        encoded({"type": "turn.completed", "usage": {}}),
+    ]
+    transport = Transport(lines)
+    events = []
+    with pytest.raises(CliToolApprovalRequired) as error:
+        CliRuntime().run(
+            "codex",
+            "model",
+            "work",
+            lambda _: transport,
+            timeout_seconds=5,
+            on_event=events.append,
+            tool_gateway=ToolGateway(["python"], []),
+        )
+    assert error.value.decision.tool == "npm" and transport.stopped
+    assert [event.kind for event in events if event.kind == "tool_call_decision"]
+    assert "npm test" not in repr(events)
 
 
 def test_invalid_or_failed_cli_output_does_not_expose_provider_data():

@@ -141,6 +141,53 @@ def test_one_project_has_one_persistent_employee_and_idempotent_task(tmp_path):
         )
 
 
+def test_tool_approval_updates_task_scope_without_crossing_platform_allowlist(tmp_path):
+    store = configured_store(tmp_path)
+    settings = platform_config()
+    settings["allowed_tools"] = ["git", "npm"]
+    store.save_settings(COMPANY, settings)
+    task = new_task(store)
+    advance_to(store, task["id"], "execute")
+    attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
+    human = store.pause_attempt(
+        COMPANY,
+        task["id"],
+        attempt["id"],
+        kind="tool_approval",
+        context={"tool": "npm", "operation": "npm:install"},
+    )
+
+    store.decide(COMPANY, task["id"], human["id"], "owner", {"decision": "approve"})
+
+    detail = store.task(COMPANY, task["id"])
+    overrides = detail["task"]["overrides"]
+    assert overrides["tools"] == ["git", "npm"]
+    assert overrides["approved_operations"] == ["npm:install"]
+    assert detail["task"]["status"] == "queued" and detail["task"]["current_node"] == "execute"
+    assert any(event["kind"] == "tool_approval_granted" for event in detail["events"])
+
+
+def test_tool_approval_cannot_cross_platform_allowlist(tmp_path):
+    store = configured_store(tmp_path)
+    task = new_task(store)
+    advance_to(store, task["id"], "execute")
+    attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
+    human = store.pause_attempt(
+        COMPANY,
+        task["id"],
+        attempt["id"],
+        kind="tool_approval",
+        context={"tool": "npm"},
+    )
+
+    with pytest.raises(ValueError, match="平台授权"):
+        store.decide(COMPANY, task["id"], human["id"], "owner", {"decision": "approve"})
+
+    detail = store.task(COMPANY, task["id"])
+    assert detail["human_tasks"][0]["status"] == "open"
+    assert detail["task"]["overrides"] == {}
+
+
 def test_missing_configuration_blocks_with_explanation(tmp_path):
     store = RdStore(tmp_path / "rd")
     store.save_employee(COMPANY, PROJECT, "owner", {"id": EMPLOYEE})
