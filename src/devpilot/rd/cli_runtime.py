@@ -96,17 +96,21 @@ def _decision_event(decision):
 
 
 def _permission_option(params, kinds):
-    wanted = {kind.replace("-", "_") for kind in kinds}
     options = params.get("options") if isinstance(params, dict) else None
-    for option in options if isinstance(options, list) else ():
-        if not isinstance(option, dict):
-            continue
-        kind = str(option.get("kind", "")).replace("-", "_")
-        option_id = str(option.get("optionId", "")).replace("-", "_")
-        if kind in wanted or option_id in wanted:
-            value = option.get("optionId")
-            if isinstance(value, str) and value:
-                return value
+    choices = (
+        [option for option in options or () if isinstance(option, dict)]
+        if isinstance(options, list)
+        else []
+    )
+    for wanted in kinds:
+        wanted = wanted.replace("-", "_")
+        for option in choices:
+            kind = str(option.get("kind", "")).replace("-", "_")
+            option_id = str(option.get("optionId", "")).replace("-", "_")
+            if kind == wanted or option_id == wanted:
+                value = option.get("optionId")
+                if isinstance(value, str) and value:
+                    return value
     return None
 
 
