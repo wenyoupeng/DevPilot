@@ -92,6 +92,7 @@ flowchart LR
 - **有界队列与超时/恢复**：AI 队列限制全局待处理、单用户待处理、提交频率和历史总量；RD 队列按公司和员工并发额度提供背压。执行空转、CLI 会话和容器命令的本地 deadline 使用 `time.monotonic()`，避免系统时间回拨影响超时；持久化 lease 用 fencing token 与 quarantine/recover 协议防止过期 worker 再写。
 - **`AttachedContainer.stop_and_confirm`**：先执行 checkpoint-before-stop，再 stop、wait、inspect；不能确认保存现场和退出前，worker 继续持有 lease，防止两个 worker 同时写同一任务。
 - **`_WireTap` 审计**：CLI transport 字节流写入有界 JSONL trace（32 MiB 截断），配合 checkpoint 与 artifact 白名单支持断点续作和事后审计。
+- **Agent Runtime 关键机制**：共享运行时契约、checkpoint/recovery contract 与有界工具调用的实现及验证证据集中记录在 [docs/agent-runtime.md](docs/agent-runtime.md)。
 
 ## 仓库结构
 

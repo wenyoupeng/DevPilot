@@ -1,0 +1,94 @@
+# Agent Runtime 关键机制
+
+本文记录 DevPilot 中已经形成代码和测试证据的 Agent Runtime 关键节点。当前 P1-1 仍在演进：研发 Worker 与知识问答 Agent 已接入共享契约的一部分，浏览器员工任务尚未完全适配；不得把本文理解为所有 Agent 已完成统一运行时迁移。
+
+## 1. 共享运行时契约
+
+代码位置：`src/devpilot/agents/runtime.py`。
+
+当前共享契约包括：
+
+| 契约 | 含义 | 关键约束 |
+| --- | --- | --- |
+| `ExecutionContext` | 节点执行上下文 | 携带任务、attempt、lease、进度上报、授权复核和停止信号 |
+| `NodeResult` | 单个节点执行结果 | `pause_kind` 不是普通结果，而是进入人工门前必须先 checkpoint 的语义 |
+| `SavedExecution` | 执行现场保存证明 | 只有 `checkpointed=True` 且 `stopped=True` 才允许释放执行租约 |
+| `NodePause` | 受控人工暂停信号 | Handler 用它表达“需要人工门”，不是普通业务异常 |
+| `ToolDispatcher` | 工具执行端口 | 知识问答 `ToolExecutor` 已显式实现；未来研发工具执行也应通过适配器接入 |
+| `ToolExecutionResult` | 工具执行结果 | 类型化返回 payload、status、sanitized arguments 和 error_code，替代松散元组 |
+
+用 .NET 架构类比：`ToolDispatcher` 类似接口 `IToolDispatcher`，`NodePause` 类似受控领域异常，Worker 类似 `BackgroundService + Saga/Workflow` 编排器。Handler 只负责节点业务动作，租约、授权、checkpoint、恢复、审计由 Runtime 统一托管。
+
+## 2. checkpoint 的实现方式
+
+代码位置：`src/devpilot/rd/workspace.py`、`src/devpilot/rd/local_worker.py`、`src/devpilot/rd/docker_worker.py`、`src/devpilot/rd/queue.py`。
+
+checkpoint 不是“随便保存状态”，而是分两段证明：
+
+1. **现场持久化**：`WorkspaceManager.snapshot()` 捕获任务工作区的显式恢复契约，包括任务、仓库、clone、基线分支/SHA、任务分支、HEAD、提交身份，以及完整工作树文件状态。文件状态覆盖普通文件、symlink、删除、unstaged、staged、untracked 和 staged index 内容。
+2. **退出确认**：Docker 执行先停止并确认容器退出，再移除容器；`SavedExecution` 只有两个布尔值都为真才表示安全交接。
+
+随后租约层显式记录两个确认位：
+
+```text
+checkpoint_confirmed = 1
+exit_confirmed = 1
+```
+
+`release()` 在确认两个标记且不存在 running attempt 前拒绝释放租约。不能证明保存或退出时，worker 保留并发名额或进入隔离恢复，不允许另一个 worker 同时写同一任务。
+
+### 恢复如何验证完整
+
+snapshot 是带版本和 digest 的 recovery contract。恢复时先验证 digest、版本和任务/仓库/分支身份，再在临时 clone 中 checkout、恢复文件和 index，然后重新生成 snapshot 并比较 digest。只有 staged restore 的 digest 与原 snapshot 完全一致，才原子替换正式工作区。
+
+因此系统验证的是“恢复所需显式状态完整”，不是宣称保存了模型内存或整个外部环境。模型未持久化的想法、已经发生的远端副作用和未纳入契约的临时内存都不能靠 checkpoint 恢复。
+
+## 3. 有界工具调用的实现方式
+
+代码位置：`src/devpilot/ai/agent.py`，前端展示在 `src/devpilot/web/ai.js`。
+
+知识问答 Agent 的预算包括：
+
+```python
+DEFAULT_BUDGET = {
+    "max_rounds": 8,
+    "max_tool_calls": 12,
+    "timeout_s": 600,
+    "tool_result_chars": 12000,
+    "max_calls_per_turn": 4,
+}
+```
+
+实现边界位于 Runtime 代码而不是提示词：
+
+1. 每轮开始前递增并检查轮数、总工具调用数和单调时钟 deadline。
+2. 预算耗尽后，最终请求不再携带工具描述，只要求模型输出 JSON；即使模型仍伪造 `tool_calls`，也不会派发执行。
+3. 每个工具真正执行前再次检查总调用数和 deadline；超限调用收到结构化 `budget` 错误，不会触达后端工具。
+4. 单轮最多执行 `max_calls_per_turn` 个调用，溢出的调用只配对预算错误响应。
+5. 工具结果在进入模型前按 `tool_result_chars` 截断，并标记 `truncated`。
+
+前端结果保留 `rounds`、`tool_calls`、`stop_reason`、`budget` 和 timeline，页面显示“正常结束 / 轮数用尽 / 调用数用尽 / 超时收尾”，使用户能区分正常完成与预算收尾。
+
+## 4. 验证方式
+
+完整回归中必须包含共享契约、checkpoint 与有界工具调用测试。聚焦验证命令：
+
+```bash
+.venv/bin/python -m pytest -q tests/test_agent_runtime.py tests/test_rd_workspace.py tests/test_rd_worker.py
+.venv/bin/python -m pytest -q tests/test_agent.py -k 'budget or finalize_turn_tool_calls or timeout_budget or per_turn_call_overflow or tool_result_bounded'
+```
+
+关键测试证据：
+
+- `test_tool_call_budget_finalizes_without_tools`：第 4 次工具调用不执行，收到结构化预算错误；
+- `test_finalize_turn_tool_calls_not_dispatched`：收尾轮模型仍输出工具调用时绝不派发；
+- `test_timeout_budget_stops_with_tools_down`：时间预算耗尽后以 timeout 收尾；
+- `test_per_turn_call_overflow_paired_with_stub`：单轮溢出调用只收到 budget stub；
+- `test_restore_is_verified_staged_publication_and_removes_extra_files`：恢复后重新计算 digest，一致才发布；
+- `test_restore_failure_leaves_original_clone_and_cleans_staging`：恢复失败保留原工作区并清理 staging。
+
+## 5. 面试表达
+
+可以这样描述：
+
+> DevPilot 的 Agent Runtime 采用 durable workflow 思路：节点 Handler 只表达业务动作，Runtime 统一处理 lease、fencing、checkpoint、human gate 和审计。checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。
