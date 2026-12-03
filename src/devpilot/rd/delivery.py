@@ -141,7 +141,12 @@ def deliver_task_branch(
 
 
 def knowledge_candidate(
-    task_id, delivery: DeliveryResult, evidence: CheckEvidence, report_id: str
+    task_id,
+    delivery: DeliveryResult,
+    evidence: CheckEvidence,
+    report_id: str,
+    requirements: str = "",
+    acceptance: str = "",
 ) -> dict:
     """Prepare a summary record while retaining the existing knowledge governance gate."""
     if (
@@ -163,7 +168,21 @@ def knowledge_candidate(
         "report_id": report_id,
         "status": "awaiting_governance",
         "content": (
-            f"# 研发任务交付记录\n\n任务 `{task_id}` 已核对远端提交 `{evidence.identity.sha}`。\n\n"
-            f"固定检查通过，执行镜像为 `{evidence.identity.image_digest}`，检查产物编号为 `{report_id}`。\n"
+            "# 研发任务交付经验\n\n"
+            "## 任务\n"
+            + (requirements.strip()[:2000] or "未记录原始需求")
+            + "\n\n## 验收标准\n"
+            + (acceptance.strip()[:2000] or "未记录验收标准")
+            + "\n\n## 交付证据\n"
+            f"- 任务：`{task_id}`\n"
+            f"- 已核对远端提交：`{evidence.identity.sha}`\n"
+            f"- 执行镜像：`{evidence.identity.image_digest}`\n"
+            f"- 固定检查产物：`{report_id}`\n"
+            "\n## 可复用经验\n"
+            "本次交付以固定检查、独立验收记录和远端提交核对为依据；后续类似任务应保留同样的证据链，而不是只依赖 Agent 的口头总结。\n"
+            "\n## 适用范围\n"
+            "适用于本项目中由研发 Agent 完成、并已通过固定检查和交付核对的任务。\n"
+            "\n## 来源\n"
+            "DevPilot 研发任务流水自动生成；发布前仍需人工审核。\n"
         ),
     }
