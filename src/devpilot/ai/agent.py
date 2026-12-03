@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from jsonschema import ValidationError, validate
 
 from devpilot.agents.runtime import ToolDispatcher, ToolExecutionResult
+from devpilot.agents.tool_loop import AgentBudget, BoundedToolSession, tool_error
 
 try:
     from zoneinfo import ZoneInfo
@@ -132,7 +133,7 @@ _EXHAUSTED_LABELS = {
 
 
 def _error(code, message, retryable=False):
-    return {"error": {"code": code, "message": str(message)[:300], "retryable": retryable}}
+    return tool_error(code, message, retryable)
 
 
 def _typed_value(key, kind, value):
@@ -419,16 +420,6 @@ def _usage_add(total, turn):
                 total[key] += usage[key]
 
 
-def _exhausted(rounds, calls, deadline, budget):
-    if time.monotonic() >= deadline:
-        return "timeout"
-    if rounds > budget["max_rounds"]:
-        return "max_rounds"
-    if calls >= budget["max_tool_calls"]:
-        return "max_tool_calls"
-    return None
-
-
 def _validate_answer(answer):
     markdown = answer.get("markdown") or ""
     if not isinstance(markdown, str) or not markdown.strip() or len(markdown) > 32000:
@@ -620,85 +611,6 @@ def _finalize(
     }
 
 
-def _dispatch_calls(
-    tool_calls,
-    tools,
-    budget,
-    messages,
-    evidence,
-    timeline,
-    emit,
-    cancelled,
-    deadline,
-    rounds,
-    seq,
-    calls,
-):
-    for call in tool_calls[: budget["max_calls_per_turn"]]:
-        if cancelled():
-            raise ValueError("任务已取消")
-        if calls >= budget["max_tool_calls"] or time.monotonic() >= deadline:
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call["id"],
-                    "content": json.dumps(
-                        _error("budget", "工具调用预算已用完，未执行"), ensure_ascii=False
-                    ),
-                }
-            )
-            continue
-        seq += 1
-        calls += 1
-        started = time.monotonic()
-        execution = tools.dispatch(call["name"], call["arguments"], budget["tool_result_chars"])
-        payload, status, args, code = (
-            execution.payload,
-            execution.status,
-            execution.arguments,
-            execution.error_code,
-        )
-        entry = {
-            "seq": seq,
-            "round": rounds,
-            "tool": call["name"],
-            "args": args,
-            "status": status,
-            "ms": round((time.monotonic() - started) * 1000),
-        }
-        if code:
-            entry["detail"] = code
-        elif call["name"] == "kb_search":
-            entry["detail"] = "命中 {}，扫描 {} 篇".format(
-                len(payload.get("matches") or []),
-                payload.get("scanned_notes", "?"),
-            )
-        else:
-            entry["detail"] = "读取 {} 行".format(len((payload.get("content") or "").split("\n")))
-        timeline.append(entry)
-        emit("agent_step", entry)
-        if status == "ok":
-            evidence.register(call["name"], args, payload)
-        messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": call["id"],
-                "content": json.dumps(payload, ensure_ascii=False),
-            }
-        )
-    for call in tool_calls[budget["max_calls_per_turn"] :]:
-        messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": call["id"],
-                "content": json.dumps(
-                    _error("budget", "单轮工具调用超出上限，未执行"), ensure_ascii=False
-                ),
-            }
-        )
-    return seq, calls
-
-
 def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelled=lambda: False):
     """Drive the bounded tool loop and return a process_job-compatible result.
 
@@ -708,6 +620,7 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
     tools: a ToolDispatcher implementation
     """
     budget = dict(DEFAULT_BUDGET, **(budget or {}))
+    session = BoundedToolSession(tools, AgentBudget.from_mapping(budget))
     question = job.get("question") or ""
     history = json.loads(job.get("context") or "[]")
     messages = [
@@ -724,25 +637,32 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
         }
     ]
     evidence = _Evidence()
-    timeline, usage = (
-        [],
-        {"turns": 0, "known": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-    )
-    rounds = calls = seq = corrections = 0
+    usage = {"turns": 0, "known": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    corrections = 0
     finalized = False
-    deadline = time.monotonic() + budget["timeout_s"]
     stop_reason, answer = None, None
+
+    def describe_result(name, _args, payload):
+        if name == "kb_search":
+            return "命中 {}，扫描 {} 篇".format(
+                len(payload.get("matches") or []),
+                payload.get("scanned_notes", "?"),
+            )
+        return "读取 {} 行".format(len((payload.get("content") or "").split("\n")))
+
+    def record_step(entry):
+        emit("agent_step", entry)
+
     while True:
         if cancelled():
             raise ValueError("任务已取消")
-        rounds += 1
-        exhausted = _exhausted(rounds, calls, deadline, budget)
+        exhausted = session.begin_round()
         emit(
             "agent_stage",
             {
                 "stage": "agent_finalize" if exhausted else "agent",
-                "round": rounds,
-                "tool_calls": calls,
+                "round": session.rounds,
+                "tool_calls": session.tool_calls,
                 "exhausted": exhausted,
             },
         )
@@ -789,20 +709,24 @@ def run_agent(job, call_turn, tools, emit=lambda *_: None, budget=None, cancelle
                 ],
             }
         )
-        seq, calls = _dispatch_calls(
+        session.dispatch_calls(
             tool_calls,
-            tools,
-            budget,
             messages,
-            evidence,
-            timeline,
-            emit,
-            cancelled,
-            deadline,
-            rounds,
-            seq,
-            calls,
+            emit_event=record_step,
+            on_success=evidence.register,
+            describe_result=describe_result,
+            cancelled=cancelled,
         )
     return _finalize(
-        answer, evidence, timeline, usage, stop_reason, job, emit, rounds, calls, question, budget
+        answer,
+        evidence,
+        session.timeline,
+        usage,
+        stop_reason,
+        job,
+        emit,
+        session.rounds,
+        session.tool_calls,
+        question,
+        budget,
     )
