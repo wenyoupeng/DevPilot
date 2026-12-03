@@ -1,10 +1,10 @@
 """Requirement intake classification and product context injection."""
 
 import pytest
-from tests.test_rd_profiles import ACTOR, COMPANY, PROJECT, SHA, bound, make_roles
 
 from devpilot.rd.profiles import ProfileStore
 from devpilot.rd.requirement_worker import INTAKE_SCHEMA, RequirementRoles
+from test_rd_profiles import ACTOR, COMPANY, PROJECT, SHA, bound, make_roles
 
 FIELDS_A = {
     "positioning": "订单履约中台",
