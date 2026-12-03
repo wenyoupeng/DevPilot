@@ -45,7 +45,9 @@ snapshot 是带版本和 digest 的 recovery contract。恢复时先验证 diges
 
 ## 3. 有界工具调用的实现方式
 
-代码位置：`src/devpilot/ai/agent.py`，前端展示在 `src/devpilot/web/ai.js`。
+代码位置：`src/devpilot/agents/tool_loop.py` 是共享预算执行器，`src/devpilot/ai/agent.py` 是知识问答 Agent 的领域适配层，前端展示在 `src/devpilot/web/ai.js`。
+
+`AgentBudget` 把预算定义成类型化 Runtime 契约，而不是散落在某个 Agent 里的松散字典。`BoundedToolSession` 拥有 rounds、tool_calls、sequence、deadline 和 timeline；知识问答 Agent 只提供模型对话消息、证据登记回调和工具结果的人类可读描述，不能直接绕过 Runtime 计数器。
 
 知识问答 Agent 的预算包括：
 
@@ -59,7 +61,7 @@ DEFAULT_BUDGET = {
 }
 ```
 
-实现边界位于 Runtime 代码而不是提示词：
+实现边界位于共享 Runtime 代码而不是提示词：
 
 1. 每轮开始前递增并检查轮数、总工具调用数和单调时钟 deadline。
 2. 预算耗尽后，最终请求不再携带工具描述，只要求模型输出 JSON；即使模型仍伪造 `tool_calls`，也不会派发执行。
@@ -68,6 +70,8 @@ DEFAULT_BUDGET = {
 5. 工具结果在进入模型前按 `tool_result_chars` 截断，并标记 `truncated`。
 
 前端结果保留 `rounds`、`tool_calls`、`stop_reason`、`budget` 和 timeline，页面显示“正常结束 / 轮数用尽 / 调用数用尽 / 超时收尾”，使用户能区分正常完成与预算收尾。
+
+这层抽象的意义是：知识问答 Agent 已经复用同一预算闸，后续研发 Agent 或浏览器员工 Agent 接入 function calling 时，不需要各自复制一套轮数、调用数、deadline、timeline 和预算错误逻辑，只需要实现自己的 `ToolDispatcher` 与领域证据适配。
 
 ## 4. 验证方式
 
@@ -84,6 +88,8 @@ DEFAULT_BUDGET = {
 - `test_finalize_turn_tool_calls_not_dispatched`：收尾轮模型仍输出工具调用时绝不派发；
 - `test_timeout_budget_stops_with_tools_down`：时间预算耗尽后以 timeout 收尾；
 - `test_per_turn_call_overflow_paired_with_stub`：单轮溢出调用只收到 budget stub；
+- `test_bounded_tool_session_counts_rounds_before_exhaustion`：共享 Runtime 自己拥有轮数计数与耗尽判断；
+- `test_bounded_tool_session_blocks_over_budget_call_without_dispatching`：共享预算闸拦截超限调用且不会触达 dispatcher；
 - `test_restore_is_verified_staged_publication_and_removes_extra_files`：恢复后重新计算 digest，一致才发布；
 - `test_restore_failure_leaves_original_clone_and_cleans_staging`：恢复失败保留原工作区并清理 staging。
 
@@ -91,4 +97,4 @@ DEFAULT_BUDGET = {
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用 durable workflow 思路：节点 Handler 只表达业务动作，Runtime 统一处理 lease、fencing、checkpoint、human gate 和审计。checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。
+> DevPilot 的 Agent Runtime 采用 durable workflow 思路：节点 Handler 只表达业务动作，Runtime 统一处理 lease、fencing、checkpoint、human gate 和审计。checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。
