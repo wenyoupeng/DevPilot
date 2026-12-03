@@ -15,7 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from .executors import CodexProtocol, DevinAcpProtocol, _identifier
+from .executors import CliEvent, CodexProtocol, DevinAcpProtocol, _identifier
+from .tool_gateway import ToolGateway
 
 
 class CliRuntimeError(RuntimeError):
@@ -24,6 +25,14 @@ class CliRuntimeError(RuntimeError):
 
 class CliPermissionRequired(CliRuntimeError):
     """The CLI requested an operation requiring human handling."""
+
+
+class CliToolApprovalRequired(CliPermissionRequired):
+    """A tool decision cannot be made automatically by the task policy."""
+
+    def __init__(self, decision):
+        super().__init__("工具调用需要人工审批")
+        self.decision = decision
 
 
 class CliResumeUnsupported(CliRuntimeError):
@@ -82,26 +91,100 @@ def _request(transport, request_id, method, params):
     _send(transport, {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
 
 
-def _await_reply(reader, request_id, on_event):
+def _decision_event(decision):
+    return CliEvent("tool_call_decision", decision.payload())
+
+
+def _permission_option(params, kinds):
+    wanted = {kind.replace("-", "_") for kind in kinds}
+    options = params.get("options") if isinstance(params, dict) else None
+    for option in options if isinstance(options, list) else ():
+        if not isinstance(option, dict):
+            continue
+        kind = str(option.get("kind", "")).replace("-", "_")
+        option_id = str(option.get("optionId", "")).replace("-", "_")
+        if kind in wanted or option_id in wanted:
+            value = option.get("optionId")
+            if isinstance(value, str) and value:
+                return value
+    return None
+
+
+def _cancel_permission(transport, message):
+    if "id" in message:
+        _send(
+            transport,
+            {
+                "jsonrpc": "2.0",
+                "id": message["id"],
+                "result": {"outcome": {"outcome": "cancelled"}},
+            },
+        )
+
+
+def _handle_permission(reader, message, gateway, on_event):
+    params = message.get("params") if isinstance(message.get("params"), dict) else {}
+    decision = gateway.assess_acp(params) if gateway is not None else None
+    if decision is not None:
+        on_event(_decision_event(decision))
+        if decision.action == "allow":
+            option = _permission_option(params, ("allow_once", "allow-once", "allow_always"))
+            if option is not None:
+                _send(
+                    reader.transport,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": message["id"],
+                        "result": {"outcome": {"outcome": "selected", "optionId": option}},
+                    },
+                )
+                return
+        elif decision.action == "deny":
+            option = _permission_option(params, ("reject_once", "reject-once", "reject_always"))
+            if option is not None:
+                _send(
+                    reader.transport,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": message["id"],
+                        "result": {"outcome": {"outcome": "selected", "optionId": option}},
+                    },
+                )
+                return
+    _cancel_permission(reader.transport, message)
+    if decision is not None and decision.action == "human":
+        raise CliToolApprovalRequired(decision)
+    raise CliPermissionRequired("CLI 请求人工授权")
+
+
+def _inspect_activity(provider, line, event, gateway, on_event):
+    if gateway is None or event.kind not in {"cli_tool", "cli_command"}:
+        return
+    decision = gateway.assess_activity(provider, line)
+    if decision is None:
+        return
+    on_event(_decision_event(decision))
+    if decision.action == "human":
+        raise CliToolApprovalRequired(decision)
+    if decision.action == "deny":
+        raise CliRuntimeError(f"工具调用被策略拒绝：{decision.reason}")
+
+
+def _await_reply(reader, request_id, on_event, gateway=None):
     while True:
         line = reader.next()
         if not line:
             raise CliRuntimeError("CLI 在会话结束前退出")
         message = _message(line)
         event = DevinAcpProtocol.event(line)
+        if message.get("method") == "session/request_permission":
+            if event is not None:
+                on_event(event)
+            _handle_permission(reader, message, gateway, on_event)
+            continue
         if event is not None:
             on_event(event)
-            if event.requires_human:
-                if "id" in message:
-                    _send(
-                        reader.transport,
-                        {
-                            "jsonrpc": "2.0",
-                            "id": message["id"],
-                            "result": {"outcome": {"outcome": "cancelled"}},
-                        },
-                    )
-                raise CliPermissionRequired("CLI 请求人工授权")
+            _inspect_activity("devin", line, event, gateway, on_event)
         if message.get("id") == request_id and "method" not in message:
             if "error" in message or not isinstance(message.get("result"), dict):
                 raise CliRuntimeError("CLI 会话请求失败")
@@ -117,6 +200,20 @@ def _await_reply(reader, request_id, on_event):
             )
 
 
+def _session_mode(result):
+    modes = result.get("modes") if isinstance(result, dict) else None
+    available = modes.get("availableModes") if isinstance(modes, dict) else None
+    ids = {
+        item.get("id")
+        for item in available or []
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    for preferred in ("default", "ask", "accept_edits"):
+        if preferred in ids:
+            return preferred
+    return "bypass"
+
+
 class CliRuntime:
     def run(
         self,
@@ -130,6 +227,7 @@ class CliRuntime:
         on_session=lambda session_id: None,
         on_event=lambda event: None,
         authorize=lambda: None,
+        tool_gateway: ToolGateway | None = None,
     ) -> CliResult:
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("CLI 任务内容不能为空")
@@ -155,11 +253,11 @@ class CliRuntime:
         try:
             if provider == "codex":
                 session_id = self._codex(
-                    transport, reader, prompt, session_id, on_session, on_event
+                    transport, reader, prompt, session_id, on_session, on_event, tool_gateway
                 )
             else:
                 session_id = self._devin(
-                    transport, reader, prompt, session_id, on_session, on_event
+                    transport, reader, prompt, session_id, on_session, on_event, tool_gateway
                 )
             if provider == "devin":
                 transport.close_input()
@@ -184,7 +282,7 @@ class CliRuntime:
                 continue
 
     @staticmethod
-    def _codex(transport, reader, prompt, session_id, on_session, on_event):
+    def _codex(transport, reader, prompt, session_id, on_session, on_event, gateway):
         transport.write(prompt.encode("utf-8"))
         transport.close_input()
         observed_thread = False
@@ -209,6 +307,7 @@ class CliRuntime:
             event = CodexProtocol.event(line)
             if event is not None:
                 on_event(event)
+                _inspect_activity("codex", line, event, gateway, on_event)
                 if event.kind == "cli_error":
                     raise CliRuntimeError("CLI 报告执行失败")
         if session_id is None or not observed_thread:
@@ -218,7 +317,7 @@ class CliRuntime:
         return session_id
 
     @staticmethod
-    def _devin(transport, reader, prompt, session_id, on_session, on_event):
+    def _devin(transport, reader, prompt, session_id, on_session, on_event, gateway):
         _request(
             transport,
             1,
@@ -229,7 +328,7 @@ class CliRuntime:
                 "clientInfo": {"name": "devpilot-rd", "version": "1"},
             },
         )
-        initialize = _await_reply(reader, 1, on_event)
+        initialize = _await_reply(reader, 1, on_event, gateway)
         if initialize.get("protocolVersion") != 1:
             raise CliRuntimeError("CLI 协议版本不兼容")
         params = {"cwd": "/workspace", "mcpServers": []}
@@ -239,22 +338,24 @@ class CliRuntime:
                 raise CliResumeUnsupported("CLI 未声明支持会话恢复")
             params["sessionId"] = session_id
             _request(transport, 2, "session/load", params)
-            _await_reply(reader, 2, on_event)
+            session_result = _await_reply(reader, 2, on_event, gateway)
         else:
             _request(transport, 2, "session/new", params)
-            created = _await_reply(reader, 2, on_event)
-            session_id = _identifier(created.get("sessionId"))
+            session_result = _await_reply(reader, 2, on_event, gateway)
+            session_id = _identifier(session_result.get("sessionId"))
             on_session(session_id)
-        # 容器是隔离边界；会话内工具批准若转人工将无法自动闭环，故进入 bypass 模式。
-        _request(transport, 4, "session/set_mode", {"sessionId": session_id, "modeId": "bypass"})
-        _await_reply(reader, 4, on_event)
+        # 优先进入询问模式，让 Gateway 在执行前裁决；旧客户端未声明模式时
+        # 才退回 bypass，并由活动事件做尽可能早的失败关闭。
+        mode = _session_mode(session_result)
+        _request(transport, 4, "session/set_mode", {"sessionId": session_id, "modeId": mode})
+        _await_reply(reader, 4, on_event, gateway)
         _request(
             transport,
             3,
             "session/prompt",
             {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
         )
-        result = _await_reply(reader, 3, on_event)
+        result = _await_reply(reader, 3, on_event, gateway)
         if result.get("stopReason") != "end_turn":
             raise CliRuntimeError("CLI 任务未正常结束")
         return session_id
