@@ -94,6 +94,7 @@ flowchart LR
 - **`_WireTap` 审计**：CLI transport 字节流写入有界 JSONL trace（32 MiB 截断），配合 checkpoint 与 artifact 白名单支持断点续作和事后审计。
 - **Agent Runtime 关键机制**：共享运行时契约、checkpoint/recovery contract 与有界工具调用的实现及验证证据集中记录在 [docs/agent-runtime.md](docs/agent-runtime.md)。
 - **CI 评测质量门禁**：确定性 smoke 用合成夹具验证检索、工具白名单、有界循环和引用校验，设计边界记录在 [docs/evaluation-quality-gate.md](docs/evaluation-quality-gate.md)。
+- **PR 自动化闭环**：PR 创建被建模为 durable integration state/outbox，平台适配器必须幂等 create-or-reuse；设计边界记录在 [docs/pull-request-automation.md](docs/pull-request-automation.md)。
 
 ## 仓库结构
 
