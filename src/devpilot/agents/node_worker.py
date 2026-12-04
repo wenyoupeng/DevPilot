@@ -18,6 +18,7 @@ from devpilot.agents.runtime import (
     ExecutionContext,
     NodePause,
     NodeResult,
+    RuntimeProfile,
     SavedExecution,
 )
 
@@ -191,6 +192,8 @@ class RuntimeLeaseQueue(Protocol):
 
 class NodeWorker:
     """Drive resumable agent nodes in a process separate from the web application."""
+
+    profile = RuntimeProfile.DURABLE_NODE_WORKFLOW
 
     def __init__(
         self,

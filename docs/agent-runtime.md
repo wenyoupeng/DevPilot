@@ -1,6 +1,6 @@
 # Agent Runtime 关键机制
 
-本文记录 DevPilot 中已经形成代码和测试证据的 Agent Runtime 关键节点。当前 P1-1 仍在演进：研发 Worker 与知识问答 Agent 已接入共享契约的一部分，浏览器员工任务尚未完全适配；不得把本文理解为所有 Agent 已完成统一运行时迁移。
+本文记录 DevPilot 中已经形成代码和测试证据的 Agent Runtime 关键节点。P1-1 的统一方式不是让所有 Worker 长成一个样子，而是把相同语义收进共享 Runtime，同时把不同执行边界显式建模，避免把不可恢复的流程伪装成 durable workflow。
 
 ## 1. 共享运行时契约
 
@@ -19,12 +19,25 @@
 | `NodeWorker` | 节点生命周期编排器 | 统一负责领取 lease、heartbeat、授权复核、调用 Handler、checkpoint 后释放、隔离重协调 |
 | `RuntimeTaskStore` / `RuntimeLeaseQueue` | 控制面存储/租约端口 | RD 的 `RdStore` 与 `LeaseQueue` 是首批适配器；Worker 不直接绑定 RD SQLite 实现 |
 | `ConflictError` | 控制面状态冲突契约 | 表示 durable state 已变化；RD 存储继续使用同一个共享异常类型 |
+| `RuntimeProfile` | 执行语义分层契约 | 区分 durable node workflow、single-process job worker 和 serial browser worker，防止错误承诺恢复能力 |
 
 用 .NET 架构类比：`ToolDispatcher` 类似接口 `IToolDispatcher`，`NodePause` 类似受控领域异常，`NodeWorker` 类似 `BackgroundService + Saga/Workflow` 编排器，`RuntimeTaskStore` / `RuntimeLeaseQueue` 类似持久化与租约仓储接口。Handler 只负责节点业务动作，租约、授权、checkpoint、恢复、审计由 Runtime 统一托管。
 
-当前 `src/devpilot/rd/worker.py` 不再实现生命周期细节，只把 RD 的 `RdStore` 和 `LeaseQueue` 注入共享 `NodeWorker`。这意味着 P1-1 已有第一个真正跨 Agent 可复用的执行宿主；后续浏览器员工或其他 Agent 只要提供满足两个 Protocol 的存储与租约适配器，就可以复用同一套 checkpoint-before-release 和 quarantine/recover 语义。
+当前 `src/devpilot/rd/worker.py` 不再实现生命周期细节，只把 RD 的 `RdStore` 和 `LeaseQueue` 注入共享 `NodeWorker`。这意味着 P1-1 已有第一个真正跨 Agent 可复用的执行宿主；但“可复用”不等于所有 Worker 都应该使用它，是否能使用取决于执行语义是否满足 durable workflow 前提。
 
-## 2. checkpoint 的实现方式
+## 2. Runtime 分层与执行边界
+
+`RuntimeProfile` 是轻量代码契约，用来明确不同 Worker 能诚实提供什么语义：
+
+| Profile | 当前实现 | 适用原因 | 明确不做的事 |
+| --- | --- | --- | --- |
+| `durable_node_workflow` | 研发 `Worker` / 共享 `NodeWorker` | 任务有明确节点，Git 工作区可 snapshot，恢复契约可 digest 校验，旧执行者可停止确认 | 不承诺恢复模型脑内状态或撤销已经发生的远端副作用 |
+| `single_process_job_worker` | 知识问答/日报周报/Skill Factory 的 AI Worker | 任务是短生命周期推理 job；单进程锁、claim token、超时清理和事件流已足够 | 不把一次推理 job 拆成伪节点，也不承诺跨重启续跑同一次模型调用 |
+| `serial_browser_worker` | 浏览器员工 Worker | 浏览器登录态、验证码、站点页面和远端状态不可完整 checkpoint；串行执行能降低账号与会话风险 | 不使用多实例 lease 交接，不伪装成可恢复的 Saga/Workflow |
+
+这就是 P1-1 的架构边界：**统一 Runtime 是统一相同语义，不是统一所有外形。** 浏览器员工如果未来拆出明确节点，并且能把恢复所需状态收敛到可验证的显式契约，才可以评估接入 `NodeWorker`；在那之前，硬套 checkpoint 只会制造“以为能恢复、实际不能恢复”的假安全感。
+
+## 3. checkpoint 的实现方式
 
 代码位置：`src/devpilot/rd/workspace.py`、`src/devpilot/rd/local_worker.py`、`src/devpilot/rd/docker_worker.py`、`src/devpilot/rd/queue.py`。
 
@@ -48,7 +61,7 @@ snapshot 是带版本和 digest 的 recovery contract。恢复时先验证 diges
 
 因此系统验证的是“恢复所需显式状态完整”，不是宣称保存了模型内存或整个外部环境。模型未持久化的想法、已经发生的远端副作用和未纳入契约的临时内存都不能靠 checkpoint 恢复。
 
-## 3. 有界工具调用的实现方式
+## 4. 有界工具调用的实现方式
 
 代码位置：`src/devpilot/agents/tool_loop.py` 是共享预算执行器，`src/devpilot/ai/agent.py` 是知识问答 Agent 的领域适配层，前端展示在 `src/devpilot/web/ai.js`。
 
@@ -78,7 +91,7 @@ DEFAULT_BUDGET = {
 
 这层抽象的意义是：知识问答 Agent 已经复用同一预算闸，后续研发 Agent 或浏览器员工 Agent 接入 function calling 时，不需要各自复制一套轮数、调用数、deadline、timeline 和预算错误逻辑，只需要实现自己的 `ToolDispatcher` 与领域证据适配。
 
-## 4. 验证方式
+## 5. 验证方式
 
 完整回归中必须包含共享契约、checkpoint 与有界工具调用测试。聚焦验证命令：
 
@@ -97,10 +110,11 @@ DEFAULT_BUDGET = {
 - `test_bounded_tool_session_blocks_over_budget_call_without_dispatching`：共享预算闸拦截超限调用且不会触达 dispatcher；
 - `test_restore_is_verified_staged_publication_and_removes_extra_files`：恢复后重新计算 digest，一致才发布；
 - `test_restore_failure_leaves_original_clone_and_cleans_staging`：恢复失败保留原工作区并清理 staging；
-- `test_rd_adapters_satisfy_shared_node_worker_ports`：RD 存储与租约实现满足共享 NodeWorker 端口，且共享同一 `ConflictError` 契约。
+- `test_rd_adapters_satisfy_shared_node_worker_ports`：RD 存储与租约实现满足共享 NodeWorker 端口，且共享同一 `ConflictError` 契约；
+- `test_runtime_profiles_make_execution_boundaries_explicit`：研发、AI 推理和浏览器员工分别声明自己的 RuntimeProfile，防止把不同执行语义混为一谈。
 
-## 5. 面试表达
+## 6. 面试表达
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用 durable workflow 思路：节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计。checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。
+> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。

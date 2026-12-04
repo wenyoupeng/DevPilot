@@ -12,8 +12,11 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from devpilot.agents.runtime import RuntimeProfile
 from devpilot.ai.jobs import MODEL, Jobs
 from devpilot.config import data_path
+
+RUNTIME_PROFILE = RuntimeProfile.SINGLE_PROCESS_JOB_WORKER
 
 fcntl: types.ModuleType | None
 try:

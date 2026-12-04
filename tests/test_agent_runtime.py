@@ -10,10 +10,13 @@ from devpilot.agents.runtime import (
     ExecutionContext,
     NodePause,
     NodeResult,
+    RuntimeProfile,
     SavedExecution,
     ToolExecutionResult,
 )
 from devpilot.agents.tool_loop import AgentBudget, BoundedToolSession
+from devpilot.ai import worker as ai_worker
+from devpilot.employees import worker as employees_worker
 from devpilot.rd import ConflictError as RdConflictError
 from devpilot.rd import LeaseQueue, RdStore
 from devpilot.rd import worker as rd_worker
@@ -116,3 +119,10 @@ def test_rd_adapters_satisfy_shared_node_worker_ports(tmp_path):
     assert isinstance(queue, RuntimeLeaseQueue)
     assert issubclass(rd_worker.Worker, NodeWorker)
     assert RdConflictError is RuntimeConflictError
+
+
+def test_runtime_profiles_make_execution_boundaries_explicit():
+    assert NodeWorker.profile is RuntimeProfile.DURABLE_NODE_WORKFLOW
+    assert rd_worker.Worker.profile is RuntimeProfile.DURABLE_NODE_WORKFLOW
+    assert ai_worker.RUNTIME_PROFILE is RuntimeProfile.SINGLE_PROCESS_JOB_WORKER
+    assert employees_worker.RUNTIME_PROFILE is RuntimeProfile.SERIAL_BROWSER_WORKER
