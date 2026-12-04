@@ -1,0 +1,285 @@
+"""Durable pull-request integration tracking for delivered RD branches."""
+
+from __future__ import annotations
+
+import re
+import secrets
+import sqlite3
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from .storage import ConflictError, RdStore, _identifier, _text
+
+PR_STATES = {"pending", "open", "closed", "merged"}
+PROVIDER_PR_STATES = {"open", "closed", "merged"}
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def migrate_pull_requests(db: sqlite3.Connection) -> None:
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS rd_pull_requests (
+            id TEXT PRIMARY KEY,
+            company TEXT NOT NULL,
+            task_id TEXT NOT NULL UNIQUE REFERENCES rd_tasks(id) ON DELETE CASCADE,
+            requirement_id TEXT,
+            provider TEXT NOT NULL,
+            repository TEXT NOT NULL,
+            base_branch TEXT NOT NULL,
+            head_branch TEXT NOT NULL,
+            head_sha TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            number TEXT,
+            url TEXT,
+            state TEXT NOT NULL,
+            merged_sha TEXT,
+            last_error TEXT NOT NULL DEFAULT '',
+            created REAL NOT NULL,
+            updated REAL NOT NULL,
+            last_sync REAL
+        )"""
+    )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS rd_pull_requests_state ON rd_pull_requests(company,state,updated)"
+    )
+
+
+def _branch(value: Any, label: str) -> str:
+    branch = _text(value, label, limit=200).strip()
+    if (
+        branch != value
+        or any(char.isspace() for char in branch)
+        or branch.startswith(("/", "-"))
+        or branch.endswith(("/", ".lock"))
+        or ".." in branch
+        or any(char in branch for char in "~^:?*[\\")
+    ):
+        raise ValueError(f"{label}格式无效")
+    return branch
+
+
+def _sha(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not _SHA.fullmatch(value):
+        raise ValueError(f"{label}格式无效")
+    return value
+
+
+def _plain_text(value: Any, label: str, *, limit: int) -> str:
+    text = _text(value, label, limit=limit).strip()
+    if not text or any(char.isspace() for char in text):
+        raise ValueError(f"{label}格式无效")
+    return text
+
+
+@dataclass(frozen=True)
+class PullRequestSpec:
+    """Immutable identity of the review object that one task delivery needs."""
+
+    company: str
+    task_id: str
+    requirement_id: str | None
+    provider: str
+    repository: str
+    base_branch: str
+    head_branch: str
+    head_sha: str
+    title: str
+    body: str
+
+    def __post_init__(self) -> None:
+        _identifier(self.company, "公司标识")
+        _identifier(self.task_id, "任务编号")
+        if self.requirement_id is not None:
+            _identifier(self.requirement_id, "需求编号")
+        _identifier(self.provider, "PR 平台")
+        _plain_text(self.repository, "PR 仓库", limit=512)
+        _branch(self.base_branch, "目标分支")
+        _branch(self.head_branch, "来源分支")
+        _sha(self.head_sha, "来源提交")
+        _text(self.title, "PR 标题", limit=300)
+        _text(self.body, "PR 正文", required=False, limit=20_000)
+
+
+@dataclass(frozen=True)
+class PullRequestHandle:
+    """Provider-neutral state returned after create-or-reuse reconciliation."""
+
+    number: str
+    url: str
+    state: str
+    head_sha: str
+    merged_sha: str | None = None
+
+    def __post_init__(self) -> None:
+        _text(self.number, "PR 编号", limit=64)
+        _plain_text(self.url, "PR 地址", limit=2048)
+        if self.state not in PROVIDER_PR_STATES:
+            raise ValueError("PR 状态无效")
+        _sha(self.head_sha, "PR 来源提交")
+        if self.merged_sha is not None:
+            _sha(self.merged_sha, "PR 合并提交")
+        if self.state == "merged" and self.merged_sha is None:
+            raise ValueError("已合并 PR 必须携带合并提交")
+
+
+class PullRequestProvider(Protocol):
+    """Create or find the provider-native review object for a branch.
+
+    Implementations must make this operation idempotent: if a create response is
+    lost, the retry must first reconcile by repository and head branch instead
+    of blindly creating a duplicate pull request.
+    """
+
+    def create_or_reuse(self, spec: PullRequestSpec) -> PullRequestHandle: ...
+
+
+class PullRequestProviderError(RuntimeError):
+    """A retryable provider/network failure after local intent was persisted."""
+
+
+class PullRequestStore:
+    """Durable integration state; the table is the outbox for provider reconciliation."""
+
+    def __init__(self, store: RdStore, *, clock: Callable[[], float] = time.time):
+        self.store, self.clock = store, clock
+
+    @staticmethod
+    def _row(row: sqlite3.Row) -> dict[str, Any]:
+        columns = row.keys()
+        return {key: row[key] for key in columns}
+
+    @staticmethod
+    def _same_intent(row: sqlite3.Row, spec: PullRequestSpec) -> bool:
+        expected = {
+            "company": spec.company,
+            "requirement_id": spec.requirement_id,
+            "provider": spec.provider,
+            "repository": spec.repository,
+            "base_branch": spec.base_branch,
+            "head_branch": spec.head_branch,
+            "head_sha": spec.head_sha,
+            "title": spec.title,
+            "body": spec.body,
+        }
+        return all(row[key] == value for key, value in expected.items())
+
+    def ensure_intent(self, spec: PullRequestSpec) -> dict[str, Any]:
+        now = self.clock()
+        with self.store._tx() as db:
+            db.execute(
+                """INSERT OR IGNORE INTO rd_pull_requests
+                (id,company,task_id,requirement_id,provider,repository,base_branch,head_branch,
+                 head_sha,title,body,state,created,updated)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)""",
+                (
+                    secrets.token_hex(16),
+                    spec.company,
+                    spec.task_id,
+                    spec.requirement_id,
+                    spec.provider,
+                    spec.repository,
+                    spec.base_branch,
+                    spec.head_branch,
+                    spec.head_sha,
+                    spec.title,
+                    spec.body,
+                    now,
+                    now,
+                ),
+            )
+            row = db.execute(
+                "SELECT * FROM rd_pull_requests WHERE company=? AND task_id=?",
+                (spec.company, spec.task_id),
+            ).fetchone()
+            if row is None:
+                raise sqlite3.Error("PR 跟踪记录写入失败")
+            if row["task_id"] != spec.task_id or not self._same_intent(row, spec):
+                raise ConflictError("同一任务不能改用不同的 PR 交付身份")
+            return self._row(row)
+
+    def record_error(self, company: str, task_id: str, message: str) -> dict[str, Any]:
+        message = _text(message, "PR 同步错误", limit=2000)
+        with self.store._tx() as db:
+            cursor = db.execute(
+                "UPDATE rd_pull_requests SET last_error=?,updated=? WHERE company=? AND task_id=?",
+                (message, self.clock(), company, task_id),
+            )
+            if not cursor.rowcount:
+                raise KeyError("PR 跟踪记录不存在")
+            row = db.execute(
+                "SELECT * FROM rd_pull_requests WHERE company=? AND task_id=?", (company, task_id)
+            ).fetchone()
+            if row is None:
+                raise KeyError("PR 跟踪记录不存在")
+            return self._row(row)
+
+    def complete(self, company: str, task_id: str, handle: PullRequestHandle) -> dict[str, Any]:
+        now = self.clock()
+        with self.store._tx() as db:
+            row = db.execute(
+                "SELECT * FROM rd_pull_requests WHERE company=? AND task_id=?", (company, task_id)
+            ).fetchone()
+            if row is None:
+                raise KeyError("PR 跟踪记录不存在")
+            if row["head_sha"] != handle.head_sha:
+                raise ConflictError("PR 平台返回的来源提交与交付提交不一致")
+            cursor = db.execute(
+                """UPDATE rd_pull_requests SET number=?,url=?,state=?,merged_sha=?,last_error='',
+                updated=?,last_sync=? WHERE company=? AND task_id=?""",
+                (
+                    handle.number,
+                    handle.url,
+                    handle.state,
+                    handle.merged_sha,
+                    now,
+                    now,
+                    company,
+                    task_id,
+                ),
+            )
+            if not cursor.rowcount:
+                raise KeyError("PR 跟踪记录不存在")
+            row = db.execute(
+                "SELECT * FROM rd_pull_requests WHERE company=? AND task_id=?", (company, task_id)
+            ).fetchone()
+            if row is None:
+                raise KeyError("PR 跟踪记录不存在")
+            return self._row(row)
+
+    def by_task(self, company: str, task_id: str) -> dict[str, Any] | None:
+        _identifier(company, "公司标识")
+        _identifier(task_id, "任务编号")
+        with self.store._db() as db:
+            row = db.execute(
+                "SELECT * FROM rd_pull_requests WHERE company=? AND task_id=?", (company, task_id)
+            ).fetchone()
+            return self._row(row) if row is not None else None
+
+
+class PullRequestService:
+    """Small application service that keeps the outbox and provider call in order."""
+
+    def __init__(self, store: PullRequestStore, provider: PullRequestProvider):
+        self.store, self.provider = store, provider
+
+    def create_or_reuse(self, spec: PullRequestSpec) -> dict[str, Any]:
+        self.store.ensure_intent(spec)
+        try:
+            handle = self.provider.create_or_reuse(spec)
+        except PullRequestProviderError as error:
+            self.store.record_error(spec.company, spec.task_id, str(error))
+            raise
+        return self.store.complete(spec.company, spec.task_id, handle)
+
+
+__all__ = [
+    "PullRequestHandle",
+    "PullRequestProvider",
+    "PullRequestProviderError",
+    "PullRequestService",
+    "PullRequestSpec",
+    "PullRequestStore",
+    "migrate_pull_requests",
+]

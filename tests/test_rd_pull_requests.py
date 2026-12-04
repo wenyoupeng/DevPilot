@@ -1,0 +1,169 @@
+"""Durable pull-request tracking and provider reconciliation contracts."""
+
+import sqlite3
+
+import pytest
+
+from devpilot.rd.pull_requests import (
+    PullRequestHandle,
+    PullRequestProviderError,
+    PullRequestService,
+    PullRequestSpec,
+    PullRequestStore,
+)
+from devpilot.rd.storage import ConflictError, RdStore
+
+COMPANY = "personal"
+SHA = "a" * 40
+OTHER_SHA = "b" * 40
+
+
+def _task(store: RdStore) -> str:
+    employee = store.save_employee(
+        COMPANY,
+        "fixture-project",
+        "fixture_owner",
+        {
+            "memory": "",
+            "prompt": "",
+            "baseline_branch": "main",
+            "executor": "codex",
+            "model": "fixture",
+            "tools": [],
+            "skills": [],
+            "check_commands": ["pytest"],
+            "rework_limit": 0,
+            "concurrency_limit": 1,
+        },
+    )
+    return str(
+        store.create_task(
+            COMPANY,
+            employee["id"],
+            "fixture_owner",
+            {"requirements": "实现 PR 跟踪", "acceptance": "重试不产生重复 PR"},
+        )["id"]
+    )
+
+
+def _spec(task_id: str, **overrides) -> PullRequestSpec:
+    values = {
+        "company": COMPANY,
+        "task_id": task_id,
+        "requirement_id": "a" * 32,
+        "provider": "fake",
+        "repository": "git@example.invalid:acme/project.git",
+        "base_branch": "main",
+        "head_branch": "rd/requirement/" + "a" * 32,
+        "head_sha": SHA,
+        "title": "研发交付：实现 PR 跟踪",
+        "body": "任务交付分支已通过固定检查。",
+    }
+    values.update(overrides)
+    return PullRequestSpec(**values)
+
+
+class FakeProvider:
+    def __init__(self, *, failures: int = 0):
+        self.failures = failures
+        self.calls: list[PullRequestSpec] = []
+        self.existing: dict[tuple[str, str], PullRequestHandle] = {}
+
+    def create_or_reuse(self, spec: PullRequestSpec) -> PullRequestHandle:
+        self.calls.append(spec)
+        key = (spec.repository, spec.head_branch)
+        if key in self.existing:
+            return self.existing[key]
+        if self.failures:
+            self.failures -= 1
+            raise PullRequestProviderError("平台暂时不可用")
+        handle = PullRequestHandle(
+            number=str(len(self.existing) + 1),
+            url="https://example.invalid/pr/" + str(len(self.existing) + 1),
+            state="open",
+            head_sha=spec.head_sha,
+        )
+        self.existing[key] = handle
+        return handle
+
+
+def test_pull_request_intent_is_completed_with_provider_handle(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider()
+    service = PullRequestService(PullRequestStore(store), provider)
+
+    record = service.create_or_reuse(_spec(task_id))
+
+    assert record["state"] == "open"
+    assert record["number"] == "1"
+    assert record["head_sha"] == SHA
+    assert record["last_error"] == ""
+    assert record["last_sync"] is not None
+    assert len(provider.calls) == 1
+
+
+def test_provider_failure_leaves_retryable_pending_outbox_intent(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider(failures=1)
+    service = PullRequestService(PullRequestStore(store), provider)
+    spec = _spec(task_id)
+
+    with pytest.raises(PullRequestProviderError, match="平台暂时不可用"):
+        service.create_or_reuse(spec)
+    pending = PullRequestStore(store).by_task(COMPANY, task_id)
+    assert pending is not None
+    assert pending["state"] == "pending"
+    assert pending["last_error"] == "平台暂时不可用"
+
+    completed = service.create_or_reuse(spec)
+
+    assert completed["id"] == pending["id"]
+    assert completed["state"] == "open"
+    assert completed["last_error"] == ""
+    assert len(provider.calls) == 2
+
+
+def test_retry_reuses_provider_side_pr_created_before_response_loss(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider()
+    service = PullRequestService(PullRequestStore(store), provider)
+    spec = _spec(task_id)
+    provider.create_or_reuse(spec)
+    assert len(provider.existing) == 1
+
+    record = service.create_or_reuse(spec)
+
+    assert record["number"] == "1"
+    assert len(provider.existing) == 1
+    assert len(provider.calls) == 2
+
+
+def test_same_task_cannot_change_delivery_identity(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider()
+    service = PullRequestService(PullRequestStore(store), provider)
+    service.create_or_reuse(_spec(task_id))
+
+    with pytest.raises(ConflictError, match="不同的 PR 交付身份"):
+        service.create_or_reuse(_spec(task_id, head_sha=OTHER_SHA))
+    assert len(provider.calls) == 1
+
+
+def test_pull_request_schema_is_additive_for_existing_databases(tmp_path):
+    path = tmp_path / "rd" / "rd.sqlite3"
+    path.parent.mkdir()
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA user_version=8")
+    db.commit()
+    db.close()
+
+    store = RdStore(tmp_path / "rd")
+    with sqlite3.connect(store.path) as check:
+        version = check.execute("PRAGMA user_version").fetchone()[0]
+        columns = {row[1] for row in check.execute("PRAGMA table_info(rd_pull_requests)")}
+    assert version == 9
+    assert {"task_id", "provider", "head_branch", "state", "last_error"} <= columns
