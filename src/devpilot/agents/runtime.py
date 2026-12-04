@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Literal, Protocol, runtime_checkable
 
 
@@ -51,6 +52,18 @@ class SavedExecution:
 
 class ConflictError(ValueError):
     """A control-plane state transition conflicts with current durable state."""
+
+
+class RuntimeProfile(StrEnum):
+    """Execution semantics a worker can honestly provide.
+
+    These profiles prevent "unified runtime" from becoming a false promise:
+    only checkpointable node workflows may claim durable handoff semantics.
+    """
+
+    DURABLE_NODE_WORKFLOW = "durable_node_workflow"
+    SINGLE_PROCESS_JOB_WORKER = "single_process_job_worker"
+    SERIAL_BROWSER_WORKER = "serial_browser_worker"
 
 
 ToolExecutionStatus = Literal["ok", "error", "rejected"]

@@ -10,6 +10,7 @@ import time
 import types
 from pathlib import Path
 
+from devpilot.agents.runtime import RuntimeProfile
 from devpilot.config import data_path
 
 from .boss import Boss, Cancelled, EndpointPolicy, LoginExpired, SitePolicy, Verification
@@ -17,6 +18,8 @@ from .browser import prepare_browser
 from .judge import SCHEMA, build_prompt, check, merge
 from .report import build
 from .store import Tasks
+
+RUNTIME_PROFILE = RuntimeProfile.SERIAL_BROWSER_WORKER
 
 fcntl: types.ModuleType | None
 try:
