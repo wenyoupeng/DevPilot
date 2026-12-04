@@ -2,6 +2,10 @@ import json
 
 import pytest
 
+from devpilot.agents.node_worker import NodeWorker, RuntimeLeaseQueue, RuntimeTaskStore
+from devpilot.agents.runtime import (
+    ConflictError as RuntimeConflictError,
+)
 from devpilot.agents.runtime import (
     ExecutionContext,
     NodePause,
@@ -10,6 +14,8 @@ from devpilot.agents.runtime import (
     ToolExecutionResult,
 )
 from devpilot.agents.tool_loop import AgentBudget, BoundedToolSession
+from devpilot.rd import ConflictError as RdConflictError
+from devpilot.rd import LeaseQueue, RdStore
 from devpilot.rd import worker as rd_worker
 
 
@@ -101,3 +107,12 @@ def test_bounded_tool_session_blocks_over_budget_call_without_dispatching():
     assert len(session.timeline) == 1
     assert len(messages) == 2
     assert json.loads(messages[1]["content"])["error"]["code"] == "budget"
+
+
+def test_rd_adapters_satisfy_shared_node_worker_ports(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    queue = LeaseQueue(store)
+    assert isinstance(store, RuntimeTaskStore)
+    assert isinstance(queue, RuntimeLeaseQueue)
+    assert issubclass(rd_worker.Worker, NodeWorker)
+    assert RdConflictError is RuntimeConflictError

@@ -16,12 +16,9 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
+from devpilot.agents.runtime import ConflictError
+
 from .tool_gateway import CANONICAL_TOOLS
-
-
-class ConflictError(ValueError):
-    """请求与现有任务/状态冲突。"""
-
 
 NODE_NAMES = (
     "validate",
@@ -1411,6 +1408,12 @@ class RdStore:
         with self._db() as db:
             db.execute("BEGIN")
             return self._task_detail(db, self._task_row(db, company, task_id))
+
+    def task_status(self, company: str, task_id: str) -> str:
+        """Return the durable task status needed by runtime cancellation checks."""
+        with self._db() as db:
+            db.execute("BEGIN")
+            return str(self._task_row(db, company, task_id)["status"])
 
     def _live_config(
         self, task: sqlite3.Row, employee: sqlite3.Row, settings: sqlite3.Row | None

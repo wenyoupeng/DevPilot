@@ -4,7 +4,7 @@
 
 ## 1. 共享运行时契约
 
-代码位置：`src/devpilot/agents/runtime.py`。
+代码位置：`src/devpilot/agents/runtime.py` 和 `src/devpilot/agents/node_worker.py`。
 
 当前共享契约包括：
 
@@ -16,8 +16,13 @@
 | `NodePause` | 受控人工暂停信号 | Handler 用它表达“需要人工门”，不是普通业务异常 |
 | `ToolDispatcher` | 工具执行端口 | 知识问答 `ToolExecutor` 已显式实现；未来研发工具执行也应通过适配器接入 |
 | `ToolExecutionResult` | 工具执行结果 | 类型化返回 payload、status、sanitized arguments 和 error_code，替代松散元组 |
+| `NodeWorker` | 节点生命周期编排器 | 统一负责领取 lease、heartbeat、授权复核、调用 Handler、checkpoint 后释放、隔离重协调 |
+| `RuntimeTaskStore` / `RuntimeLeaseQueue` | 控制面存储/租约端口 | RD 的 `RdStore` 与 `LeaseQueue` 是首批适配器；Worker 不直接绑定 RD SQLite 实现 |
+| `ConflictError` | 控制面状态冲突契约 | 表示 durable state 已变化；RD 存储继续使用同一个共享异常类型 |
 
-用 .NET 架构类比：`ToolDispatcher` 类似接口 `IToolDispatcher`，`NodePause` 类似受控领域异常，Worker 类似 `BackgroundService + Saga/Workflow` 编排器。Handler 只负责节点业务动作，租约、授权、checkpoint、恢复、审计由 Runtime 统一托管。
+用 .NET 架构类比：`ToolDispatcher` 类似接口 `IToolDispatcher`，`NodePause` 类似受控领域异常，`NodeWorker` 类似 `BackgroundService + Saga/Workflow` 编排器，`RuntimeTaskStore` / `RuntimeLeaseQueue` 类似持久化与租约仓储接口。Handler 只负责节点业务动作，租约、授权、checkpoint、恢复、审计由 Runtime 统一托管。
+
+当前 `src/devpilot/rd/worker.py` 不再实现生命周期细节，只把 RD 的 `RdStore` 和 `LeaseQueue` 注入共享 `NodeWorker`。这意味着 P1-1 已有第一个真正跨 Agent 可复用的执行宿主；后续浏览器员工或其他 Agent 只要提供满足两个 Protocol 的存储与租约适配器，就可以复用同一套 checkpoint-before-release 和 quarantine/recover 语义。
 
 ## 2. checkpoint 的实现方式
 
@@ -91,10 +96,11 @@ DEFAULT_BUDGET = {
 - `test_bounded_tool_session_counts_rounds_before_exhaustion`：共享 Runtime 自己拥有轮数计数与耗尽判断；
 - `test_bounded_tool_session_blocks_over_budget_call_without_dispatching`：共享预算闸拦截超限调用且不会触达 dispatcher；
 - `test_restore_is_verified_staged_publication_and_removes_extra_files`：恢复后重新计算 digest，一致才发布；
-- `test_restore_failure_leaves_original_clone_and_cleans_staging`：恢复失败保留原工作区并清理 staging。
+- `test_restore_failure_leaves_original_clone_and_cleans_staging`：恢复失败保留原工作区并清理 staging；
+- `test_rd_adapters_satisfy_shared_node_worker_ports`：RD 存储与租约实现满足共享 NodeWorker 端口，且共享同一 `ConflictError` 契约。
 
 ## 5. 面试表达
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用 durable workflow 思路：节点 Handler 只表达业务动作，Runtime 统一处理 lease、fencing、checkpoint、human gate 和审计。checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。
+> DevPilot 的 Agent Runtime 采用 durable workflow 思路：节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计。checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。
