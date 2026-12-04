@@ -132,6 +132,8 @@ class PullRequestProvider(Protocol):
     of blindly creating a duplicate pull request.
     """
 
+    name: str
+
     def create_or_reuse(self, spec: PullRequestSpec) -> PullRequestHandle: ...
 
 

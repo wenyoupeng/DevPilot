@@ -1,6 +1,6 @@
 # PR 自动创建与合并回填架构记录
 
-本文记录 P1-3 的架构设计边界和已落地的第一步：durable PR 跟踪模型。当前版本还没有接真实 Gitee/GitHub API，也没有启用 webhook；这是有意拆分，先把状态模型、幂等契约和失败恢复语义固定下来，再接外部平台。
+本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型，以及 delivery Worker 在显式注入 provider 时的创建/复用闭环。当前版本还没有接真实 Gitee/GitHub API，也没有启用 webhook；这是有意拆分，先把状态模型、幂等契约和失败恢复语义固定下来，再接外部平台。
 
 ## 1. 当前要补齐的断点
 
@@ -61,7 +61,21 @@ P1-3 的目标是把中间的外部平台生命周期纳入 durable integration 
 
 本地也有第二层防护：同一个 `task_id` 只能绑定同一组交付身份。若同一任务试图换成不同 head SHA、分支或仓库，会抛出 `ConflictError`，不会静默覆盖。
 
-## 4. 当前验证证据
+## 4. delivery Worker 如何接入
+
+代码位置：`src/devpilot/rd/docker_worker.py` 的 `_create_delivery_pull_request()`。
+
+Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未配置 provider 的生产行为保持不变。启用后，分支推送被远端核对为 `pushed` 或 `already_present` 时，Worker 会：
+
+1. 从需求工单取目标分支，从交付结果取远端 head SHA；
+2. 生成与 `deliver_task_branch()` 一致的 `rd/requirement/<id>` 或 `rd/<task>` 来源分支；
+3. 先写本地 pending intent，再执行 provider 的幂等 create-or-reuse；
+4. 成功后把 provider、number、url、state、head branch/SHA 写入节点 evidence，然后才推进需求到 `READY_FOR_MERGE`；
+5. provider 明确失败时抛出受控 `delivery_reconcile` 暂停，不推进需求状态；重新核对交付时分支推送本身幂等，PR 创建也幂等。
+
+这个顺序很重要：代码“推到远端”只说明 Git 交付完成，不代表评审闭环已经建立。启用 PR 自动化后，`READY_FOR_MERGE` 的语义才应该出现，因为此时系统已经知道应该跟踪哪一个 PR。
+
+## 5. 当前验证证据
 
 聚焦测试：`tests/test_rd_pull_requests.py`。
 
@@ -71,23 +85,24 @@ P1-3 的目标是把中间的外部平台生命周期纳入 durable integration 
 - provider 失败后保留 `pending + last_error`，再次重试沿用同一条 intent；
 - 平台侧已创建但响应丢失时，重试通过 create-or-reuse 复用同一个 PR，不产生重复对象；
 - 同一任务换成不同交付 SHA 会被 `ConflictError` 拒绝；
-- schema v9 是 additive migration，能从既有 v8 数据库升级。
+- schema v9 是 additive migration，能从既有 v8 数据库升级；
+- 完整需求交付链中，fake provider 会在分支推送后创建 open PR，并与最终工单 task/head SHA/branch 对齐；
+- provider 首次失败时 Worker 进入可重试的 `delivery_reconcile`，保留同一个 pending intent，第二次成功复用并变成 open。
 
 运行命令：
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_rd_pull_requests.py
+.venv/bin/python -m pytest -q tests/test_rd_pull_requests.py tests/test_rd_requirements.py
 ```
 
-## 5. 后续两步边界
+## 6. 后续两步边界
 
 后续实现仍需保持这个边界：
 
-1. **接入 Worker delivery**：分支推送成功后调用 PR service；PR 创建失败时不能假装整体交付闭环已完成，而应暂停在可重试的 reconcile 状态。
-2. **真实 Gitee/GitHub adapter**：按官方文档实现 API 调用、凭据读取和错误转换，密钥只从运行时配置/secret 进入，不进仓库。
-3. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。
+1. **真实 Gitee/GitHub adapter**：按官方文档实现 API 调用、凭据读取和错误转换，密钥只从运行时配置/secret 进入，不进仓库。
+2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。
 
-## 6. 面试表达
+## 7. 面试表达
 
 可以这样描述：
 

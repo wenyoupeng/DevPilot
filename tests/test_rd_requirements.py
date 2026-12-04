@@ -11,6 +11,7 @@ from devpilot.rd.delivery import CheckEvidence, ExecutionIdentity, checks_hash
 from devpilot.rd.docker_host import DockerPolicy
 from devpilot.rd.docker_worker import DockerExecution
 from devpilot.rd.local_worker import LocalWorkspace
+from devpilot.rd.pull_requests import PullRequestHandle, PullRequestSpec, PullRequestStore
 from devpilot.rd.queue import LeaseQueue
 from devpilot.rd.requirement_contract import changed_protected, sanitized_repro
 from devpilot.rd.requirement_qa import RequirementQA, acceptance_items
@@ -24,6 +25,26 @@ ACTOR = "owner"
 PROJECT = "sample"
 PRIVATE = "synthetic-private-fixture-value-12345"
 CASE = {"type": "CLI", "public_expectation": "入口正确处理参数", "args": [PRIVATE], "exit_code": 0}
+
+
+class FakePullRequestProvider:
+    name = "fake"
+
+    def __init__(self):
+        self.calls: list[PullRequestSpec] = []
+        self.existing: dict[tuple[str, str], PullRequestHandle] = {}
+
+    def create_or_reuse(self, spec: PullRequestSpec) -> PullRequestHandle:
+        self.calls.append(spec)
+        key = (spec.repository, spec.head_branch)
+        if key not in self.existing:
+            self.existing[key] = PullRequestHandle(
+                number=str(len(self.existing) + 1),
+                url="https://example.invalid/pulls/" + str(len(self.existing) + 1),
+                state="open",
+                head_sha=spec.head_sha,
+            )
+        return self.existing[key]
 
 
 def git(root: Path, *args: str) -> str:
@@ -258,6 +279,8 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     runtime.local, runtime.store = local, store
     runtime.requirements, runtime.requirement_git = local.requirements, local.requirement_git
     runtime.delivery_remote, runtime.remote = None, remote
+    pull_provider = FakePullRequestProvider()
+    runtime.pull_request_provider = pull_provider
     image = SimpleNamespace(digest="sha256:" + "a" * 64)
     runtime._image = lambda *_: image
     host = FixtureDocker([0, 0, 0, 0] if greenfield else ([1, 0] if rework else [0]))
@@ -345,6 +368,13 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     feature = ready["orders"][-1]
     assert int(rework) == feature["retry_count"]
     assert git(remote, "rev-parse", "refs/heads/" + ready["branch"]) == feature["delivered_sha"]
+    pull_request = PullRequestStore(store).by_task(COMPANY, feature["task_id"])
+    assert pull_request is not None
+    assert pull_request["state"] == "open" and pull_request["number"] == "1"
+    assert pull_request["head_branch"] == ready["branch"]
+    assert pull_request["head_sha"] == feature["delivered_sha"]
+    assert pull_provider.calls[0].base_branch == "main"
+    assert pull_provider.calls[0].repository == "uat://git-fixture"
     assert PRIVATE not in json.dumps(store.task(COMPANY, approval["task_id"]), ensure_ascii=False)
     merging = tmp_path / "merging"
     git(tmp_path, "clone", str(remote), str(merging))

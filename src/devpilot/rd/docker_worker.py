@@ -31,6 +31,12 @@ from .delivery import (
 )
 from .docker_host import ContainerHandle, DockerHost, DockerHostError, DockerPolicy
 from .images import ImageCatalog, ImageInputs
+from .pull_requests import (
+    PullRequestProviderError,
+    PullRequestService,
+    PullRequestSpec,
+    PullRequestStore,
+)
 from .requirement_contract import changed_protected, conflict_report
 from .requirement_qa import RequirementQA
 from .storage import ConflictError, _loads
@@ -896,6 +902,61 @@ class DockerExecution:
             )
         return url
 
+    def _create_delivery_pull_request(self, context, task, order, url, result):
+        provider = getattr(self, "pull_request_provider", None)
+        if provider is None or result.status not in {"pushed", "already_present"}:
+            return None
+        if result.remote_sha is None:
+            raise ConflictError("已推送交付缺少远端提交证明，不能创建 PR")
+        provider_name = getattr(provider, "name", None)
+        if not isinstance(provider_name, str):
+            raise ValueError("PR provider 必须声明稳定名称")
+        base_branch = (
+            order["branch"]
+            if order
+            else context.attempt["config"]["effective"].get("baseline_branch")
+        )
+        if not isinstance(base_branch, str) or not base_branch.strip():
+            raise NodePause(
+                "execution_unavailable",
+                {"message": "PR 自动创建需要明确的远端目标分支"},
+            )
+        requirement_id = order["req_id"] if order else None
+        head_branch = (
+            "rd/requirement/" + requirement_id if requirement_id is not None else "rd/" + task["id"]
+        )
+        title = f"研发交付：{_one_line(task.get('requirements'), 48) or task['id'][:12]}"
+        body = (
+            f"任务：{task['id']}\n"
+            + (f"需求工单：{requirement_id}\n" if requirement_id is not None else "")
+            + f"交付提交：{result.remote_sha}\n\n"
+            + f"需求：{_clip_text(task.get('requirements'), 1000)}\n\n"
+            + f"验收：{_clip_text(task.get('acceptance'), 1000)}"
+        )
+        spec = PullRequestSpec(
+            company=task["company"],
+            task_id=task["id"],
+            requirement_id=requirement_id,
+            provider=provider_name,
+            repository=url or "uat://git-fixture",
+            base_branch=base_branch.strip(),
+            head_branch=head_branch,
+            head_sha=result.remote_sha,
+            title=title,
+            body=body,
+        )
+        service = PullRequestService(PullRequestStore(self.store), provider)
+        try:
+            return service.create_or_reuse(spec)
+        except PullRequestProviderError as error:
+            raise NodePause(
+                "delivery_reconcile",
+                {
+                    "message": "任务分支已推送并核对，但 PR 创建/复用失败；重新核对交付时会幂等重试",
+                    "pull_request_error": str(error),
+                },
+            ) from error
+
     def delivery(self, context):
         task = context.task
         order = self.requirements.order(task["id"])
@@ -950,6 +1011,7 @@ class DockerExecution:
         if result.status in {"unknown", "blocked"}:
             return NodeResult(pause_kind="delivery_reconcile", evidence={"message": result.reason})
         self._publish(context, "delivery_receipt", asdict(result))
+        pull_request = self._create_delivery_pull_request(context, task, order, url, result)
         if order and result.remote_sha:
             self.requirements.mark_delivered(
                 order, context.lease["fencing_token"], result.remote_sha
@@ -957,6 +1019,11 @@ class DockerExecution:
         receipt = {"destination": destination, **asdict(result)}
         if url is not None:
             receipt["remote"] = url
+        if pull_request is not None:
+            receipt["pull_request"] = {
+                key: pull_request[key]
+                for key in ("provider", "number", "url", "state", "head_branch", "head_sha")
+            }
         return NodeResult(
             status="skipped" if result.status == "skipped" else "succeeded",
             evidence=receipt,
