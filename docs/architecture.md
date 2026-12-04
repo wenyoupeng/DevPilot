@@ -22,7 +22,7 @@ MCP 搜索、网页文档搜索、审核相关知识和知识问答共用检索�
 
 ## Agent Runtime
 
-研发 Worker 与知识问答 Agent 正在收敛到共享运行时契约；checkpoint/recovery contract、有界工具调用、验证命令与当前边界集中记录在 [Agent Runtime 关键机制](agent-runtime.md)。
+研发 Worker 与知识问答 Agent 正在收敛到共享运行时契约；checkpoint/recovery contract、有界工具调用、验证命令与当前边界集中记录在 [Agent Runtime 关键机制](agent-runtime.md)。CI 确定性评测 smoke 与 live evaluation 的分层记录在 [评测质量门禁](evaluation-quality-gate.md)。
 
 ## HTTP
 

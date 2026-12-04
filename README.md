@@ -93,6 +93,7 @@ flowchart LR
 - **`AttachedContainer.stop_and_confirm`**：先执行 checkpoint-before-stop，再 stop、wait、inspect；不能确认保存现场和退出前，worker 继续持有 lease，防止两个 worker 同时写同一任务。
 - **`_WireTap` 审计**：CLI transport 字节流写入有界 JSONL trace（32 MiB 截断），配合 checkpoint 与 artifact 白名单支持断点续作和事后审计。
 - **Agent Runtime 关键机制**：共享运行时契约、checkpoint/recovery contract 与有界工具调用的实现及验证证据集中记录在 [docs/agent-runtime.md](docs/agent-runtime.md)。
+- **CI 评测质量门禁**：确定性 smoke 用合成夹具验证检索、工具白名单、有界循环和引用校验，设计边界记录在 [docs/evaluation-quality-gate.md](docs/evaluation-quality-gate.md)。
 
 ## 仓库结构
 
