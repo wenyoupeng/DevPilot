@@ -1,9 +1,12 @@
 """Durable pull-request tracking and provider reconciliation contracts."""
 
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
+from devpilot.rd.delivery import DeliveryResult
+from devpilot.rd.docker_worker import DockerExecution
 from devpilot.rd.pull_requests import (
     PullRequestHandle,
     PullRequestProviderError,
@@ -12,6 +15,7 @@ from devpilot.rd.pull_requests import (
     PullRequestStore,
 )
 from devpilot.rd.storage import ConflictError, RdStore
+from devpilot.rd.worker import NodePause
 
 COMPANY = "personal"
 SHA = "a" * 40
@@ -64,6 +68,8 @@ def _spec(task_id: str, **overrides) -> PullRequestSpec:
 
 
 class FakeProvider:
+    name = "fake"
+
     def __init__(self, *, failures: int = 0):
         self.failures = failures
         self.calls: list[PullRequestSpec] = []
@@ -167,3 +173,36 @@ def test_pull_request_schema_is_additive_for_existing_databases(tmp_path):
         columns = {row[1] for row in check.execute("PRAGMA table_info(rd_pull_requests)")}
     assert version == 9
     assert {"task_id", "provider", "head_branch", "state", "last_error"} <= columns
+
+
+def test_worker_pull_request_failure_pauses_as_retryable_delivery_reconcile(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider(failures=1)
+    runtime = object.__new__(DockerExecution)
+    runtime.store = store
+    runtime.pull_request_provider = provider
+    context = SimpleNamespace(attempt={"config": {"effective": {}}})
+    task = {
+        "id": task_id,
+        "company": COMPANY,
+        "requirements": "实现 PR 自动创建",
+        "acceptance": "失败时可重试且不重复",
+    }
+    order = {"req_id": "a" * 32, "branch": "main"}
+    result = DeliveryResult("pushed", "已核对远端任务分支", SHA)
+
+    with pytest.raises(NodePause) as raised:
+        runtime._create_delivery_pull_request(context, task, order, None, result)
+
+    assert raised.value.kind == "delivery_reconcile"
+    pending = PullRequestStore(store).by_task(COMPANY, task_id)
+    assert pending is not None
+    assert pending["state"] == "pending"
+    assert pending["last_error"] == "平台暂时不可用"
+
+    record = runtime._create_delivery_pull_request(context, task, order, None, result)
+
+    assert record is not None and record["state"] == "open"
+    assert record["id"] == pending["id"]
+    assert len(provider.calls) == 2
