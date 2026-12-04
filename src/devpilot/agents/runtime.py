@@ -49,6 +49,10 @@ class SavedExecution:
     stopped: bool
 
 
+class ConflictError(ValueError):
+    """A control-plane state transition conflicts with current durable state."""
+
+
 ToolExecutionStatus = Literal["ok", "error", "rejected"]
 
 
