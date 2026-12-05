@@ -388,6 +388,9 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     assert pull_request["head_sha"] == feature["delivered_sha"]
     assert pull_provider.calls[0].base_branch == "main"
     assert pull_provider.calls[0].repository == "uat://git-fixture"
+    detail_pr = ready["pull_requests"][0]
+    assert detail_pr["number"] == "1" and detail_pr["state"] == "open"
+    assert detail_pr["url"].startswith("https://example.invalid/")
     assert PRIVATE not in json.dumps(store.task(COMPANY, approval["task_id"]), ensure_ascii=False)
     with pytest.raises(ConflictError, match="尚未确认进入目标分支"):
         local.requirements.archive_verified_merge(COMPANY, req["id"])
