@@ -744,6 +744,55 @@ class RdStore:
             ).fetchall()
         return {"employee": employee, "tasks": [dict(row) for row in rows]}
 
+    def memory_stats(self, company: str, employee_id: str) -> dict[str, Any]:
+        """Count authoritative memory evidence for one employee without copying it."""
+        with self._db() as db:
+            db.execute("BEGIN")
+            self._employee_row(db, company, employee_id)
+            params = (company, employee_id)
+
+            def scalar(sql):
+                return int(db.execute(sql, params).fetchone()[0])
+
+            event_count = scalar(
+                "SELECT COUNT(*) FROM rd_events e JOIN rd_tasks t ON t.id=e.task_id WHERE t.company=? AND t.employee_id=?"
+            )
+            artifact_count = scalar(
+                "SELECT COUNT(*) FROM rd_artifacts a JOIN rd_tasks t ON t.id=a.task_id WHERE t.company=? AND t.employee_id=?"
+            )
+            human_count = scalar(
+                "SELECT COUNT(*) FROM rd_human_tasks h JOIN rd_tasks t ON t.id=h.task_id WHERE t.company=? AND t.employee_id=?"
+            )
+            knowledge_counts = {
+                row["knowledge_status"]: row["total"]
+                for row in db.execute(
+                    "SELECT knowledge_status,COUNT(*) AS total FROM rd_tasks WHERE company=? AND employee_id=? GROUP BY knowledge_status",
+                    params,
+                )
+            }
+            pull_request_counts = {
+                row["state"]: row["total"]
+                for row in db.execute(
+                    "SELECT p.state,COUNT(*) AS total FROM rd_pull_requests p JOIN rd_tasks t ON t.id=p.task_id WHERE t.company=? AND t.employee_id=? GROUP BY p.state",
+                    params,
+                )
+            }
+            recent_tasks = [
+                dict(row)
+                for row in db.execute(
+                    "SELECT id,substr(requirements,1,160) AS requirements,status,current_node,knowledge_status,delivery_status,updated FROM rd_tasks WHERE company=? AND employee_id=? ORDER BY updated DESC LIMIT 5",
+                    params,
+                )
+            ]
+        return {
+            "event_count": event_count,
+            "artifact_count": artifact_count,
+            "human_count": human_count,
+            "knowledge_counts": knowledge_counts,
+            "pull_request_counts": pull_request_counts,
+            "recent_tasks": recent_tasks,
+        }
+
     def save_employee(
         self, company: str, project_id: str, actor: str, body: dict[str, Any]
     ) -> dict[str, Any]:
