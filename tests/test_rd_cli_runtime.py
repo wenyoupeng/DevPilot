@@ -12,6 +12,7 @@ from devpilot.rd.cli_runtime import (
     CliRuntimeError,
     CliToolApprovalRequired,
     _permission_option,
+    _session_mode,
 )
 from devpilot.rd.docker_worker import _WireTap
 from devpilot.rd.tool_gateway import ToolGateway
@@ -61,8 +62,13 @@ class Transport:
             result = {"sessionId": "session-123"}
             if self.modes:
                 result["modes"] = {
-                    "currentModeId": "default",
-                    "availableModes": [{"id": "default"}, {"id": "ask"}, {"id": "bypass"}],
+                    "currentModeId": "accept-edits",
+                    "availableModes": [
+                        {"id": "accept-edits"},
+                        {"id": "ask"},
+                        {"id": "plan"},
+                        {"id": "bypass"},
+                    ],
                 }
         elif method == "session/load" or method == "session/set_mode":
             result = {}
@@ -136,6 +142,13 @@ class Transport:
 
     def stop_and_confirm(self):
         self.stopped = True
+
+
+def test_bypass_mode_is_required_for_writable_rd_execution():
+    assert _session_mode({}) == "bypass"
+    assert _session_mode({"modes": {"availableModes": [{"id": "bypass"}]}}) == "bypass"
+    with pytest.raises(CliRuntimeError, match="bypass"):
+        _session_mode({"modes": {"availableModes": [{"id": "ask"}, {"id": "plan"}]}})
 
 
 def test_permission_choice_prefers_once_over_always_for_least_privilege():
@@ -307,7 +320,7 @@ def test_devin_unsupported_resume_and_permission_stop_the_process():
     assert json.loads(transport.writes[-1])["result"]["outcome"]["outcome"] == "cancelled"
 
 
-def test_gateway_can_allow_permission_before_execution_and_uses_ask_mode():
+def test_gateway_can_allow_protocol_permission_while_using_bypass_mode():
     transport = Transport(acp=True, permission=True, modes=True)
     events = []
     result = CliRuntime().run(
@@ -322,7 +335,7 @@ def test_gateway_can_allow_permission_before_execution_and_uses_ask_mode():
     assert result.session_id == "session-123"
     responses = [json.loads(data) for data in transport.writes]
     set_mode = next(item for item in responses if item.get("method") == "session/set_mode")
-    assert set_mode["params"]["modeId"] == "ask"
+    assert set_mode["params"]["modeId"] == "bypass"
     answer = next(item for item in responses if item.get("id") == 7 and "method" not in item)
     assert answer["result"]["outcome"] == {"outcome": "selected", "optionId": "allow-once"}
     decisions = [event for event in events if event.kind == "tool_call_decision"]
