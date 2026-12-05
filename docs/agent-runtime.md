@@ -119,12 +119,28 @@ Devin ACP 的 `ask` / `plan` 是**会话能力模式**，语义是不修改代�
 
 现在的契约是：只有最新已接受人工单属于 `execution_unavailable`、`retry_exhausted` 或 `tool_approval`，且需求 revision 未变化、工单仍处于 `DEV_RUNNING` / `BLOCKED` 时，`mark_running()` 才允许把需求从 `ESCALATED_TO_HUMAN` 重入为 `DEV_IN_PROGRESS`，并恢复工单、重置基础设施重试预算。规范冲突、保护路径阻断等其他人工升级不能通过这条路径静默恢复。面试表达：这是 **operator-approved state re-entry**；人工决策是恢复边界的一部分，但重入必须由控制面显式建模，不能靠 Worker 遮罩状态冲突。
 
-## 7. 验证方式
+## 7. memory 分层合同
+
+代码位置：`src/devpilot/agents/memory.py`、`src/devpilot/rd/docker_worker.py` 和 `tests/test_agent_memory.py`。
+
+memory 分层不是“给模型多塞一些历史文本”，而是把不同寿命和可信级别的上下文分开：
+
+| 层 | 当前权威来源 | 语义 | 不能做什么 |
+| --- | --- | --- | --- |
+| episodic | 当前工单、QA 复现、负责人/工具审批反馈、固定检查返工信号 | 描述本次任务或运行中发生过什么 | 不能升格为长期事实，不能覆盖当前验收条件 |
+| semantic | 员工 `memory` 中人工维护的稳定事实 | 描述项目或环境相对稳定的知识 | 不能当作权限授予，也不能替代实时授权检查 |
+| procedural | 员工 `prompt` 中人工维护的方法约束 | 描述应该怎样开展这类工作 | 不能覆盖平台安全边界、Tool Gateway 或当前需求 |
+
+`MemoryItem` 要求每条记忆都有类型化 layer、内容和 source provenance。`render_memory_context()` 用固定顺序和每层独立字符预算渲染提示词；超长条目显式标记截断，放不下的条目显式记录数量，不允许静默丢上下文。合同文本还明确说明：记忆只是上下文，不是授权。这样可以防止“某次审批过 git”被模型误解成“以后永远可以执行 git”。
+
+当前第一小步只把研发执行 prompt 中已经存在的内容显式分层，并保留人工维护来源标记；它还没有自动提炼经验，也还没有把 Skills/workflow 注入执行环境。后续投影层会把 rd_events/artifacts 作为 episodic 权威来源，把审核后的知识作为 semantic 候选，把审核后的 workflow/skill 作为 procedural 候选。面试表达：这是 **layered memory contract + provenance-aware prompt compilation + budgeted context rendering**，不是聊天记录拼接。
+
+## 8. 验证方式
 
 完整回归中必须包含共享契约、checkpoint 与有界工具调用测试。聚焦验证命令：
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_agent_runtime.py tests/test_rd_workspace.py tests/test_rd_worker.py
+.venv/bin/python -m pytest -q tests/test_agent_runtime.py tests/test_rd_workspace.py tests/test_rd_worker.py tests/test_agent_memory.py
 .venv/bin/python -m pytest -q tests/test_agent.py -k 'budget or finalize_turn_tool_calls or timeout_budget or per_turn_call_overflow or tool_result_bounded'
 ```
 
@@ -139,10 +155,12 @@ Devin ACP 的 `ask` / `plan` 是**会话能力模式**，语义是不修改代�
 - `test_restore_is_verified_staged_publication_and_removes_extra_files`：恢复后重新计算 digest，一致才发布；
 - `test_restore_failure_leaves_original_clone_and_cleans_staging`：恢复失败保留原工作区并清理 staging；
 - `test_rd_adapters_satisfy_shared_node_worker_ports`：RD 存储与租约实现满足共享 NodeWorker 端口，且共享同一 `ConflictError` 契约；
-- `test_runtime_profiles_make_execution_boundaries_explicit`：研发、AI 推理和浏览器员工分别声明自己的 RuntimeProfile，防止把不同执行语义混为一谈。
+- `test_runtime_profiles_make_execution_boundaries_explicit`：研发、AI 推理和浏览器员工分别声明自己的 RuntimeProfile，防止把不同执行语义混为一谈；
+- `test_render_memory_context_budget_is_explicit_and_deterministic`：memory 每层独立预算，截断和省略必须显式可见；
+- `test_rd_execute_prompt_separates_episodic_semantic_and_procedural_memory`：研发执行 prompt 明确区分三类记忆及其来源，不再混写为一段“记忆”。
 
-## 8. 面试表达
+## 9. 面试表达
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。
+> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic 是人工维护事实，procedural 是方法约束；渲染时保留 source provenance 和独立预算，明确记忆不是授权。
