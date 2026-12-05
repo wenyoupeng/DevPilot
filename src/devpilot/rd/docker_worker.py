@@ -33,6 +33,7 @@ from .docker_host import ContainerHandle, DockerHost, DockerHostError, DockerPol
 from .gitee_pull_requests import GiteePullRequestProvider
 from .images import ImageCatalog, ImageInputs
 from .pull_requests import (
+    PullRequestAutomation,
     PullRequestProviderError,
     PullRequestService,
     PullRequestSpec,
@@ -170,6 +171,13 @@ class DockerExecution:
         self.pull_request_provider = self._validate_pull_request_provider(
             config.get("pull_request_provider")
         )
+        self.pull_request_poll_seconds = self._validate_pull_request_poll_seconds(
+            config.get("pull_request_poll_seconds", 60)
+        )
+        self.pull_request_automation = None
+        if self.pull_request_provider is not None:
+            service = PullRequestService(PullRequestStore(self.store), self.pull_request_provider)
+            self.pull_request_automation = PullRequestAutomation(service, self.requirements)
 
     def _validate_uat_fixture(self, config, config_file):
         if not config.get("uat_git_fixture"):
@@ -205,6 +213,11 @@ class DockerExecution:
         if stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
             raise ValueError("交付私钥必须归 Worker 用户所有且权限为 0600")
         return {"url": url, "key": key, "known_hosts": known_hosts}
+
+    def _validate_pull_request_poll_seconds(self, value):
+        if type(value) is not int or not 10 <= value <= 3600:
+            raise ValueError("PR polling 间隔必须是 10 到 3600 秒的整数")
+        return value
 
     def _validate_pull_request_provider(self, config):
         if config is None:

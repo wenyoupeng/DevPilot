@@ -16,6 +16,7 @@ from devpilot.config import setting
 
 from .artifacts import ArtifactStore
 from .knowledge_drafts import KnowledgeDraftSubmitter
+from .pull_requests import PullRequestPoller
 from .requirement_git import BASELINE, RequirementGit
 from .requirement_worker import RequirementRoles
 from .requirements import RequirementStore
@@ -154,6 +155,19 @@ def _maintain(local, roles, enabled):
             logging.getLogger(__name__).error("需求协调未完成，将在下轮重试")
 
 
+def _reconcile_pull_requests(pull_request_poller):
+    try:
+        pull_request_poller.reconcile(PERSONAL_COMPANY)
+    except Exception:
+        logging.getLogger(__name__).error("PR 状态重核对未完成，将在下轮重试")
+
+
+def _pull_request_loop(pull_request_poller, stop):
+    while not stop.is_set():
+        _reconcile_pull_requests(pull_request_poller)
+        stop.wait(5)
+
+
 def _reap_loop(worker, stop):
     while not stop.is_set():
         try:
@@ -162,6 +176,22 @@ def _reap_loop(worker, stop):
         except Exception:
             logging.getLogger(__name__).error("需求运行恢复暂不可用")
         stop.wait(60)
+
+
+def _build_pull_request_poller(runtime):
+    if runtime is None or runtime.pull_request_automation is None:
+        return None
+    return PullRequestPoller(runtime.pull_request_automation, runtime.pull_request_poll_seconds)
+
+
+def _start_background_threads(worker, pull_request_poller, stop, enabled):
+    if not enabled:
+        return
+    threading.Thread(target=_reap_loop, args=(worker, stop), daemon=True).start()
+    if pull_request_poller is not None:
+        threading.Thread(
+            target=_pull_request_loop, args=(pull_request_poller, stop), daemon=True
+        ).start()
 
 
 def _wire_runtime(local, runtime_config, roles, handlers, enabled):
@@ -239,6 +269,7 @@ def main(argv=None):
     suspend = local.suspend
     if args.runtime_config is not None:
         runtime, suspend = _wire_runtime(local, args.runtime_config, roles, handlers, enabled)
+    pull_request_poller = _build_pull_request_poller(runtime)
     reconcile = local.reconcile
     if args.runtime_config is not None:
         reconcile = runtime.reconcile
@@ -263,14 +294,17 @@ def main(argv=None):
         if enabled:
             worker.reconcile_quarantined()
             _maintain(local, roles, enabled)
+            if pull_request_poller is not None:
+                _reconcile_pull_requests(pull_request_poller)
         return
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_args: stop.set())
-    if enabled:
-        threading.Thread(target=_reap_loop, args=(worker, stop), daemon=True).start()
+    _start_background_threads(worker, pull_request_poller, stop, enabled)
     try:
         worker.run(
-            stop, idle_wait=args.idle_wait, maintenance=lambda: _maintain(local, roles, enabled)
+            stop,
+            idle_wait=args.idle_wait,
+            maintenance=lambda: _maintain(local, roles, enabled),
         )
     except KeyboardInterrupt:
         stop.set()
