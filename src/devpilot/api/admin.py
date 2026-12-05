@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import logging
 import os
+import sqlite3
 import subprocess
 import threading
 import time
@@ -282,6 +283,11 @@ class AdminWeb:
                 Route("/admin/", self.page),
                 Route("/admin/{asset}", self.asset),
                 Route("/api/admin/{action:path}", self.api, methods=["GET", "POST"]),
+                Route(
+                    "/api/webhooks/gitee/pull-request",
+                    self.gitee_pull_request_webhook,
+                    methods=["POST"],
+                ),
             ]
         )
 
@@ -325,7 +331,8 @@ class AdminWeb:
 
     async def _serve(self, scope, receive, send):
         if scope["type"] != "http" or not (
-            scope["path"] in {"/", "/admin"} or scope["path"].startswith(("/admin/", "/api/admin/"))
+            scope["path"] in {"/", "/admin", "/api/webhooks/gitee/pull-request"}
+            or scope["path"].startswith(("/admin/", "/api/admin/"))
         ):
             return await self.wrapped(scope, receive, send)
         # No trust in a caller-supplied Host, forwarded origin or cross-origin requests.
@@ -1055,6 +1062,33 @@ class AdminWeb:
                 return False
 
         return stream_response(jobs, owner, ident, cursor, still_authorized, release)
+
+    async def gitee_pull_request_webhook(self, request: Request):
+        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+            return JSONResponse({"error": "Webhook content type invalid"}, 415)
+        try:
+            body = await request.json()
+        except (UnicodeDecodeError, ValueError):
+            return JSONResponse({"error": "Webhook JSON invalid"}, 400)
+        from devpilot.rd.webhooks import (
+            WebhookNotConfigured,
+            WebhookUnauthorized,
+            ingest_gitee_pull_request,
+        )
+
+        try:
+            result = await run_in_threadpool(
+                ingest_gitee_pull_request, self.store, request.headers, body
+            )
+        except WebhookNotConfigured:
+            return JSONResponse({"error": "Not found"}, 404)
+        except WebhookUnauthorized:
+            return JSONResponse({"error": "Webhook authentication failed"}, 401)
+        except ValueError as error:
+            return JSONResponse({"error": str(error)}, 400)
+        except (OSError, sqlite3.Error):
+            return JSONResponse({"error": "Webhook inbox unavailable"}, 503)
+        return JSONResponse(result, 202)
 
     async def api(self, request: Request):
         action, post = request.path_params["action"], request.method == "POST"

@@ -47,7 +47,7 @@ NODE_STATUSES = {
 }
 
 TASK_STATUSES = NODE_STATUSES
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 EMPLOYEE_FIELDS = (
     "project_id",
@@ -249,6 +249,7 @@ class RdStore:
                 self._migrate_v7,
                 self._migrate_v8,
                 self._migrate_v9,
+                self._migrate_v10,
             )
             for step, migration in enumerate(steps, start=1):
                 if version < step:
@@ -540,6 +541,14 @@ class RdStore:
             db.execute("BEGIN IMMEDIATE")
         migrate_pull_requests(db)
         db.execute("PRAGMA user_version=9")
+
+    def _migrate_v10(self, db) -> None:
+        from .pull_requests import migrate_pull_request_events
+
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        migrate_pull_request_events(db)
+        db.execute("PRAGMA user_version=10")
 
     # ---------- validation and serialization ----------
 

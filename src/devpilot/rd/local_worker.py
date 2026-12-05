@@ -16,7 +16,7 @@ from devpilot.config import setting
 
 from .artifacts import ArtifactStore
 from .knowledge_drafts import KnowledgeDraftSubmitter
-from .pull_requests import PullRequestPoller
+from .pull_requests import PullRequestEventStore, PullRequestPoller
 from .requirement_git import BASELINE, RequirementGit
 from .requirement_worker import RequirementRoles
 from .requirements import RequirementStore
@@ -181,7 +181,11 @@ def _reap_loop(worker, stop):
 def _build_pull_request_poller(runtime):
     if runtime is None or runtime.pull_request_automation is None:
         return None
-    return PullRequestPoller(runtime.pull_request_automation, runtime.pull_request_poll_seconds)
+    return PullRequestPoller(
+        runtime.pull_request_automation,
+        runtime.pull_request_poll_seconds,
+        events=PullRequestEventStore(runtime.store),
+    )
 
 
 def _start_background_threads(worker, pull_request_poller, stop, enabled):
