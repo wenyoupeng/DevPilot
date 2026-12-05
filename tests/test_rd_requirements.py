@@ -12,8 +12,10 @@ from devpilot.rd.docker_host import DockerPolicy
 from devpilot.rd.docker_worker import DockerExecution
 from devpilot.rd.local_worker import LocalWorkspace
 from devpilot.rd.pull_requests import (
+    PullRequestAutomation,
     PullRequestHandle,
     PullRequestProviderError,
+    PullRequestService,
     PullRequestSpec,
     PullRequestStore,
 )
@@ -399,8 +401,28 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     git(merging, "push", "origin", "HEAD:main")
     merged = git(remote, "rev-parse", "refs/heads/main")
 
-    verification = local.requirements.archive_verified_merge(COMPANY, req["id"])
-    assert verification["verified"] is True
+    key = (pull_provider.calls[0].repository, pull_provider.calls[0].head_branch)
+    provider_pr = pull_provider.existing[key]
+    pull_provider.existing[key] = PullRequestHandle(
+        number=provider_pr.number,
+        url=provider_pr.url,
+        state="merged",
+        head_sha=provider_pr.head_sha,
+    )
+    automation = PullRequestAutomation(
+        PullRequestService(PullRequestStore(store), pull_provider), local.requirements
+    )
+    result = automation.reconcile(COMPANY)
+    assert result["pull_requests"][0]["state"] == "merged"
+    assert result["merge_backfill"] == [
+        {
+            "pull_request_id": pull_request["id"],
+            "requirement_id": req["id"],
+            "archived": True,
+            "error": "",
+            "head_sha": merged,
+        }
+    ]
     assert local.requirements.detail(COMPANY, req["id"])["status"] == "ARCHIVED"
     with pytest.raises(ConflictError, match="不支持此操作"):
         local.requirements.control(COMPANY, req["id"], "confirm-merge")
