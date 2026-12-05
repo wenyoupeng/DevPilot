@@ -183,14 +183,28 @@ Gitee 的签名算法不直接覆盖完整 payload，这是平台能力边界；
 这个教训属于 **production-shaped fixtures**：测试数据不一定要和生产完全一样，但关键输入域（字符集、长度、空值、权限、路径形态）必须覆盖生产真实形态，否则 CI 全绿也可能在第一秒运行失败。
 
 
-## 8. 后续边界
+## 8. 真实端到端验收记录
+
+2026-12-05 已用一个低风险文档需求完成真实验收：研发任务只新增 `docs/pr-automation-e2e.md`，不修改运行代码；系统经过工具审批、QA 和 delivery 审批后推送分支并自动创建 [Gitee PR #1](https://gitee.com/wen155/DevPilot/pulls/1)。PR 经 Gitee 正常 review/test 门禁后合并，webhook durable inbox 收到合并相关事件并提前触发 reconciliation，最终 `verify_merge_ancestor()` 使用 delivery 同一把 scoped deploy key 证明交付 SHA `ea465467dd44f70704c8057cb693d51dce4441b2` 已进入 `main`，需求自动从 `READY_FOR_MERGE` 变为 `ARCHIVED`。
+
+这次验收同时证明人工门禁没有被绕过：`cat`、`git` 等本地研发能力仍按白名单边界审批，Gitee 仓库保护禁止直接合并时系统拒绝 force bypass，必须通过正常 review/test 后才能合并。它不是“全自动无人值守”，而是 **bounded autonomy**：低风险机械动作自动执行，外部发布和合规边界由人显式批准。
+
+验收暴露并已修复的关键边界包括：
+
+- 执行器 `ask` 是只回答问题的能力模式，不是权限提示模式；研发 Runtime 必须明确使用 `bypass`，并把安全边界放在容器、快照、保护路径、Tool Gateway 审计和受控交付上。
+- 人工批准后任务游标恢复不等于需求/工单状态恢复；控制面必须显式支持 operator-approved state re-entry。
+- 纯 shell 内建不构成 executable capability，但混合未知命令仍 fail-closed；通用 `execute` 只是解析占位，不能成为持久授权。
+- polling/webhook 能快速发现 merged 状态，但不能证明交付提交已经进入目标分支；merge verification 必须使用显式 scoped credential，不能隐式依赖宿主 SSH 信任。
+
+## 9. 后续边界
 
 后续实现仍需保持这个边界：
 
-1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
-2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。webhook durable inbox、签名验证和仓库侧 webhook 配置已经实现；还需要用一次真实研发交付验证端到端业务链。注意生产 HTTPS 反代必须显式转发 `/api/webhooks` 路径，否则外部 webhook 会落到默认站点而不是 DevPilot。
+1. **真实 token 配置与最小权限**：生产配置只应具备完成 PR 查询、创建、review/test 和 merge 所需的最小权限；不要在验收阶段随意制造无关 PR。
+2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。生产 HTTPS 反代必须显式转发 `/api/webhooks` 路径，否则外部 webhook 会落到默认站点而不是 DevPilot。
+3. **合规门禁不可绕过**：平台 review/test 保护命中时，系统只能走正常授权流程或转人工，不允许默认使用 force bypass。
 
-## 9. 面试表达
+## 10. 面试表达
 
 可以这样描述：
 
