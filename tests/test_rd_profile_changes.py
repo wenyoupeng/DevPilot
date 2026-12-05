@@ -116,6 +116,26 @@ def test_generation_fills_proposal_and_survives_failures(tmp_path, monkeypatch):
     assert store.get_change(COMPANY, failing["id"])["attempts"] == 2
 
 
+def test_generation_repairs_unknown_fields_once(tmp_path, monkeypatch):
+    _, requirements, _ = bound(tmp_path)
+    store = ProfileStore(requirements)
+    change = store.create_change(COMPANY, PROJECT, "manual_task", "task-repair", SHA, True)
+    roles = make_roles(requirements)
+    calls = []
+
+    def infer(self, company, prompt, schema, cancelled):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return {**FIELDS, "summary": "合同外摘要"}
+        return dict(FIELDS)
+
+    monkeypatch.setattr(RequirementRoles, "infer", infer)
+    roles.generate_changes(COMPANY)
+    filled = store.get_change(COMPANY, change["id"])
+    assert filled["proposed"]["capabilities"] == FIELDS["capabilities"]
+    assert len(calls) == 2 and "未知字段：summary" in calls[1]
+
+
 def test_verify_merge_ancestor_refreshes_previously_cached_branch(tmp_path):
     remote, work, sha, branch = make_remote(tmp_path)
     cache = tmp_path / "cache"
