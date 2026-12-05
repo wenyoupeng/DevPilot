@@ -146,14 +146,15 @@ def _command_tokens(command: Any) -> tuple[list[str], bool]:
     return tokens, False
 
 
-def _command_uses(command: Any, depth: int = 0) -> tuple[list[tuple[str, list[str]]], bool]:
+def _command_uses(command: Any, depth: int = 0) -> tuple[list[tuple[str, list[str]]], bool, bool]:
     if depth > 3:
-        return [], True
+        return [], True, False
     tokens, invalid = _command_tokens(command)
     if invalid:
-        return [], True
+        return [], True, False
     uses: list[tuple[str, list[str]]] = []
     unknown = bool(tokens and tokens[-1] in _CONTROL_TOKENS)
+    saw_builtin = False
     for raw_segment in _segments(tokens):
         segment = _strip_redirections(raw_segment)
         while segment and _ASSIGNMENT.fullmatch(segment[0]):
@@ -165,18 +166,20 @@ def _command_uses(command: Any, depth: int = 0) -> tuple[list[tuple[str, list[st
             unknown = True
             continue
         if executable in _SHELL_BUILTINS:
+            saw_builtin = True
             continue
         if executable in _SHELLS:
             script = _shell_script(segment)
             if script is None:
                 unknown = True
                 continue
-            nested, nested_unknown = _command_uses(script, depth + 1)
+            nested, nested_unknown, nested_builtin = _command_uses(script, depth + 1)
             uses.extend(nested)
             unknown = unknown or nested_unknown
+            saw_builtin = saw_builtin or nested_builtin
             continue
         uses.append((executable, segment))
-    return uses, unknown
+    return uses, unknown, saw_builtin
 
 
 def _raw_command(value: Any, depth: int = 0) -> Any:
@@ -260,8 +263,14 @@ class ToolGateway:
         self._acp_tools: dict[str, dict[str, Any]] = {}
 
     def assess_command(self, command: Any, *, fallback_tool: str = "execute") -> ToolDecision:
-        uses, unknown = _command_uses(command)
-        if unknown or not uses:
+        uses, unknown, saw_builtin = _command_uses(command)
+        if unknown:
+            return ToolDecision(
+                "human", fallback_tool, "execute", "无法可靠识别命令，已按失败关闭处理"
+            )
+        if not uses:
+            if saw_builtin:
+                return ToolDecision("allow", "shell", "execute", "命令只包含安全 shell 内建")
             return ToolDecision(
                 "human", fallback_tool, "execute", "无法可靠识别命令，已按失败关闭处理"
             )

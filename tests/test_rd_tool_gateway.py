@@ -77,6 +77,18 @@ def test_operation_owner_is_reported_even_when_tool_is_already_allowed():
     assert result.reason.startswith("依赖安装")
 
 
+def test_safe_shell_builtins_do_not_require_executable_whitelist():
+    for command in ("echo hello && pwd", "cd /workspace && pwd", "printf test"):
+        result = decision(command)
+        assert result.action == "allow", command
+        assert result.tool == "shell"
+
+
+def test_shell_builtin_does_not_hide_unauthorized_executable():
+    result = decision("echo hello && npm test", tools=[])
+    assert result.action == "human" and result.tool == "npm"
+
+
 def test_gateway_fail_closed_for_unparseable_or_dynamic_shell():
     for command in (
         "python -m pytest &&",
