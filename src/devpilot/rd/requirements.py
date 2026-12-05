@@ -820,7 +820,39 @@ class RequirementStore:
 
     def mark_running(self, order: dict[str, Any], token: int, base: str) -> None:
         with self.store._tx() as db:
-            self._guard(db, order, token)
+            self.store._lease_guard(db, order["task_id"], token)
+            row = self._req(db, order["company"], order["req_id"])
+            if (
+                row["status"] == "ESCALATED_TO_HUMAN"
+                and row["revision"] == order["revision"]
+                and order["status"]
+                in {
+                    "DEV_RUNNING",
+                    "BLOCKED",
+                }
+            ):
+                decision = db.execute(
+                    """SELECT kind FROM rd_human_tasks
+                    WHERE task_id=? AND status='accepted' ORDER BY updated DESC LIMIT 1""",
+                    (order["task_id"],),
+                ).fetchone()
+                if decision is None or decision["kind"] not in {
+                    "execution_unavailable",
+                    "retry_exhausted",
+                }:
+                    raise ConflictError("工单已停止或被新修订取代")
+                db.execute(
+                    """UPDATE rd_requirements SET status='DEV_IN_PROGRESS',reason='',updated=?
+                    WHERE id=? AND revision=? AND status='ESCALATED_TO_HUMAN'""",
+                    (self.clock(), order["req_id"], order["revision"]),
+                )
+                db.execute(
+                    """UPDATE rd_work_orders SET status='DEV_RUNNING',infra_retry_count=0
+                    WHERE id=? AND status IN ('DEV_RUNNING','BLOCKED')""",
+                    (order["id"],),
+                )
+            else:
+                self._guard(db, order, token)
             if base != (order["previous_sha"] or order["base_sha"]):
                 raise ConflictError("工作区基线与已冻结的需求不符")
             db.execute(

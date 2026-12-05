@@ -1,4 +1,6 @@
 import json
+import logging
+import threading
 
 import pytest
 
@@ -110,6 +112,32 @@ def test_bounded_tool_session_blocks_over_budget_call_without_dispatching():
     assert len(session.timeline) == 1
     assert len(messages) == 2
     assert json.loads(messages[1]["content"])["error"]["code"] == "budget"
+
+
+def test_heartbeat_failure_is_observable_and_marks_lease_lost(caplog):
+    class BadQueue:
+        def heartbeat(self, *args, **kwargs):
+            raise RuntimeConflictError("lease lost")
+
+    worker = NodeWorker(
+        object(),
+        BadQueue(),
+        "personal",
+        "worker",
+        lease_seconds=10,
+        grace_seconds=1,
+        heartbeat_seconds=0.01,
+        authorize=lambda company, actor, project: True,
+        handlers={},
+        prepare=lambda task, lease: None,
+        suspend=lambda task, lease: SavedExecution(True, True),
+    )
+    done, lost = threading.Event(), threading.Event()
+    with caplog.at_level(logging.WARNING):
+        worker._heartbeat({"task_id": "task-1"}, done, lost, [None])
+    assert lost.is_set()
+    assert "节点租约心跳失败" in caplog.text
+    assert "RuntimeConflictError" in caplog.text
 
 
 def test_rd_adapters_satisfy_shared_node_worker_ports(tmp_path):
