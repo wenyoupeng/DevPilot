@@ -2274,7 +2274,11 @@ class RdStore:
         if not isinstance(tool, str) or not tool:
             return None
         if tool not in CANONICAL_TOOLS:
-            raise ValueError("审批上下文中的工具不在受支持目录内")
+            # fail-closed parser errors use the generic execute fallback rather than
+            # a grantable capability.  Resume may close the stale human task, but it
+            # cannot widen the durable task scope; a still-unrecognized command will
+            # be assessed again and paused again.
+            return None
         settings = self._settings_dict(self._settings_row(db, company))
         if tool not in (settings.get("allowed_tools") or []):
             raise ValueError("该工具尚未加入平台授权，不能通过任务审批绕过")

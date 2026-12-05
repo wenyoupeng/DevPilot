@@ -105,6 +105,10 @@ Devin ACP 的 `ask` / `plan` 是**会话能力模式**，语义是不修改代�
 4. **Tool Gateway 审计与命令裁决**：协议仍请求权限或暴露命令活动时，Gateway 继续按白名单、危险外部副作用和审批操作做决策；它不再被误认为能依靠 `ask` 模式提供逐次前置审批。
 
 常用只读命令（如 `cat/ls/grep/find/head/tail/wc/sort/uniq`）可以进入受支持工具目录，但仍必须同时出现在平台授权和研发员工/任务授权中才允许执行；它们不是默认放行，也不授权隐藏在同一命令里的 `npm install`、Git 网络操作或其他写副作用。面试表达：这是 **capability catalog + platform allowlist + task grant** 三层授权，而不是“命令名看起来像只读就信任”。
+
+纯安全 shell 内建（如 `echo/pwd/cd/printf`）不构成新的 executable capability，Gateway 可直接允许；但只要同一命令混入未授权 executable、动态替换或无法解析片段，仍按 fail-closed 转人工。这避免把“没有外部命令”误判为“无法识别”。
+
+`execute` 是解析失败时的通用占位，不是可授予能力。恢复这类人工单不会写入持久工具授权；修复解析策略后可以继续，仍未识别的命令会在下一次评估中再次 fail-closed。
 5. **受控交付收口**：Agent 不能直接 push；最终提交、推送、PR 创建和合并验证由 delivery / reconciliation 节点统一执行。
 
 面试表达：这是把 **permission prompt** 和 **capability mode** 分开建模。前者是授权交互，后者决定 Agent 是否能写代码；混用会造成 capability-mode mismatch。选择 `bypass` 后，安全模型不能再宣称“每个动作都由 ACP 前置审批”，只能诚实声明为容器边界 + 控制面交付收口 + 可审计活动追踪。

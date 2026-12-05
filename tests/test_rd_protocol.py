@@ -188,6 +188,27 @@ def test_tool_approval_cannot_cross_platform_allowlist(tmp_path):
     assert detail["task"]["overrides"] == {}
 
 
+def test_generic_parser_pause_can_resume_without_durable_tool_grant(tmp_path):
+    store = configured_store(tmp_path)
+    task = new_task(store)
+    advance_to(store, task["id"], "execute")
+    attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
+    human = store.pause_attempt(
+        COMPANY,
+        task["id"],
+        attempt["id"],
+        kind="tool_approval",
+        context={"tool": "execute", "operation": ""},
+    )
+
+    store.decide(COMPANY, task["id"], human["id"], "owner", {"decision": "resume"})
+
+    detail = store.task(COMPANY, task["id"])
+    assert detail["task"]["status"] == "queued"
+    assert detail["task"]["overrides"] == {}
+    assert not any(event["kind"] == "tool_approval_granted" for event in detail["events"])
+
+
 def test_missing_configuration_blocks_with_explanation(tmp_path):
     store = RdStore(tmp_path / "rd")
     store.save_employee(COMPANY, PROJECT, "owner", {"id": EMPLOYEE})
