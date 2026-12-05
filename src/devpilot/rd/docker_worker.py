@@ -15,6 +15,8 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from devpilot.agents.memory import MemoryItem, MemoryLayer, render_memory_context
+
 from .cli_runtime import (
     CliPermissionRequired,
     CliResumeUnsupported,
@@ -685,20 +687,68 @@ class DockerExecution:
     def _execute_prompt(self, task, order, config, review):
         prompt = (
             "仅修改当前工作区。不得访问外部项目、推送、操作数据库或执行迁移。需要 SQL 时只生成文件。\n"
-            f"需求：{task['requirements']}\n验收条件：{task['acceptance']}\n"
-            f"角色说明：{config.get('prompt', '')}\n记忆：{config.get('memory', '')}"
+            f"需求：{task['requirements']}\n验收条件：{task['acceptance']}"
         )
-        if review:
-            prompt += f"\n负责人反馈：{review['feedback']}"
+        items = []
+        if str(config.get("memory") or "").strip():
+            items.append(
+                MemoryItem(
+                    MemoryLayer.SEMANTIC,
+                    str(config["memory"]),
+                    "employee.memory/manual",
+                )
+            )
+        if str(config.get("prompt") or "").strip():
+            items.append(
+                MemoryItem(
+                    MemoryLayer.PROCEDURAL,
+                    str(config["prompt"]),
+                    "employee.prompt/manual",
+                )
+            )
+        if review and str(review.get("feedback") or "").strip():
+            items.append(
+                MemoryItem(
+                    MemoryLayer.EPISODIC,
+                    "负责人反馈：" + str(review["feedback"]),
+                    "human/execution_review",
+                )
+            )
         approval = self._accepted(self.store.task(task["company"], task["id"]), "tool_approval")
-        if approval and approval.get("feedback"):
-            prompt += f"\n工具审批反馈：{approval['feedback']}"
+        if approval and str(approval.get("feedback") or "").strip():
+            items.append(
+                MemoryItem(
+                    MemoryLayer.EPISODIC,
+                    "工具审批反馈：" + str(approval["feedback"]),
+                    "human/tool_approval",
+                )
+            )
         if task.get("rework_used"):
-            prompt += "\n固定检查未通过。请检查之前的改动与验收条件并修复。"
+            items.append(
+                MemoryItem(
+                    MemoryLayer.EPISODIC,
+                    "固定检查未通过。请检查之前的改动与验收条件并修复。",
+                    "checks/rework",
+                )
+            )
         if order:
-            prompt += f"\n工单 {order['id']}（{order['kind']}）。若规范冲突阻塞交付，在 /rd-session/spec_conflict.json 写入 wo_id、conflicting_spec_ids、reason、blocking_question。"
+            items.append(
+                MemoryItem(
+                    MemoryLayer.EPISODIC,
+                    f"工单 {order['id']}（{order['kind']}）。若规范冲突阻塞交付，在 /rd-session/spec_conflict.json 写入 wo_id、conflicting_spec_ids、reason、blocking_question。",
+                    "work_order/current",
+                )
+            )
             if order["repro"]:
-                prompt += "\n独立 QA 复现摘要：" + order["repro"]
+                items.append(
+                    MemoryItem(
+                        MemoryLayer.EPISODIC,
+                        "独立 QA 复现摘要：" + order["repro"],
+                        "qa/repro",
+                    )
+                )
+        if items:
+            prompt += "\n\n" + render_memory_context(items)
         return prompt
 
     def _check_spec_conflict(self, context, order, session):
