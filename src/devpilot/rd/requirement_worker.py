@@ -120,7 +120,9 @@ class RequirementRoles:
         )
         if not isinstance(result, dict):
             raise ValueError("协同角色未返回结构化结果")
-        return dict(result)
+        structured = dict(result)
+        structured.pop("_usage", None)
+        return structured
 
     def _validated_profile_inference(
         self, company: str, prompt: str, cancelled: Callable[[], bool]
