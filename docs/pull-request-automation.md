@@ -89,7 +89,8 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - 完整需求交付链中，fake provider 会在分支推送后创建 open PR，并与最终工单 task/head SHA/branch 对齐；
 - provider 首次失败时 Worker 进入可重试的 `delivery_reconcile`，保留同一个 pending intent，第二次成功复用并变成 open；
 - Gitee adapter 的 hermetic HTTP 测试覆盖空列表后创建、已有 PR 复用、创建失败后的二次重核对、head SHA 不匹配拒绝、错误脱敏，以及 merged 响应不要求平台未提供的 merge SHA 字段；
-- token 文件必须是 0600 私有文件，非 Gitee provider 或未审计 API 地址会被配置校验拒绝。
+- token 文件必须是 0600 私有文件，非 Gitee provider 或未审计 API 地址会被配置校验拒绝；
+- open PR 可通过 provider `get()` 重核对为 open/closed/merged，成功时更新 durable state，失败时保留原状态与脱敏错误。
 
 运行命令：
 
@@ -123,14 +124,30 @@ adapter 按 Gitee OpenAPI v5 实现：
 
 token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最小版本只允许官方 `https://gitee.com/api/v5`，防止把 token 配置到未审计域名。注意：Git SSH deploy key 只能推送/拉取代码，不能替代 Gitee OpenAPI token。
 
-## 7. 后续边界
+## 7. 状态 reconciliation
+
+`PullRequestService.reconcile_open(company)` 只处理本地已经绑定 number 的 open PR。它不是直接相信 webhook，而是主动读取 provider 当前状态，再把结果写回 durable store：
+
+```text
+本地 open PR
+→ 根据不可变 intent 重建 PullRequestSpec
+→ provider.get(spec, number)
+→ 核对返回 head_sha 仍等于交付 SHA
+→ complete() 更新 open/closed/merged 和 last_sync
+```
+
+如果平台暂时不可用或 PR 读取失败，本条记录保持 open，并写入 `last_error`；其他 PR 继续核对，不会因为单条失败中断整个批次。这就是 reconciliation 的关键：**webhook/polling 只是触发器，平台当前状态和 Git 祖先校验才是事实来源**。
+
+当前这一步只实现状态重核对服务与 fake/Gitee adapter 契约，还没有把它挂到后台 polling，也没有实现 webhook endpoint 或自动归档需求。
+
+## 8. 后续边界
 
 后续实现仍需保持这个边界：
 
 1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
 2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。
 
-## 8. 面试表达
+## 9. 面试表达
 
 可以这样描述：
 

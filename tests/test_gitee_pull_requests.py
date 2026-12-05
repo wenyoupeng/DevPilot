@@ -227,3 +227,39 @@ def test_worker_config_rejects_non_gitee_type(tmp_path):
     runtime = object.__new__(DockerExecution)
     with pytest.raises(ValueError, match="明确为 gitee"):
         runtime._validate_pull_request_provider({"type": "github"})
+
+
+def test_get_reads_pr_by_number_without_token_in_url():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        assert request.method == "GET"
+        assert request.url.path == "/api/v5/repos/owner/example-repo/pulls/7"
+        assert request.headers["authorization"] == "Bearer " + TOKEN
+        assert TOKEN not in str(request.url)
+        return httpx.Response(200, json=payload(state="closed"))
+
+    handle = provider_for(handler).get(spec(), "7")
+
+    assert handle.state == "closed"
+    assert handle.number == "7"
+    assert len(calls) == 1
+
+
+def test_get_rejects_pr_with_different_head_sha():
+    wrong = payload()
+    wrong["head"] = {**wrong["head"], "sha": "f" * 40}
+
+    def handler(request):
+        return httpx.Response(200, json=wrong)
+
+    with pytest.raises(PullRequestProviderError, match="来源提交与本次交付不一致"):
+        provider_for(handler).get(spec(), "7")
+
+
+def test_get_rejects_non_numeric_pr_number():
+    provider = provider_for(lambda request: httpx.Response(200, json=payload()))
+
+    with pytest.raises(ValueError, match="PR 编号无效"):
+        provider.get(spec(), "../1")

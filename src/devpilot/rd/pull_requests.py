@@ -134,6 +134,8 @@ class PullRequestProvider(Protocol):
 
     def create_or_reuse(self, spec: PullRequestSpec) -> PullRequestHandle: ...
 
+    def get(self, spec: PullRequestSpec, number: str) -> PullRequestHandle: ...
+
 
 class PullRequestProviderError(RuntimeError):
     """A retryable provider/network failure after local intent was persisted."""
@@ -257,6 +259,16 @@ class PullRequestStore:
             ).fetchone()
             return self._row(row) if row is not None else None
 
+    def open_tracked(self, company: str) -> list[dict[str, Any]]:
+        _identifier(company, "公司标识")
+        with self.store._db() as db:
+            rows = db.execute(
+                """SELECT * FROM rd_pull_requests WHERE company=? AND state='open'
+                AND number IS NOT NULL ORDER BY updated""",
+                (company,),
+            ).fetchall()
+            return [self._row(row) for row in rows]
+
 
 class PullRequestService:
     """Small application service that keeps the outbox and provider call in order."""
@@ -272,6 +284,55 @@ class PullRequestService:
             self.store.record_error(spec.company, spec.task_id, str(error))
             raise
         return self.store.complete(spec.company, spec.task_id, handle)
+
+    @staticmethod
+    def _spec_from_record(record: dict[str, Any]) -> PullRequestSpec:
+        return PullRequestSpec(
+            company=str(record["company"]),
+            task_id=str(record["task_id"]),
+            requirement_id=record["requirement_id"],
+            provider=str(record["provider"]),
+            repository=str(record["repository"]),
+            base_branch=str(record["base_branch"]),
+            head_branch=str(record["head_branch"]),
+            head_sha=str(record["head_sha"]),
+            title=str(record["title"]),
+            body=str(record["body"]),
+        )
+
+    def reconcile_open(self, company: str) -> list[dict[str, Any]]:
+        outcomes = []
+        for record in self.store.open_tracked(company):
+            task_id = str(record["task_id"])
+            number = str(record["number"])
+            spec = self._spec_from_record(record)
+            try:
+                handle = self.provider.get(spec, number)
+            except PullRequestProviderError as error:
+                self.store.record_error(company, task_id, str(error))
+                outcomes.append(
+                    {
+                        "id": record["id"],
+                        "task_id": task_id,
+                        "number": number,
+                        "state": record["state"],
+                        "reconciled": False,
+                        "error": str(error),
+                    }
+                )
+                continue
+            updated = self.store.complete(company, task_id, handle)
+            outcomes.append(
+                {
+                    "id": record["id"],
+                    "task_id": task_id,
+                    "number": number,
+                    "state": updated["state"],
+                    "reconciled": True,
+                    "error": "",
+                }
+            )
+        return outcomes
 
 
 __all__ = [

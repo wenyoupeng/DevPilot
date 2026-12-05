@@ -149,6 +149,20 @@ class GiteePullRequestProvider:
             raise PullRequestProviderError("Gitee 现有 PR 的来源提交与本次交付不一致")
         return handle
 
+    def get(self, spec: PullRequestSpec, number: str) -> PullRequestHandle:
+        owner, repo = parse_gitee_repository(spec.repository)
+        if not number.isdigit() or int(number) < 1:
+            raise ValueError("Gitee PR 编号无效")
+        payload = self._request(
+            "GET",
+            f"/repos/{owner}/{repo}/pulls/{int(number)}",
+            expected={200},
+        )
+        handle = self._payload_handle(payload)
+        if handle.head_sha != spec.head_sha:
+            raise PullRequestProviderError("Gitee PR 的来源提交与本次交付不一致")
+        return handle
+
     def create_or_reuse(self, spec: PullRequestSpec) -> PullRequestHandle:
         owner, repo = parse_gitee_repository(spec.repository)
         existing = self._find(owner, repo, spec)
