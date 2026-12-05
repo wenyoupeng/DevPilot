@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -168,6 +169,12 @@ class DockerExecution:
         self.delivery_remote = self._validate_delivery_remote(
             config.get("delivery_remote"), self.remote
         )
+        if self.delivery_remote is not None:
+            self.requirements.merge_check_ssh_command = (
+                f"ssh -i {shlex.quote(str(self.delivery_remote['key']))}"
+                f" -o UserKnownHostsFile={shlex.quote(str(self.delivery_remote['known_hosts']))}"
+                " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+            )
         self.pull_request_provider = self._validate_pull_request_provider(
             config.get("pull_request_provider")
         )
@@ -1021,8 +1028,8 @@ class DockerExecution:
 
         if self.delivery_remote is not None:
             ssh_command = (
-                f"ssh -i {self.delivery_remote['key']}"
-                f" -o UserKnownHostsFile={self.delivery_remote['known_hosts']}"
+                f"ssh -i {shlex.quote(str(self.delivery_remote['key']))}"
+                f" -o UserKnownHostsFile={shlex.quote(str(self.delivery_remote['known_hosts']))}"
                 " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
             )
             read_ref, create_ref = self._delivery_ref_ops(ssh_command, url, workspace)

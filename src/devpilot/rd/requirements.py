@@ -109,6 +109,7 @@ class RequirementStore:
     def __init__(self, store: RdStore, *, clock: Callable[[], float] = time.time):
         self.store, self.clock = store, clock
         self.root = store.root / "requirements"
+        self.merge_check_ssh_command: str | None = None
 
     def folder(self, req_id: str) -> Path:
         return self.root / _identifier(req_id, "需求编号")
@@ -595,6 +596,7 @@ class RequirementStore:
             data["remote"],
             data["branch"],
             data["sha"],
+            ssh_command=self.merge_check_ssh_command,
         )
 
     def _archive_merged(self, db: sqlite3.Connection, row: sqlite3.Row, verification) -> None:

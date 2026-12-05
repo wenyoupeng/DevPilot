@@ -320,7 +320,13 @@ class RequirementGit:
 
 
 def verify_merge_ancestor(
-    cache_root: Path, project_id: str, remote: str, branch: str, sha: str, timeout: int = 120
+    cache_root: Path,
+    project_id: str,
+    remote: str,
+    branch: str,
+    sha: str,
+    timeout: int = 120,
+    ssh_command: str | None = None,
 ) -> dict[str, Any]:
     """Best-effort check that sha is an ancestor of the remote branch head.
 
@@ -330,6 +336,13 @@ def verify_merge_ancestor(
     result: dict[str, Any] = {"verified": False, "head_sha": ""}
     if not SHA.fullmatch(sha or "") or not branch or not remote:
         return result
+    if ssh_command is not None and (
+        not isinstance(ssh_command, str)
+        or not ssh_command.strip()
+        or any(marker in ssh_command for marker in ("\r", "\n", "\x00"))
+    ):
+        return result
+    ssh_prefix = ["-c", f"core.sshCommand={ssh_command}"] if ssh_command is not None else []
 
     def run(*args: str, limit: int = 30) -> subprocess.CompletedProcess[bytes] | None:
         try:
@@ -340,11 +353,12 @@ def verify_merge_ancestor(
     cache = cache_root / re.sub(r"[^0-9A-Za-z._-]", "_", project_id)
     if not (cache / "HEAD").exists():
         cache_root.mkdir(parents=True, exist_ok=True)
-        clone = run("git", "clone", "--bare", "--", remote, str(cache), limit=timeout)
+        clone = run("git", *ssh_prefix, "clone", "--bare", "--", remote, str(cache), limit=timeout)
         if clone is None or clone.returncode != 0:
             return result
     fetch = run(
         "git",
+        *ssh_prefix,
         "-C",
         str(cache),
         "fetch",
