@@ -1,6 +1,6 @@
 # PR 自动创建与合并回填架构记录
 
-本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型，以及 delivery Worker 在显式注入 provider 时的创建/复用闭环。当前版本还没有接真实 Gitee/GitHub API，也没有启用 webhook；这是有意拆分，先把状态模型、幂等契约和失败恢复语义固定下来，再接外部平台。
+本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型，以及 delivery Worker 在显式注入 provider 时的创建/复用闭环。当前版本已经实现 Gitee OpenAPI v5 adapter 和运行时配置入口，但生产尚未配置 Gitee API token，也没有启用 webhook；这是有意拆分，先把状态模型、幂等契约、失败恢复语义和平台适配边界固定下来，再做真实平台验收。
 
 ## 1. 当前要补齐的断点
 
@@ -77,7 +77,7 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 
 ## 5. 当前验证证据
 
-聚焦测试：`tests/test_rd_pull_requests.py`。
+聚焦测试：`tests/test_rd_pull_requests.py`、`tests/test_rd_requirements.py` 和 `tests/test_gitee_pull_requests.py`。
 
 覆盖的关键场景：
 
@@ -87,22 +87,50 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - 同一任务换成不同交付 SHA 会被 `ConflictError` 拒绝；
 - schema v9 是 additive migration，能从既有 v8 数据库升级；
 - 完整需求交付链中，fake provider 会在分支推送后创建 open PR，并与最终工单 task/head SHA/branch 对齐；
-- provider 首次失败时 Worker 进入可重试的 `delivery_reconcile`，保留同一个 pending intent，第二次成功复用并变成 open。
+- provider 首次失败时 Worker 进入可重试的 `delivery_reconcile`，保留同一个 pending intent，第二次成功复用并变成 open；
+- Gitee adapter 的 hermetic HTTP 测试覆盖空列表后创建、已有 PR 复用、创建失败后的二次重核对、head SHA 不匹配拒绝、错误脱敏，以及 merged 响应不要求平台未提供的 merge SHA 字段；
+- token 文件必须是 0600 私有文件，非 Gitee provider 或未审计 API 地址会被配置校验拒绝。
 
 运行命令：
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_rd_pull_requests.py tests/test_rd_requirements.py
+.venv/bin/python -m pytest -q tests/test_rd_pull_requests.py tests/test_rd_requirements.py tests/test_gitee_pull_requests.py
 ```
 
-## 6. 后续两步边界
+## 6. Gitee adapter 与凭据边界
+
+代码位置：`src/devpilot/rd/gitee_pull_requests.py`。
+
+adapter 按 Gitee OpenAPI v5 实现：
+
+- 创建前调用 `GET /repos/{owner}/{repo}/pulls`，用 `head=<owner>:<branch>`、`base` 和 `state=all` 做 create-or-reuse 重核对；
+- 只在本地确认没有同仓库、同来源分支、同目标分支的 PR 后才调用 `POST /repos/{owner}/{repo}/pulls`；
+- 响应中必须包含 `head.sha`，并与本次 delivery 核对的远端 SHA 完全一致；不一致时拒绝复用；
+- 创建请求失败后会再次重核对，因为平台可能已经创建成功但响应丢失；
+- API 错误只映射为脱敏的 `PullRequestProviderError`，不把响应正文、token 或内部细节写入错误；
+- 认证使用 `Authorization: Bearer <token>`，避免把 token 放进 URL query。
+
+运行时配置入口在 `runtime-config.json`：
+
+```json
+{
+  "pull_request_provider": {
+    "type": "gitee",
+    "token_file": "/var/lib/kb-rd/gitee-api-token"
+  }
+}
+```
+
+token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最小版本只允许官方 `https://gitee.com/api/v5`，防止把 token 配置到未审计域名。注意：Git SSH deploy key 只能推送/拉取代码，不能替代 Gitee OpenAPI token。
+
+## 7. 后续边界
 
 后续实现仍需保持这个边界：
 
-1. **真实 Gitee/GitHub adapter**：按官方文档实现 API 调用、凭据读取和错误转换，密钥只从运行时配置/secret 进入，不进仓库。
+1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
 2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。
 
-## 7. 面试表达
+## 8. 面试表达
 
 可以这样描述：
 

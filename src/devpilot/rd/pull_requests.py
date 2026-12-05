@@ -120,8 +120,6 @@ class PullRequestHandle:
         _sha(self.head_sha, "PR 来源提交")
         if self.merged_sha is not None:
             _sha(self.merged_sha, "PR 合并提交")
-        if self.state == "merged" and self.merged_sha is None:
-            raise ValueError("已合并 PR 必须携带合并提交")
 
 
 class PullRequestProvider(Protocol):

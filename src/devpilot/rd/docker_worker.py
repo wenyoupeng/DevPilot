@@ -30,6 +30,7 @@ from .delivery import (
     run_fixed_checks,
 )
 from .docker_host import ContainerHandle, DockerHost, DockerHostError, DockerPolicy
+from .gitee_pull_requests import GiteePullRequestProvider
 from .images import ImageCatalog, ImageInputs
 from .pull_requests import (
     PullRequestProviderError,
@@ -166,6 +167,9 @@ class DockerExecution:
         self.delivery_remote = self._validate_delivery_remote(
             config.get("delivery_remote"), self.remote
         )
+        self.pull_request_provider = self._validate_pull_request_provider(
+            config.get("pull_request_provider")
+        )
 
     def _validate_uat_fixture(self, config, config_file):
         if not config.get("uat_git_fixture"):
@@ -201,6 +205,23 @@ class DockerExecution:
         if stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
             raise ValueError("交付私钥必须归 Worker 用户所有且权限为 0600")
         return {"url": url, "key": key, "known_hosts": known_hosts}
+
+    def _validate_pull_request_provider(self, config):
+        if config is None:
+            return None
+        if not isinstance(config, dict) or config.get("type") != "gitee":
+            raise ValueError("PR provider 配置必须明确为 gitee")
+        token_file = Path(config.get("token_file", ""))
+        if not token_file.is_absolute() or not token_file.is_file() or token_file.is_symlink():
+            raise ValueError("Gitee token 必须是已核对的本机普通文件")
+        info = token_file.stat()
+        if stat.S_IMODE(info.st_mode) & 0o077 or info.st_uid != os.getuid():
+            raise ValueError("Gitee token 必须归 Worker 用户所有且权限为 0600")
+        token = token_file.read_text(encoding="utf-8").strip()
+        api_base = config.get("api_base", "https://gitee.com/api/v5")
+        if api_base != "https://gitee.com/api/v5":
+            raise ValueError("最小版本只允许官方 Gitee API 地址，防止 token 被配置到未审计域名")
+        return GiteePullRequestProvider(token, api_base=api_base)
 
     @property
     def handlers(self):
