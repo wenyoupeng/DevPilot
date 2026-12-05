@@ -387,6 +387,10 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     assert pull_provider.calls[0].base_branch == "main"
     assert pull_provider.calls[0].repository == "uat://git-fixture"
     assert PRIVATE not in json.dumps(store.task(COMPANY, approval["task_id"]), ensure_ascii=False)
+    with pytest.raises(ConflictError, match="尚未确认进入目标分支"):
+        local.requirements.archive_verified_merge(COMPANY, req["id"])
+    assert local.requirements.detail(COMPANY, req["id"])["status"] == "READY_FOR_MERGE"
+
     merging = tmp_path / "merging"
     git(tmp_path, "clone", str(remote), str(merging))
     git(merging, "config", "user.email", "reviewer@example.invalid")
@@ -395,8 +399,11 @@ def test_managed_worker_full_delivery(tmp_path, greenfield, rework):
     git(merging, "push", "origin", "HEAD:main")
     merged = git(remote, "rev-parse", "refs/heads/main")
 
-    local.requirements.control(COMPANY, req["id"], "confirm-merge")
+    verification = local.requirements.archive_verified_merge(COMPANY, req["id"])
+    assert verification["verified"] is True
     assert local.requirements.detail(COMPANY, req["id"])["status"] == "ARCHIVED"
+    with pytest.raises(ConflictError, match="不支持此操作"):
+        local.requirements.control(COMPANY, req["id"], "confirm-merge")
 
     from devpilot.rd.profiles import ProfileStore
 
