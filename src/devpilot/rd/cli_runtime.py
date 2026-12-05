@@ -207,14 +207,15 @@ def _await_reply(reader, request_id, on_event, gateway=None):
 def _session_mode(result):
     modes = result.get("modes") if isinstance(result, dict) else None
     available = modes.get("availableModes") if isinstance(modes, dict) else None
+    if available is None:
+        return "bypass"
     ids = {
         item.get("id")
-        for item in available or []
+        for item in available
         if isinstance(item, dict) and isinstance(item.get("id"), str)
     }
-    for preferred in ("ask", "default", "accept_edits"):
-        if preferred in ids:
-            return preferred
+    if "bypass" not in ids:
+        raise CliRuntimeError("CLI 不支持研发任务要求的 bypass 执行模式")
     return "bypass"
 
 
@@ -348,8 +349,8 @@ class CliRuntime:
             session_result = _await_reply(reader, 2, on_event, gateway)
             session_id = _identifier(session_result.get("sessionId"))
             on_session(session_id)
-        # 优先进入询问模式，让 Gateway 在执行前裁决；旧客户端未声明模式时
-        # 才退回 bypass，并由活动事件做尽可能早的失败关闭。
+        # 研发任务必须能写工作区；ask/plan 模式语义上禁止修改，不能当作
+        # 权限询问机制。安全边界由容器隔离、Gateway 活动审计和受控交付收口。
         mode = _session_mode(session_result)
         _request(transport, 4, "session/set_mode", {"sessionId": session_id, "modeId": mode})
         _await_reply(reader, 4, on_event, gateway)

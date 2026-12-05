@@ -91,7 +91,23 @@ DEFAULT_BUDGET = {
 
 这层抽象的意义是：知识问答 Agent 已经复用同一预算闸，后续研发 Agent 或浏览器员工 Agent 接入 function calling 时，不需要各自复制一套轮数、调用数、deadline、timeline 和预算错误逻辑，只需要实现自己的 `ToolDispatcher` 与领域证据适配。
 
-## 5. 验证方式
+## 5. 研发执行器模式与 Tool Gateway 边界
+
+代码位置：`src/devpilot/rd/cli_runtime.py`、`src/devpilot/rd/tool_gateway.py` 和 `tests/test_rd_cli_runtime.py`。
+
+Devin ACP 的 `ask` / `plan` 是**会话能力模式**，语义是不修改代码或先规划；它们不是“每次工具调用前询问权限”的安全模式。研发任务把执行器切进 `ask` 会导致 Agent 能分析但不能写工作区，最终任务因没有代码变更而转人工。研发 Runtime 因此明确要求 `bypass` 模式；如果执行器声明的模式列表中没有 `bypass`，任务 fail-closed 为执行不可用，而不是静默降级到不能写代码的模式。
+
+这不表示安全边界消失，而是边界被放回正确的位置：
+
+1. **容器隔离**：研发 Agent 只在任务容器和独立工作区内写代码，没有宿主数据库、生产服务或其他项目的直接权限。
+2. **工作区快照与恢复契约**：即使执行错误，也能用 digest 校验的 checkpoint 审计和恢复工作区。
+3. **保护路径**：CI、workflow 和需求声明的 protected paths 在提交前由控制面检查，模型不能直接改交付门禁。
+4. **Tool Gateway 审计与命令裁决**：协议仍请求权限或暴露命令活动时，Gateway 继续按白名单、危险外部副作用和审批操作做决策；它不再被误认为能依靠 `ask` 模式提供逐次前置审批。
+5. **受控交付收口**：Agent 不能直接 push；最终提交、推送、PR 创建和合并验证由 delivery / reconciliation 节点统一执行。
+
+面试表达：这是把 **permission prompt** 和 **capability mode** 分开建模。前者是授权交互，后者决定 Agent 是否能写代码；混用会造成 capability-mode mismatch。选择 `bypass` 后，安全模型不能再宣称“每个动作都由 ACP 前置审批”，只能诚实声明为容器边界 + 控制面交付收口 + 可审计活动追踪。
+
+## 6. 验证方式
 
 完整回归中必须包含共享契约、checkpoint 与有界工具调用测试。聚焦验证命令：
 
@@ -113,7 +129,7 @@ DEFAULT_BUDGET = {
 - `test_rd_adapters_satisfy_shared_node_worker_ports`：RD 存储与租约实现满足共享 NodeWorker 端口，且共享同一 `ConflictError` 契约；
 - `test_runtime_profiles_make_execution_boundaries_explicit`：研发、AI 推理和浏览器员工分别声明自己的 RuntimeProfile，防止把不同执行语义混为一谈。
 
-## 6. 面试表达
+## 7. 面试表达
 
 可以这样描述：
 
