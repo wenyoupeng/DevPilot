@@ -17,6 +17,27 @@ def test_gateway_allows_only_whitelisted_executables():
     assert "npm test" not in repr(result.payload())
 
 
+def test_common_readonly_commands_can_be_explicitly_whitelisted():
+    for command in (
+        "cat README.md",
+        "ls docs",
+        "grep -R TODO src",
+        "find . -maxdepth 2 -type f",
+        "head -20 README.md",
+        "tail -20 README.md",
+        "wc -l README.md",
+        "sort README.md",
+        "uniq README.md",
+    ):
+        result = decision(command, tools=[command.split()[0]])
+        assert result.action == "allow", command
+
+
+def test_readonly_whitelist_does_not_allow_hidden_mutating_command():
+    result = decision("cat README.md && npm install", tools=["cat"])
+    assert result.action == "human" and result.tool == "npm"
+
+
 def test_gateway_parses_shell_wrappers_without_exposing_commands():
     result = decision('bash -lc "cd repo && python -m pytest"', tools=["python"])
     assert result.action == "allow"

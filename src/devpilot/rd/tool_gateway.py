@@ -13,7 +13,25 @@ import shlex
 from dataclasses import dataclass
 from typing import Any, cast
 
-CANONICAL_TOOLS = frozenset({"git", "python", "python3", "node", "npm", "dotnet"})
+CANONICAL_TOOLS = frozenset(
+    {
+        "git",
+        "python",
+        "python3",
+        "node",
+        "npm",
+        "dotnet",
+        "cat",
+        "ls",
+        "grep",
+        "find",
+        "head",
+        "tail",
+        "wc",
+        "sort",
+        "uniq",
+    }
+)
 _SAFE_WORKSPACE_KINDS = frozenset({"read", "edit", "search", "move", "delete", "think"})
 _EXTERNAL_KINDS = frozenset({"fetch", "switch_mode"})
 _EXECUTE_NAMES = frozenset({"bash", "shell", "run_command", "execute", "terminal", "command"})
