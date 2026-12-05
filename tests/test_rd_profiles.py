@@ -226,6 +226,30 @@ def test_profile_draft_repairs_schema_violation_once(tmp_path, monkeypatch):
     assert "不要输出解释、Markdown 或任何其他字段" in prompts[1]
 
 
+def test_infer_removes_internal_usage_metadata_from_structured_contract(monkeypatch):
+    class FakeJobs:
+        def __init__(self, root):
+            pass
+
+        def settings(self, company):
+            return {
+                "provider": "magpie",
+                "magpie_model": "test-model",
+                "magpie_credential_revision": 0,
+            }
+
+        def api_key(self, revision, company, provider):
+            return "test-key"
+
+    monkeypatch.setattr("devpilot.rd.requirement_worker.Jobs", FakeJobs)
+    monkeypatch.setattr(
+        "devpilot.rd.requirement_worker.invoke_api",
+        lambda *args, **kwargs: {**FIELDS, "_usage": {"total_tokens": 3}},
+    )
+    roles = RequirementRoles(None, None, lambda company, actor, project: True)
+    assert roles.infer("personal", "prompt", {}, lambda: False) == FIELDS
+
+
 def test_profile_draft_requires_repository_and_authorization(tmp_path):
     store = RdStore(tmp_path / "rd")
     requirements = RequirementStore(store)
