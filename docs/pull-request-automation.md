@@ -92,7 +92,8 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - token 文件必须是 0600 私有文件，非 Gitee provider 或未审计 API 地址会被配置校验拒绝；
 - open PR 可通过 provider `get()` 重核对为 open/closed/merged，成功时更新 durable state，失败时保留原状态与脱敏错误；
 - polling trigger 首次立即执行、间隔内跳过、异常后不 hot-loop，Worker 核对入口异常会被隔离为下轮重试；
-- polling 间隔只接受 10 到 3600 秒整数，避免配置成高频外部 API 循环。
+- polling 间隔只接受 10 到 3600 秒整数，避免配置成高频外部 API 循环；
+- 公司分区键允许是配置中的中文显示名（例如生产租户），不能因为测试里一直使用 ASCII 标识就把真实租户键误判为非法。
 
 运行命令：
 
@@ -155,6 +156,13 @@ adapter 按 Gitee OpenAPI v5 实现：
 - webhook 后续只作为低延迟触发器，不替代 polling。polling 是丢 webhook、服务重启或平台临时不可用后的兜底收敛机制。
 
 这就是 **polling reconciliation loop**：它不追求实时，但保证系统状态最终向真实外部状态收敛。当前还没有实现 webhook endpoint 和签名校验。
+
+### 租户键校验边界
+
+生产首次启动 polling 时暴露过一个真实问题：测试 fixture 一直使用 `personal` 这种 ASCII 公司键，而生产配置的公司分区键是中文显示名。`rd_pull_requests` 最初错误复用了面向机器标识的 `_identifier` 校验，导致真实租户无法 reconciliation。修复后的边界是：任务、需求、provider 这类机器生成标识仍使用严格 identifier；`company` 是部署配置的内部租户分区键，只要求是非空、受长度和控制字符约束的文本，不能假设它是 ASCII slug。
+
+这个教训属于 **production-shaped fixtures**：测试数据不一定要和生产完全一样，但关键输入域（字符集、长度、空值、权限、路径形态）必须覆盖生产真实形态，否则 CI 全绿也可能在第一秒运行失败。
+
 
 ## 8. 后续边界
 

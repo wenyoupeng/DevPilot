@@ -47,6 +47,10 @@ def migrate_pull_requests(db: sqlite3.Connection) -> None:
     )
 
 
+def _company(value: Any) -> str:
+    return _text(value, "公司标识", limit=200)
+
+
 def _branch(value: Any, label: str) -> str:
     branch = _text(value, label, limit=200).strip()
     if (
@@ -90,7 +94,7 @@ class PullRequestSpec:
     body: str
 
     def __post_init__(self) -> None:
-        _identifier(self.company, "公司标识")
+        _company(self.company)
         _identifier(self.task_id, "任务编号")
         if self.requirement_id is not None:
             _identifier(self.requirement_id, "需求编号")
@@ -252,7 +256,7 @@ class PullRequestStore:
             return self._row(row)
 
     def by_task(self, company: str, task_id: str) -> dict[str, Any] | None:
-        _identifier(company, "公司标识")
+        _company(company)
         _identifier(task_id, "任务编号")
         with self.store._db() as db:
             row = db.execute(
@@ -261,7 +265,7 @@ class PullRequestStore:
             return self._row(row) if row is not None else None
 
     def open_tracked(self, company: str) -> list[dict[str, Any]]:
-        _identifier(company, "公司标识")
+        _company(company)
         with self.store._db() as db:
             rows = db.execute(
                 """SELECT * FROM rd_pull_requests WHERE company=? AND state='open'
@@ -271,7 +275,7 @@ class PullRequestStore:
             return [self._row(row) for row in rows]
 
     def merged_pending_backfill(self, company: str) -> list[dict[str, Any]]:
-        _identifier(company, "公司标识")
+        _company(company)
         with self.store._db() as db:
             rows = db.execute(
                 """SELECT p.* FROM rd_pull_requests p

@@ -24,9 +24,9 @@ SHA = "a" * 40
 OTHER_SHA = "b" * 40
 
 
-def _task(store: RdStore) -> str:
+def _task(store: RdStore, company: str = COMPANY) -> str:
     employee = store.save_employee(
-        COMPANY,
+        company,
         "fixture-project",
         "fixture_owner",
         {
@@ -44,7 +44,7 @@ def _task(store: RdStore) -> str:
     )
     return str(
         store.create_task(
-            COMPANY,
+            company,
             employee["id"],
             "fixture_owner",
             {"requirements": "实现 PR 跟踪", "acceptance": "重试不产生重复 PR"},
@@ -115,6 +115,20 @@ def test_pull_request_intent_is_completed_with_provider_handle(tmp_path):
     assert record["last_error"] == ""
     assert record["last_sync"] is not None
     assert len(provider.calls) == 1
+
+
+def test_pull_request_tracking_accepts_configured_company_display_name(tmp_path):
+    company = "个人项目"
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store, company)
+    provider = FakeProvider()
+    service = PullRequestService(PullRequestStore(store), provider)
+
+    created = service.create_or_reuse(_spec(task_id, company=company))
+
+    assert created["company"] == company
+    assert PullRequestStore(store).open_tracked(company)[0]["id"] == created["id"]
+    assert PullRequestStore(store).by_task(company, task_id)["id"] == created["id"]
 
 
 def test_provider_failure_leaves_retryable_pending_outbox_intent(tmp_path):
