@@ -118,7 +118,7 @@ def test_pull_request_intent_is_completed_with_provider_handle(tmp_path):
 
 
 def test_pull_request_tracking_accepts_configured_company_display_name(tmp_path):
-    company = "个人项目"
+    company = "示例租户"
     store = RdStore(tmp_path / "rd")
     task_id = _task(store, company)
     provider = FakeProvider()
