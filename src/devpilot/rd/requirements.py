@@ -352,6 +352,29 @@ class RequirementStore:
                     (req_id,),
                 )
             ]
+            result["pull_requests"] = [
+                {
+                    key: pr[key]
+                    for key in (
+                        "task_id",
+                        "provider",
+                        "number",
+                        "url",
+                        "state",
+                        "base_branch",
+                        "head_branch",
+                        "head_sha",
+                        "last_error",
+                        "last_sync",
+                    )
+                }
+                for pr in db.execute(
+                    """SELECT task_id,provider,number,url,state,base_branch,head_branch,head_sha,
+                    last_error,last_sync FROM rd_pull_requests
+                    WHERE company=? AND requirement_id=? ORDER BY created""",
+                    (company, req_id),
+                )
+            ]
             result["spec"] = self.public(row) if row["manifest"] else None
             result["delivery_approval"] = None
             if row["status"] == "AWAITING_DELIVERY_APPROVAL":

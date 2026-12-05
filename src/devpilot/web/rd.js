@@ -776,6 +776,17 @@ async function rdOpenRequirements(trigger,prefill){
     }parts.push(grid);
    }
    if(req.reports.length){const latest=req.reports.at(-1);parts.push(el('p','muted',`验收共 ${req.reports.length} 次 · 最近${latest.status==='PASSED'?'通过':latest.status==='FAILED'?'失败':'进行中'}`));}
+   if(Array.isArray(req.pull_requests)&&req.pull_requests.length){
+    const list=el('div','rd-requirement-orders');
+    for(const pr of req.pull_requests){
+     const link=el('a','text-button',(pr.provider||'PR')+' #'+(pr.number||'未创建'));link.href=pr.url||'#';link.target='_blank';link.rel='noopener noreferrer';
+     list.append(rdGroup('div','rd-requirement-order',el('strong','','PR 交付'),link,
+      el('span','muted','状态 '+(pr.state==='open'?'待评审':pr.state==='merged'?'已合并':pr.state==='closed'?'已关闭':'创建中')+' · '+pr.head_branch+' → '+pr.base_branch),
+      el('small','muted','提交 '+pr.head_sha.slice(0,12)+(pr.last_sync?' · 最近同步 '+new Date(pr.last_sync*1000).toLocaleString('zh-CN'):'')),
+      pr.last_error?el('small','muted','同步错误：'+pr.last_error):null));
+    }
+    parts.push(rdGroup('section','rd-detail-section',el('h3','','PR 自动交付'),list));
+   }
    if(req.status==='AWAITING_HUMAN_APPROVAL'){
     const questions=req.questions.map(question=>({question,option:rdControl('选择答案','option','',{select:true,options:[{value:'',label:'填写下面的答案'},
      ...question.options.map(choice=>({value:choice.id,label:choice.label+(choice.id===question.recommended?'（推荐）':'')}))]}),
