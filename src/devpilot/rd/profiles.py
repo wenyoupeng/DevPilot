@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -54,8 +55,14 @@ def migrate_profiles(db: sqlite3.Connection) -> None:
 def profile_fields(value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
         raise ValueError("画像内容必须是对象")
-    if set(value) - set(PROFILE_FIELDS):
-        raise ValueError("画像内容包含未知字段")
+    unknown = [key for key in value if key not in PROFILE_FIELDS]
+    if unknown:
+        labels = []
+        for key in unknown[:5]:
+            label = re.sub(r"[^0-9A-Za-z_.\-\u4e00-\u9fff]", "?", str(key))[:60]
+            labels.append(label or "未命名字段")
+        suffix = " 等" if len(unknown) > 5 else ""
+        raise ValueError("画像内容包含未知字段：" + "、".join(labels) + suffix)
     fields: dict[str, str] = {}
     for key in PROFILE_FIELDS:
         item = value.get(key)

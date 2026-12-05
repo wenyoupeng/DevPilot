@@ -70,6 +70,13 @@ DevPilot 的"数字工作室"目前只有研发组。需求模块（`src/devpilo
 - 过期判断：`based_on_sha != rd_repositories.head_sha` 即为过期，由程序计算，不存字段。
 - 刷新仓库最新提交：新增一个只更新 `head_sha` 和 `summary` 的方法，不改动 `bind()` 的现有语义。
 
+### 画像草稿的结构化稳定性
+
+- 模型输出只是候选，不是可信事实。服务端以 `positioning`、`capabilities`、`boundaries`、`relations` 四个字段作为固定合同，用 `profile_fields` 本地校验；未知字段、错误类型、控制字符和超长内容都必须拒绝，不能因为模型输出看似可用就绕过合同。
+- 由于 chat completions 的 `json_object` 模式只保证 JSON、不保证严格符合业务 Schema，模型仍可能多输出 `summary`、`analysis` 等字段。`RequirementRoles._validated_profile_inference` 在本地校验失败后做一次有界修复重试：只把校验错误和字段合同反馈给模型，不回放模型上一轮原文，避免把不受控输出重新变成指令上下文。
+- 修复重试最多一次；第二次仍不合法就失败。错误会列出脱敏后的未知字段名，便于诊断是提示词漂移、网关不兼容还是模型没有遵守 Schema。
+- 这是 **fail-closed validation + bounded repair loop**：宁可让人工重新分析或手动填写，也不把合同外内容写入画像；同时用一次纠偏避免把偶发的格式漂移放大成用户可见的功能不可用。
+
 ### 接口
 
 加在 `api/rd.py` 的 `_requirement_api` 里：

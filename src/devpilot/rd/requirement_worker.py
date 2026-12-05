@@ -122,6 +122,26 @@ class RequirementRoles:
             raise ValueError("协同角色未返回结构化结果")
         return dict(result)
 
+    def _validated_profile_inference(
+        self, company: str, prompt: str, cancelled: Callable[[], bool]
+    ) -> dict[str, str]:
+        schema = _object_schema(*PROFILE_FIELDS)
+        result = self.infer(company, prompt, schema, cancelled)
+        try:
+            return profile_fields(result)
+        except ValueError as error:
+            if cancelled():
+                raise PermissionError("项目授权已失效") from None
+            repair_prompt = (
+                prompt
+                + "\n上一次输出未通过本地校验："
+                + str(error)
+                + "。重新输出完整 JSON；顶层只能包含 positioning、capabilities、boundaries、relations，"
+                "不要输出解释、Markdown 或任何其他字段。"
+            )
+            repaired = self.infer(company, repair_prompt, schema, cancelled)
+            return profile_fields(repaired)
+
     def product(self, claim: dict[str, Any]) -> dict[str, Any]:
         def cancelled() -> bool:
             return not self.authorize(claim["company"], claim["actor"], claim["project_id"])
@@ -209,16 +229,15 @@ class RequirementRoles:
             "boundaries 分条列出项目不负责什么；relations 说明与其他项目的衔接。"
             "只能写资料中有的能力，不确定的字段留空。不要包含密钥、账号或个人数据。"
             "repository_files 是仓库 README、依赖清单和文档的节选，优先据此判断项目定位、能力和边界。"
+            "顶层只能输出这四个字段，不要输出解释、Markdown 或任何其他字段。"
         )
         if cancelled():
             raise PermissionError("项目授权已失效")
-        result = self.infer(
+        return self._validated_profile_inference(
             company,
             policy + "\n" + json.dumps(context, ensure_ascii=False),
-            _object_schema(*PROFILE_FIELDS),
             cancelled,
         )
-        return profile_fields(result)
 
     def profiles_index(self, company: str, actor: str) -> list[dict[str, Any]]:
         profiles = ProfileStore(self.requirements)
@@ -343,6 +362,7 @@ class RequirementRoles:
             "输出更新后的完整画像四个字段：positioning、capabilities、boundaries、relations。"
             "只反映已经交付的能力，不夸大；交付内容未涉及的方面保持画像原文不变；"
             "画像为空时按交付内容起草，推断不出的字段留空。"
+            "顶层只能输出这四个字段，不要输出解释、Markdown 或任何其他字段。"
         )
         context = json.dumps(
             {
@@ -353,7 +373,5 @@ class RequirementRoles:
             },
             ensure_ascii=False,
         )
-        result = self.infer(
-            company, policy + "\n" + context, _object_schema(*PROFILE_FIELDS), lambda: False
-        )
-        profiles.fill_proposal(change["id"], profile_fields(result))
+        result = self._validated_profile_inference(company, policy + "\n" + context, lambda: False)
+        profiles.fill_proposal(change["id"], result)

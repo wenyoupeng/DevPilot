@@ -201,11 +201,29 @@ def test_profile_draft_context_and_output_validation(tmp_path, monkeypatch):
     assert set(captured["schema"]["required"]) == set(FIELDS)
 
     monkeypatch.setattr(RequirementRoles, "infer", lambda *args: {**FIELDS, "extra": "噪声"})
-    with pytest.raises(ValueError, match="未知字段"):
+    with pytest.raises(ValueError, match="未知字段：extra"):
         roles.profile_draft(COMPANY, ACTOR, PROJECT)
     monkeypatch.setattr(RequirementRoles, "infer", lambda *args: {"positioning": 42})
     with pytest.raises(ValueError):
         roles.profile_draft(COMPANY, ACTOR, PROJECT)
+
+
+def test_profile_draft_repairs_schema_violation_once(tmp_path, monkeypatch):
+    _, requirements, _ = bound(tmp_path)
+    roles = make_roles(requirements)
+    prompts = []
+
+    def infer(self, company, prompt, schema, cancelled):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return {**FIELDS, "analysis": "模型多输出了分析说明"}
+        return dict(FIELDS)
+
+    monkeypatch.setattr(RequirementRoles, "infer", infer)
+    assert roles.profile_draft(COMPANY, ACTOR, PROJECT) == FIELDS
+    assert len(prompts) == 2
+    assert "未知字段：analysis" in prompts[1]
+    assert "不要输出解释、Markdown 或任何其他字段" in prompts[1]
 
 
 def test_profile_draft_requires_repository_and_authorization(tmp_path):
