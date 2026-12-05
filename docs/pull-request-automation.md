@@ -138,14 +138,14 @@ token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最�
 
 如果平台暂时不可用或 PR 读取失败，本条记录保持 open，并写入 `last_error`；其他 PR 继续核对，不会因为单条失败中断整个批次。这就是 reconciliation 的关键：**webhook/polling 只是触发器，平台当前状态和 Git 祖先校验才是事实来源**。
 
-当前这一步只实现状态重核对服务与 fake/Gitee adapter 契约，还没有把它挂到后台 polling，也没有实现 webhook endpoint 或自动归档需求。
+当前这一步实现了状态重核对服务与 fake/Gitee adapter 契约，并新增 `archive_verified_merge()` 作为严格自动归档入口：只有 `verify_merge_ancestor()` 证明交付 SHA 已进入目标分支，需求才能从 `READY_FOR_MERGE` 变为 `ARCHIVED`；网络失败、远端不可读或 SHA 不在祖先链上都不会归档。验证过程中还修复了 merge-check 缓存分支不会随远端更新的问题：fetch 现在显式更新目标分支 refspec，避免第一次核对失败污染后续判断。还没有把回填挂到后台 polling，也没有实现 webhook endpoint。
 
 ## 8. 后续边界
 
 后续实现仍需保持这个边界：
 
 1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
-2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。
+2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。严格归档入口已经存在，后续触发器只需要调用它，而不能绕过验证直接改状态。
 
 ## 9. 面试表达
 

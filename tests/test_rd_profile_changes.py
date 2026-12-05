@@ -114,3 +114,24 @@ def test_generation_fills_proposal_and_survives_failures(tmp_path, monkeypatch):
     assert row["proposed"] == {} and row["attempts"] == 1
     roles.maintain(COMPANY)
     assert store.get_change(COMPANY, failing["id"])["attempts"] == 2
+
+
+def test_verify_merge_ancestor_refreshes_previously_cached_branch(tmp_path):
+    remote, work, sha, branch = make_remote(tmp_path)
+    cache = tmp_path / "cache"
+    first = verify_merge_ancestor(cache, PROJECT, str(remote), branch, sha)
+    assert first["verified"] is True
+
+    git(work, "checkout", "-b", "feature")
+    (work / "feature.txt").write_text("feature", encoding="utf-8")
+    git(work, "add", ".")
+    git(work, "commit", "-m", "feature")
+    feature_sha = git(work, "rev-parse", "HEAD")
+    git(work, "push", "origin", "feature")
+    git(work, "checkout", branch)
+    git(work, "merge", "--no-edit", "feature")
+    git(work, "push", "origin", "HEAD:" + branch)
+
+    assert (
+        verify_merge_ancestor(cache, PROJECT, str(remote), branch, feature_sha)["verified"] is True
+    )

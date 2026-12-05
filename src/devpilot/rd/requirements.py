@@ -574,6 +574,51 @@ class RequirementStore:
             data["sha"],
         )
 
+    def _archive_merged(self, db: sqlite3.Connection, row: sqlite3.Row, verification) -> None:
+        req_id = row["id"]
+        order = db.execute(
+            """SELECT delivered_sha FROM rd_work_orders WHERE req_id=? AND revision=?
+            AND delivered_sha IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+            (req_id, row["revision"]),
+        ).fetchone()
+        now = self.clock()
+        db.execute(
+            """INSERT OR IGNORE INTO rd_profile_changes
+            (id,company,project_id,source,source_id,sha,status,merge_verified,created,updated)
+            VALUES(?,?,?,?,?,?,'pending',?,?,?)""",
+            (
+                secrets.token_hex(16),
+                row["company"],
+                row["project_id"],
+                "requirement",
+                req_id,
+                (order["delivered_sha"] or "") if order else "",
+                int(bool(verification and verification["verified"])),
+                now,
+                now,
+            ),
+        )
+        if verification and verification["head_sha"]:
+            db.execute(
+                "UPDATE rd_repositories SET head_sha=? WHERE id=?",
+                (verification["head_sha"], row["repo_id"]),
+            )
+
+    def archive_verified_merge(self, company: str, req_id: str) -> dict[str, Any]:
+        verification = self._merge_verification(company, req_id)
+        if not verification or not verification["verified"]:
+            raise ConflictError("交付提交尚未确认进入目标分支，不能自动归档")
+        with self.store._tx() as db:
+            row = self._req(db, company, req_id)
+            if row["status"] != "READY_FOR_MERGE":
+                raise ConflictError("当前需求状态不支持自动合并归档")
+            db.execute(
+                "UPDATE rd_requirements SET status='ARCHIVED',deadline=NULL,updated=? WHERE id=?",
+                (self.clock(), req_id),
+            )
+            self._archive_merged(db, row, verification)
+        return verification
+
     def control(self, company: str, req_id: str, action: str) -> None:
         verification = (
             self._merge_verification(company, req_id) if action == "confirm-merge" else None
@@ -597,33 +642,7 @@ class RequirementStore:
                 (status, self.clock(), req_id),
             )
             if archived:
-                order = db.execute(
-                    """SELECT delivered_sha FROM rd_work_orders WHERE req_id=? AND revision=?
-                    AND delivered_sha IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
-                    (req_id, row["revision"]),
-                ).fetchone()
-                now = self.clock()
-                db.execute(
-                    """INSERT OR IGNORE INTO rd_profile_changes
-                    (id,company,project_id,source,source_id,sha,status,merge_verified,created,updated)
-                    VALUES(?,?,?,?,?,?,'pending',?,?,?)""",
-                    (
-                        secrets.token_hex(16),
-                        company,
-                        row["project_id"],
-                        "requirement",
-                        req_id,
-                        (order["delivered_sha"] or "") if order else "",
-                        int(bool(verification and verification["verified"])),
-                        now,
-                        now,
-                    ),
-                )
-                if verification and verification["head_sha"]:
-                    db.execute(
-                        "UPDATE rd_repositories SET head_sha=? WHERE id=?",
-                        (verification["head_sha"], row["repo_id"]),
-                    )
+                self._archive_merged(db, row, verification)
 
     def _revise(self, db: sqlite3.Connection, row: sqlite3.Row, reason: str) -> None:
         status = (

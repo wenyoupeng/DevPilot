@@ -343,7 +343,16 @@ def verify_merge_ancestor(
         clone = run("git", "clone", "--bare", "--", remote, str(cache), limit=timeout)
         if clone is None or clone.returncode != 0:
             return result
-    fetch = run("git", "-C", str(cache), "fetch", "--prune", "origin", limit=timeout)
+    fetch = run(
+        "git",
+        "-C",
+        str(cache),
+        "fetch",
+        "--prune",
+        "origin",
+        f"+refs/heads/{branch}:refs/heads/{branch}",
+        limit=timeout,
+    )
     if fetch is None or fetch.returncode != 0:
         return result
     ref = f"refs/heads/{branch}"
