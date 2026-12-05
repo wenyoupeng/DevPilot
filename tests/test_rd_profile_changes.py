@@ -39,6 +39,15 @@ def test_verify_merge_ancestor_three_outcomes(tmp_path):
     cache = tmp_path / "cache"
     hit = verify_merge_ancestor(cache, PROJECT, str(remote), branch, sha)
     assert hit == {"verified": True, "head_sha": sha}
+    scoped = verify_merge_ancestor(
+        cache,
+        PROJECT,
+        str(remote),
+        branch,
+        sha,
+        ssh_command="ssh -i /tmp/example-deploy-key -o BatchMode=yes",
+    )
+    assert scoped["verified"] is True
 
     git(work, "checkout", "--orphan", "side")
     git(work, "commit", "-m", "orphan")

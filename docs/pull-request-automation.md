@@ -146,7 +146,7 @@ adapter 按 Gitee OpenAPI v5 实现：
 
 如果平台暂时不可用或 PR 读取失败，本条记录保持 open，并写入 `last_error`；其他 PR 继续核对，不会因为单条失败中断整个批次。这就是 reconciliation 的关键：**webhook/polling 只是触发器，平台当前状态和 Git 祖先校验才是事实来源**。
 
-当前这一步实现了状态重核对服务与 fake/Gitee adapter 契约，并新增 `archive_verified_merge()` 作为严格自动归档入口：只有 `verify_merge_ancestor()` 证明交付 SHA 已进入目标分支，需求才能从 `READY_FOR_MERGE` 变为 `ARCHIVED`；网络失败、远端不可读或 SHA 不在祖先链上都不会归档。验证过程中还修复了 merge-check 缓存分支不会随远端更新的问题：fetch 现在显式更新目标分支 refspec，避免第一次核对失败污染后续判断。需求详情接口和页面现在会展示 PR provider、number/url、状态、来源/目标分支、head SHA、最近同步时间和脱敏同步错误，让控制面状态对操作者可见。`PullRequestAutomation.reconcile()` 已把两个动作串成统一入口：先重核对 open PR，再扫描仍处于 `READY_FOR_MERGE` 的 merged PR 并执行严格归档；polling 和 webhook 都调用这个同一入口。
+当前这一步实现了状态重核对服务与 fake/Gitee adapter 契约，并新增 `archive_verified_merge()` 作为严格自动归档入口：只有 `verify_merge_ancestor()` 证明交付 SHA 已进入目标分支，需求才能从 `READY_FOR_MERGE` 变为 `ARCHIVED`；网络失败、远端不可读或 SHA 不在祖先链上都不会归档。验证过程中还修复了 merge-check 缓存分支不会随远端更新的问题：fetch 现在显式更新目标分支 refspec，避免第一次核对失败污染后续判断。真实端到端验收还暴露了凭证边界问题：merge verification 不能隐式依赖宿主 SSH 环境。现在 Worker 会把 delivery 使用的同一把 deploy key 和 pinned known_hosts 显式传入 merge-check Git 命令；没有该配置时保持 fail-closed，而不是退化为全局 SSH 信任。需求详情接口和页面现在会展示 PR provider、number/url、状态、来源/目标分支、head SHA、最近同步时间和脱敏同步错误，让控制面状态对操作者可见。`PullRequestAutomation.reconcile()` 已把两个动作串成统一入口：先重核对 open PR，再扫描仍处于 `READY_FOR_MERGE` 的 merged PR 并执行严格归档；polling 和 webhook 都调用这个同一入口。
 
 ### polling 触发器
 
