@@ -458,6 +458,20 @@ def test_reaper_attempt_caps_are_kept_in_sqlite(tmp_path):
     assert detail["status"] == "ESCALATED_TO_HUMAN"
     assert detail["orders"][0]["infra_retry_count"] == 2
 
+    task_id = detail["orders"][0]["task_id"]
+    human = store.task(COMPANY, task_id)["human_tasks"][-1]
+    assert human["kind"] == "retry_exhausted"
+    store.decide(COMPANY, task_id, human["id"], "fixture_owner", {"decision": "resume"})
+    lease = queue.claim_next(COMPANY, "fixture", lease_seconds=10, grace_seconds=1)
+    assert lease is not None
+    order = local.requirements.order(task_id)
+    assert order is not None and order["status"] == "BLOCKED"
+    local.requirements.mark_running(order, lease["fencing_token"], order["base_sha"])
+    detail = local.requirements.detail(COMPANY, req["id"])
+    assert detail["status"] == "DEV_IN_PROGRESS"
+    assert detail["orders"][0]["status"] == "DEV_RUNNING"
+    assert detail["orders"][0]["infra_retry_count"] == 0
+
 
 def test_structured_evidence_default_fail_and_private_overlap():
     cases = [{**CASE, "spec_id": "SPEC-01"}]

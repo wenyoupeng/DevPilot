@@ -333,7 +333,13 @@ class NodeWorker:
                 self.queue.heartbeat(
                     lease, lease_seconds=self.lease_seconds, grace_seconds=self.grace_seconds
                 )
-            except Exception:
+            except Exception as error:
+                LOG.warning(
+                    "节点租约心跳失败 task=%s error_type=%s",
+                    lease.get("task_id"),
+                    type(error).__name__,
+                    exc_info=True,
+                )
                 lost.set()
                 return
 

@@ -107,7 +107,13 @@ Devin ACP 的 `ask` / `plan` 是**会话能力模式**，语义是不修改代�
 
 面试表达：这是把 **permission prompt** 和 **capability mode** 分开建模。前者是授权交互，后者决定 Agent 是否能写代码；混用会造成 capability-mode mismatch。选择 `bypass` 后，安全模型不能再宣称“每个动作都由 ACP 前置审批”，只能诚实声明为容器边界 + 控制面交付收口 + 可审计活动追踪。
 
-## 6. 验证方式
+## 6. 人工恢复后的需求状态重入
+
+真实端到端验收还暴露了一个状态机边界：研发任务因 `execution_unavailable` 或基础设施重试耗尽进入人工单后，需求状态会升为 `ESCALATED_TO_HUMAN`；用户选择继续执行只恢复任务游标，不会自动把需求/工单恢复为可执行状态。若 `mark_running()` 仍按普通在途工单校验，恢复后的 Worker 会在写任何证据前抛出状态冲突，租约随后过期并被误判为基础设施故障。
+
+现在的契约是：只有最新已接受人工单属于 `execution_unavailable` 或 `retry_exhausted`，且需求 revision 未变化、工单仍处于 `DEV_RUNNING` / `BLOCKED` 时，`mark_running()` 才允许把需求从 `ESCALATED_TO_HUMAN` 重入为 `DEV_IN_PROGRESS`，并恢复工单、重置基础设施重试预算。规范冲突、保护路径阻断等其他人工升级不能通过这条路径静默恢复。面试表达：这是 **operator-approved state re-entry**；人工决策是恢复边界的一部分，但重入必须由控制面显式建模，不能靠 Worker 遮罩状态冲突。
+
+## 7. 验证方式
 
 完整回归中必须包含共享契约、checkpoint 与有界工具调用测试。聚焦验证命令：
 
@@ -129,7 +135,7 @@ Devin ACP 的 `ask` / `plan` 是**会话能力模式**，语义是不修改代�
 - `test_rd_adapters_satisfy_shared_node_worker_ports`：RD 存储与租约实现满足共享 NodeWorker 端口，且共享同一 `ConflictError` 契约；
 - `test_runtime_profiles_make_execution_boundaries_explicit`：研发、AI 推理和浏览器员工分别声明自己的 RuntimeProfile，防止把不同执行语义混为一谈。
 
-## 7. 面试表达
+## 8. 面试表达
 
 可以这样描述：
 
