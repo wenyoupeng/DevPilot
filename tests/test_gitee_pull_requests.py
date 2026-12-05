@@ -16,7 +16,7 @@ SHA = "c" * 40
 BRANCH = "rd/requirement/" + "b" * 32
 
 
-def spec(remote="git@gitee.com:wen155/wen-ai-workspace.git") -> PullRequestSpec:
+def spec(remote="git@gitee.com:owner/example-repo.git") -> PullRequestSpec:
     return PullRequestSpec(
         company="personal",
         task_id="d" * 32,
@@ -34,12 +34,12 @@ def spec(remote="git@gitee.com:wen155/wen-ai-workspace.git") -> PullRequestSpec:
 def payload(**overrides):
     value = {
         "number": 7,
-        "html_url": "https://gitee.com/wen155/wen-ai-workspace/pulls/7",
+        "html_url": "https://gitee.com/owner/example-repo/pulls/7",
         "state": "open",
         "head": {
             "ref": BRANCH,
             "sha": SHA,
-            "repo": {"full_name": "wen155/wen-ai-workspace"},
+            "repo": {"full_name": "owner/example-repo"},
         },
         "base": {"ref": "main", "sha": "e" * 40},
     }
@@ -53,17 +53,17 @@ def provider_for(handler) -> GiteePullRequestProvider:
 
 
 def test_parse_supported_gitee_remote_spellings():
-    assert parse_gitee_repository("git@gitee.com:wen155/wen-ai-workspace.git") == (
-        "wen155",
-        "wen-ai-workspace",
+    assert parse_gitee_repository("git@gitee.com:owner/example-repo.git") == (
+        "owner",
+        "example-repo",
     )
-    assert parse_gitee_repository("ssh://git@gitee.com/wen155/wen-ai-workspace.git") == (
-        "wen155",
-        "wen-ai-workspace",
+    assert parse_gitee_repository("ssh://git@gitee.com/owner/example-repo.git") == (
+        "owner",
+        "example-repo",
     )
-    assert parse_gitee_repository("https://gitee.com/wen155/wen-ai-workspace") == (
-        "wen155",
-        "wen-ai-workspace",
+    assert parse_gitee_repository("https://gitee.com/owner/example-repo") == (
+        "owner",
+        "example-repo",
     )
     with pytest.raises(ValueError, match="Gitee 仓库地址"):
         parse_gitee_repository("git@github.com:wenyoupeng/DevPilot.git")
@@ -77,7 +77,7 @@ def test_create_pull_request_after_empty_reconciliation():
         assert request.headers["authorization"] == "Bearer " + TOKEN
         assert TOKEN not in str(request.url)
         if request.method == "GET":
-            assert request.url.params["head"] == "wen155:" + BRANCH
+            assert request.url.params["head"] == "owner:" + BRANCH
             assert request.url.params["base"] == "main"
             return httpx.Response(200, json=[])
         assert request.method == "POST"
