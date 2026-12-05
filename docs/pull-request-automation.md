@@ -1,6 +1,6 @@
 # PR 自动创建与合并回填架构记录
 
-本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型、delivery Worker 的创建/复用闭环、Gitee OpenAPI v5 adapter、状态 reconciliation、严格合并回填、Worker 内嵌 polling 触发器，以及带签名校验的 Gitee webhook durable inbox。当前生产已配置 Gitee API token；webhook 的部署密钥与 Gitee 仓库侧配置仍需在发布后进行。
+本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型、delivery Worker 的创建/复用闭环、Gitee OpenAPI v5 adapter、状态 reconciliation、严格合并回填、Worker 内嵌 polling 触发器，以及带签名校验的 Gitee webhook durable inbox。当前生产已配置 Gitee API token、webhook secret 和仓库级 Merge Request webhook；剩余验收是让一次真实研发需求走完创建 PR、合并、webhook/polling 回填的完整业务链。
 
 ## 1. 当前要补齐的断点
 
@@ -94,7 +94,7 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - open PR 可通过 provider `get()` 重核对为 open/closed/merged，成功时更新 durable state，失败时保留原状态与脱敏错误；
 - polling trigger 首次立即执行、间隔内跳过、异常后不 hot-loop，Worker 核对入口异常会被隔离为下轮重试；
 - polling 间隔只接受 10 到 3600 秒整数，避免配置成高频外部 API 循环；
-- 合法签名的 webhook 会写入 durable inbox 并在下一个 Worker 唤醒点触发 reconciliation，重复 payload 会被 digest 去重；
+- 合法签名的 webhook 会写入 durable inbox 并在下一个 Worker 唤醒点触发 reconciliation，重复 payload 会被 digest 去重；生产已用 Gitee 仓库 webhook test 验证真实请求能写入 inbox 并被 Worker 标记 processed；
 - 错误签名、过期 timestamp、非 PR Hook、未配置 secret 的 endpoint 都会 fail-closed；
 - 公司分区键允许是配置中的中文显示名（例如生产租户），不能因为测试里一直使用 ASCII 标识就把真实租户键误判为非法。
 
@@ -188,7 +188,7 @@ Gitee 的签名算法不直接覆盖完整 payload，这是平台能力边界；
 后续实现仍需保持这个边界：
 
 1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
-2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。webhook durable inbox 和签名验证已经实现；发布后还需要生成/配置仓库 webhook secret，并用真实事件验证端到端链路。
+2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。webhook durable inbox、签名验证和仓库侧 webhook 配置已经实现；还需要用一次真实研发交付验证端到端业务链。注意生产 HTTPS 反代必须显式转发 `/api/webhooks` 路径，否则外部 webhook 会落到默认站点而不是 DevPilot。
 
 ## 9. 面试表达
 
