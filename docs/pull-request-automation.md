@@ -185,7 +185,7 @@ Gitee 的签名算法不直接覆盖完整 payload，这是平台能力边界；
 
 ## 8. 真实端到端验收记录
 
-2026-12-05 已用一个低风险文档需求完成真实验收：研发任务只新增 `docs/pr-automation-e2e.md`，不修改运行代码；系统经过工具审批、QA 和 delivery 审批后推送分支并自动创建 [Gitee PR #1](https://gitee.com/wen155/DevPilot/pulls/1)。PR 经 Gitee 正常 review/test 门禁后合并，webhook durable inbox 收到合并相关事件并提前触发 reconciliation，最终 `verify_merge_ancestor()` 使用 delivery 同一把 scoped deploy key 证明交付 SHA `ea465467dd44f70704c8057cb693d51dce4441b2` 已进入 `main`，需求自动从 `READY_FOR_MERGE` 变为 `ARCHIVED`。
+2026-12-05 已用一个低风险文档需求完成真实验收：研发任务只新增 `docs/pr-automation-e2e.md`，不修改运行代码；系统经过工具审批、QA 和 delivery 审批后推送分支并自动创建生产仓库的 Gitee PR #1。PR 经 Gitee 正常 review/test 门禁后合并，webhook durable inbox 收到合并相关事件并提前触发 reconciliation，最终 `verify_merge_ancestor()` 使用 delivery 同一把 scoped deploy key 证明交付 SHA `ea465467dd44f70704c8057cb693d51dce4441b2` 已进入 `main`，需求自动从 `READY_FOR_MERGE` 变为 `ARCHIVED`。
 
 这次验收同时证明人工门禁没有被绕过：`cat`、`git` 等本地研发能力仍按白名单边界审批，Gitee 仓库保护禁止直接合并时系统拒绝 force bypass，必须通过正常 review/test 后才能合并。它不是“全自动无人值守”，而是 **bounded autonomy**：低风险机械动作自动执行，外部发布和合规边界由人显式批准。
 
