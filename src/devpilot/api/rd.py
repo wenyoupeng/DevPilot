@@ -26,6 +26,7 @@ from devpilot.rd.artifacts import (
     ArtifactStore,
 )
 from devpilot.rd.catalog import discover_catalog
+from devpilot.rd.memory_projection import employee_memory_projection
 from devpilot.rd.profiles import ProfileStore
 from devpilot.rd.requirement_git import RequirementGit
 from devpilot.rd.requirement_worker import RequirementRoles
@@ -661,7 +662,7 @@ def _dispatch(auth, store, request, company, actor, path, body, post, skills):
             settings = _effective_settings(store, company, defaults)
         return JSONResponse({"settings": settings, "delivery": _delivery_info()})
     if len(path) >= 2 and path[0] == "employees":
-        return _employee_item_action(auth, store, company, actor, path, body, post)
+        return _employee_item_action(auth, store, company, actor, path, body, post, skills)
     if len(path) >= 2 and path[0] == "tasks":
         return _task_item_action(store, request, company, actor, path, body, post)
     return JSONResponse({"error": "研发组接口不存在或方法不支持"}, 404)
@@ -696,12 +697,27 @@ def _employees_collection(auth, store, company, actor, body, post):
     return JSONResponse({"employee": _with_project(employee, projects)})
 
 
-def _employee_item_action(auth, store, company, actor, path, body, post):
+def _employee_item_action(auth, store, company, actor, path, body, post, skills=None):
     employee_id = path[1]
     if len(path) == 2 and not post:
         detail = store.employee(company, employee_id)
         projects = {row["id"]: row["name"] for row in auth.registered_git_projects(actor, company)}
-        return JSONResponse({**detail, "employee": _with_project(detail["employee"], projects)})
+        employee = _with_project(detail["employee"], projects)
+        workflows = []
+        workflow_error = ""
+        if skills is not None:
+            try:
+                workflows = skills.listing(company, actor, scope="published", kind="workflow")[
+                    "items"
+                ]
+            except (KeyError, OSError, sqlite3.Error, ValueError):
+                workflow_error = "流程记忆索引暂不可用"
+        memory = employee_memory_projection(
+            employee, store.memory_stats(company, employee_id), workflows
+        )
+        if workflow_error:
+            memory["boundaries"].append(workflow_error)
+        return JSONResponse({**detail, "employee": employee, "memory": memory})
     if len(path) == 3 and path[2] == "tasks" and post:
         employee = store.employee(company, employee_id)["employee"]
         if not authorize_rd_project(auth, company, actor, employee["project_id"]):

@@ -469,3 +469,27 @@
 .rd-flow-step{padding:.3rem .8rem;font-size:.85rem;color:var(--muted,#777);border-bottom:2px solid var(--line,#d0d0d0);}
 .rd-flow-step.done{color:var(--ok,#2e7d4f);border-bottom-color:var(--ok,#2e7d4f);}
 .rd-flow-step.current{color:var(--accent,#3455db);border-bottom-color:var(--accent,#3455db);font-weight:600;}
+
+/* 员工记忆投影：用同一种票据式信息块呈现三层来源，不把记忆伪装成授权。 */
+.rd-memory-banner{margin-bottom:15px}
+.rd-memory-layer{padding:13px 0 15px;border-top:1px solid var(--line-soft)}
+.rd-memory-layer h4,.rd-memory-boundaries h4{margin:0 0 6px;font-size:13px;letter-spacing:.4px}
+.rd-memory-purpose{margin:0 0 11px;font-size:11px;line-height:1.65;color:var(--muted)}
+.rd-memory-sources{display:grid;gap:8px}
+.rd-memory-source{padding:9px 10px;border:1px solid var(--line-soft);border-radius:6px;background:#FBF8EE}
+.rd-memory-source-head{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.rd-memory-source-head strong{min-width:0;font-size:12px;overflow-wrap:anywhere}
+.rd-memory-source-head .badge{flex:0 0 auto;font-size:10px;padding:2px 7px}
+.rd-memory-usage{margin:5px 0 0;font-size:11px;line-height:1.6;color:var(--muted)}
+.rd-memory-preview{margin:6px 0 0;padding-top:6px;border-top:1px dashed var(--line-soft);font-size:11px;line-height:1.6;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.rd-memory-source small{display:block;margin-top:5px;font-size:10px;line-height:1.5}
+.rd-memory-workflows{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
+.rd-memory-workflows small{width:100%;font-size:10px;color:var(--muted)}
+.rd-memory-workflow{padding:3px 8px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);font-size:10px;color:var(--muted)}
+.rd-memory-recent{display:grid;gap:5px;margin-top:10px}
+.rd-memory-recent>small{font-size:10px;color:var(--muted)}
+.rd-memory-task{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:9px;padding:6px 0;border-top:1px solid var(--line-soft)}
+.rd-memory-task-title{min-width:0;font-size:11px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-memory-task .badge{font-size:10px;padding:2px 7px}
+.rd-memory-boundaries{margin-top:14px;padding:11px 12px;border:1px dashed var(--line);border-radius:7px;background:#F7F3E8}
+.rd-memory-boundaries ul{margin:6px 0 0;padding-left:18px;font-size:11px;line-height:1.65;color:var(--muted)}

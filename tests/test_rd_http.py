@@ -240,7 +240,13 @@ async def test_rd_employee_task_timeline_and_project_revocation(rd_app):
         response = await browser.post(RD + "employees", headers=headers, json=employee)
         assert response.json()["employee"]["id"] == employee_id
         path = RD + "employees/" + employee_id
-        assert (await browser.get(path)).json()["employee"]["project_name"] == "演示项目"
+        detail = (await browser.get(path)).json()
+        assert detail["employee"]["project_name"] == "演示项目"
+        memory = detail["memory"]
+        assert memory["semantic"]["sources"][0]["configured"] is True
+        assert memory["procedural"]["sources"][0]["configured"] is False
+        assert memory["episodic"]["sources"][0]["kind"] == "rd_events"
+        assert any("不会自动改写长期记忆" in item for item in memory["boundaries"])
         task = {
             "requirements": "补齐接口测试",
             "acceptance": "本地接口测试通过",
@@ -251,6 +257,12 @@ async def test_rd_employee_task_timeline_and_project_revocation(rd_app):
         task_id = response.json()["task"]["id"]
         response = await browser.post(path + "/tasks", headers=headers, json=task)
         assert response.json()["task"]["id"] == task_id
+        updated_memory = (await browser.get(path)).json()["memory"]
+        event_source = next(
+            item for item in updated_memory["episodic"]["sources"] if item["kind"] == "rd_events"
+        )
+        assert event_source["count"] >= 1
+        assert updated_memory["episodic"]["recent_tasks"][0]["id"] == task_id
         task_path = RD + "tasks/" + task_id
         snapshot = (await browser.get(task_path)).json()
         assert snapshot["task"]["id"] == task_id

@@ -61,7 +61,7 @@ const RD_ARTIFACT_STATUS_LABELS={
 };
 const RD_STATUS_BADGES={succeeded:'',running:'board',queued:'gray',not_started:'gray',waiting_approval:'warn',waiting_user:'warn',waiting_info:'warn',failed:'bad',cancelling:'warn',cancelled:'gray',skipped:'gray',paused:'warn'};
 const RD_TERMINAL=['succeeded','failed','cancelled','skipped'];
-const RD_DRAWER_TABS=[['assign','派活'],['tasks','任务'],['config','配置']];
+const RD_DRAWER_TABS=[['assign','派活'],['tasks','任务'],['memory','记忆'],['config','配置']];
 const RD_PROMPT_PHRASES=['改动尽量小，不做无关重构','先补测试，再改实现','提交说明使用中文'];
 let rdDrawerSeq=0;
 
@@ -631,8 +631,68 @@ function rdRenderEmployeeDetail(epoch){
  }
  else d.panes.assign.replaceChildren(rdTaskForm(employee,epoch));
  d.panes.config.replaceChildren(rdEmployeeForm(employee,epoch));
+ rdRenderMemoryPane();
  rdRenderTasksPane(epoch);
  rdRenderDrawerTabs();
+}
+
+function rdMemoryBadge(source){
+ if(Object.prototype.hasOwnProperty.call(source,'count'))return badge(String(source.count||0));
+ return source.configured?badge('已配置'):badge('未配置','warn');
+}
+
+function rdMemorySource(source){
+ const row=el('div','rd-memory-source'),head=el('div','rd-memory-source-head');
+ head.append(el('strong','',rdValue(source.label||source.kind||'记忆来源')),rdMemoryBadge(source));
+ row.append(head,el('p','rd-memory-usage',rdValue(source.usage||'已纳入记忆来源投影')));
+ if(source.preview)row.append(el('p','rd-memory-preview',source.preview));
+ if(source.detail)row.append(el('small','muted',source.detail));
+ return row;
+}
+
+function rdMemoryLayer(key,memory){
+ const layer=memory?.[key]||{},section=el('section','rd-memory-layer');
+ const title=el('h4','',rdValue(layer.title||key));
+ section.append(title,el('p','rd-memory-purpose',rdValue(layer.purpose||'')));
+ const sources=Array.isArray(layer.sources)?layer.sources:[];
+ if(!sources.length)section.append(el('p','empty','该层暂无可展示来源。'));
+ else{
+  const list=el('div','rd-memory-sources');
+  for(const source of sources)list.append(rdMemorySource(source));
+  section.append(list);
+ }
+ if(Array.isArray(layer.workflows)&&layer.workflows.length){
+  const flow=el('div','rd-memory-workflows');flow.append(el('small','muted','已发布流程'));
+  for(const item of layer.workflows)flow.append(el('span','rd-memory-workflow',rdValue(item.title||item.slug||item.id)+(item.version?' v'+item.version:'')));
+  section.append(flow);
+ }
+ if(Array.isArray(layer.recent_tasks)&&layer.recent_tasks.length){
+  const recent=el('div','rd-memory-recent');recent.append(el('small','muted','最近 episodic 证据'));
+  for(const task of layer.recent_tasks){
+   const row=el('div','rd-memory-task');
+   row.append(el('span','rd-memory-task-title',rdValue(task.requirements||task.id)),badge(RD_STATUS_LABELS[task.status]||task.status||'未知'));
+   recent.append(row);
+  }
+  section.append(recent);
+ }
+ return section;
+}
+
+function rdRenderMemoryPane(){
+ const d=rdState?.drawer;if(!d||d.kind!=='employee'||!d.panes.memory)return;
+ const pane=d.panes.memory,memory=rdState.employeeMemory;
+ pane.replaceChildren();
+ if(!memory){pane.append(el('p','empty','该员工暂无可展示的记忆来源。'));return;}
+ const banner=el('div','rd-banner info rd-memory-banner');
+ banner.append(el('strong','rd-banner-title','记忆只是上下文，不是授权'),el('p','rd-banner-line muted','episodic 记录本次任务，semantic 保存稳定事实，procedural 保存做事方法；长期记忆不会绕过工具、交付或合并门禁。'));
+ pane.append(banner,rdMemoryLayer('episodic',memory),rdMemoryLayer('semantic',memory),rdMemoryLayer('procedural',memory));
+ const boundaries=Array.isArray(memory.boundaries)?memory.boundaries:[];
+ if(boundaries.length){
+  const box=el('section','rd-memory-boundaries'),list=el('ul');
+  box.append(el('h4','','当前边界'));
+  for(const item of boundaries)list.append(el('li','',item));
+  box.append(list);pane.append(box);
+ }
 }
 
 async function rdLoadEmployee(employee,epoch){
@@ -641,7 +701,7 @@ async function rdLoadEmployee(employee,epoch){
  try{
   const data=await api('rd/employees/'+encodeURIComponent(id));
   if(!rdAlive(epoch)||rdState.selectedEmployee!==id)return;
-  rdState.employeeDetail=data.employee||employee;rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];
+  rdState.employeeDetail=data.employee||employee;rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];rdState.employeeMemory=data.memory||null;
   rdRenderEmployeeDetail(epoch);
  }catch(err){if(rdAlive(epoch)&&rdState.selectedEmployee===id)rdRenderEmployeeError(err.message||'员工详情读取失败');}
 }
@@ -1397,8 +1457,8 @@ async function rdPollTick(epoch){
    if(!(rdState.employeeTasks||[]).some(item=>['queued','running','cancelling'].includes(rdValue(item.status))))return;
    const data=await api('rd/employees/'+encodeURIComponent(d.employeeId));
    if(!rdAlive(epoch)||rdState.drawer!==d)return;
-   rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];
-   rdRenderTasksPane(epoch);rdRenderDrawerTabs();
+   rdState.employeeTasks=Array.isArray(data.tasks)?data.tasks:[];rdState.employeeMemory=data.memory||rdState.employeeMemory;
+   rdRenderMemoryPane();rdRenderTasksPane(epoch);rdRenderDrawerTabs();
   }else{
    if(tick%4)return;
    if((rdState.employees||[]).some(item=>{const s=item.summary||{};return (s.running||0)>0||(s.queued||0)>0;}))
@@ -1643,7 +1703,7 @@ function rdRenderSettings(epoch){if(!rdState?.settingsPanel)return;rdState.setti
 async function renderRDOffice(root){
  disposeRD();const epoch=rdEpoch;
  rdState={employees:[],projects:[],options:null,settings:null,selectedEmployee:null,selectedTask:null,
-  employeeDetail:null,employeeTasks:[],taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,timelinePaged:false,
+  employeeDetail:null,employeeTasks:[],employeeMemory:null,taskDetail:null,timelineEvents:[],timelineCursor:null,timelineCanPage:false,timelinePaged:false,
   taskRaw:'',taskReadAt:null,taskStamp:null,openSections:new Set(),closedSections:new Set(),flowOutputs:{},pollTimer:null,polling:false,pollTick:0,
   floor:null,readAt:null,readAtNode:null,drawer:null,drawerTab:'assign',settingsPanel:null,detail:null,idleTimer:null,taskPrefill:null,
   requirementsData:null,profilesData:null,changesData:null,routeHost:null,reminderHost:null,loadErrorHost:null,requirementsButton:null,routeAnimated:false,
