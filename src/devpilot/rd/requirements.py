@@ -839,6 +839,7 @@ class RequirementStore:
                 if decision is None or decision["kind"] not in {
                     "execution_unavailable",
                     "retry_exhausted",
+                    "tool_approval",
                 }:
                     raise ConflictError("工单已停止或被新修订取代")
                 db.execute(
