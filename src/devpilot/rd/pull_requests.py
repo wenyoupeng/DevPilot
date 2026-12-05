@@ -47,6 +47,27 @@ def migrate_pull_requests(db: sqlite3.Connection) -> None:
     )
 
 
+def migrate_pull_request_events(db: sqlite3.Connection) -> None:
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS rd_pull_request_events (
+            id TEXT PRIMARY KEY,
+            company TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            event TEXT NOT NULL,
+            repository TEXT NOT NULL,
+            number TEXT NOT NULL,
+            digest TEXT NOT NULL UNIQUE,
+            received REAL NOT NULL,
+            processed REAL,
+            error TEXT NOT NULL DEFAULT ''
+        )"""
+    )
+    db.execute(
+        """CREATE INDEX IF NOT EXISTS rd_pull_request_events_pending
+        ON rd_pull_request_events(company,processed,received)"""
+    )
+
+
 def _company(value: Any) -> str:
     return _text(value, "公司标识", limit=200)
 
@@ -287,6 +308,71 @@ class PullRequestStore:
             return [self._row(row) for row in rows]
 
 
+class PullRequestEventStore:
+    """Durable webhook trigger inbox; payloads remain untrusted hints, not facts."""
+
+    def __init__(self, store: RdStore, *, clock: Callable[[], float] = time.time):
+        self.store, self.clock = store, clock
+
+    def record(
+        self,
+        company: str,
+        provider: str,
+        event: str,
+        repository: str,
+        number: str,
+        digest: str,
+    ) -> bool:
+        company = _company(company)
+        provider = _identifier(provider, "PR 平台")
+        event = _text(event, "Webhook 事件", limit=120)
+        repository = _text(repository, "Webhook 仓库", required=False, limit=512)
+        number = _text(number, "Webhook PR 编号", required=False, limit=64)
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("Webhook 事件摘要格式无效")
+        with self.store._tx() as db:
+            cursor = db.execute(
+                """INSERT OR IGNORE INTO rd_pull_request_events
+                (id,company,provider,event,repository,number,digest,received)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                (
+                    secrets.token_hex(16),
+                    company,
+                    provider,
+                    event,
+                    repository,
+                    number,
+                    digest,
+                    self.clock(),
+                ),
+            )
+            return cursor.rowcount == 1
+
+    def pending(self, company: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        _company(company)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Webhook 事件读取数量无效")
+        with self.store._db() as db:
+            rows = db.execute(
+                """SELECT * FROM rd_pull_request_events
+                WHERE company=? AND processed IS NULL ORDER BY received LIMIT ?""",
+                (company, limit),
+            ).fetchall()
+            return [PullRequestStore._row(row) for row in rows]
+
+    def complete(self, ids: list[str], error: str = "") -> None:
+        if not ids:
+            return
+        for item in ids:
+            _text(item, "Webhook 事件编号", limit=64)
+        message = _text(error, "Webhook 处理错误", required=False, limit=1000)
+        with self.store._tx() as db:
+            db.executemany(
+                "UPDATE rd_pull_request_events SET processed=?,error=? WHERE id=?",
+                [(self.clock(), message, item) for item in ids],
+            )
+
+
 class PullRequestService:
     """Small application service that keeps the outbox and provider call in order."""
 
@@ -361,22 +447,34 @@ class PullRequestPoller:
         interval_seconds: int,
         *,
         clock: Callable[[], float] = time.monotonic,
+        events: PullRequestEventStore | None = None,
     ):
         if type(interval_seconds) is not int or not 10 <= interval_seconds <= 3600:
             raise ValueError("PR polling 间隔必须是 10 到 3600 秒的整数")
         self.automation = automation
         self.interval_seconds = interval_seconds
         self.clock = clock
+        self.events = events
         self._next_run = float("-inf")
 
     def reconcile(self, company: str) -> dict[str, Any] | None:
         now = self.clock()
         if not math.isfinite(now):
             raise ValueError("PR polling 时钟无效")
-        if now < self._next_run:
+        event_store = self.events
+        events = event_store.pending(company) if event_store is not None else []
+        if now < self._next_run and not events:
             return None
         self._next_run = now + self.interval_seconds
-        return self.automation.reconcile(company)
+        try:
+            result = self.automation.reconcile(company)
+        except Exception as error:
+            if events and event_store is not None:
+                event_store.complete([str(item["id"]) for item in events], str(error))
+            raise
+        if events and event_store is not None:
+            event_store.complete([str(item["id"]) for item in events])
+        return result
 
 
 class PullRequestAutomation:
@@ -420,6 +518,7 @@ class PullRequestAutomation:
 
 __all__ = [
     "PullRequestAutomation",
+    "PullRequestEventStore",
     "PullRequestHandle",
     "PullRequestPoller",
     "PullRequestProvider",
@@ -427,5 +526,6 @@ __all__ = [
     "PullRequestService",
     "PullRequestSpec",
     "PullRequestStore",
+    "migrate_pull_request_events",
     "migrate_pull_requests",
 ]

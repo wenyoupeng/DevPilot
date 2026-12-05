@@ -1,6 +1,6 @@
 # PR 自动创建与合并回填架构记录
 
-本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型、delivery Worker 的创建/复用闭环、Gitee OpenAPI v5 adapter、状态 reconciliation、严格合并回填，以及 Worker 内嵌 polling 触发器。当前生产已配置 Gitee API token；webhook 尚未启用，这是有意拆分：先让 polling 作为可靠兜底稳定运行，再把 webhook 作为低延迟触发器接入同一 reconciliation 入口。
+本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型、delivery Worker 的创建/复用闭环、Gitee OpenAPI v5 adapter、状态 reconciliation、严格合并回填、Worker 内嵌 polling 触发器，以及带签名校验的 Gitee webhook durable inbox。当前生产已配置 Gitee API token；webhook 的部署密钥与 Gitee 仓库侧配置仍需在发布后进行。
 
 ## 1. 当前要补齐的断点
 
@@ -22,7 +22,7 @@ P1-3 的目标是把中间的外部平台生命周期纳入 durable integration 
 
 ## 2. 已落地的第一步
 
-代码位置：`src/devpilot/rd/pull_requests.py`，数据库迁移在 `src/devpilot/rd/storage.py` 的 schema v9。
+代码位置：`src/devpilot/rd/pull_requests.py`，数据库迁移在 `src/devpilot/rd/storage.py` 的 schema v9/v10。
 
 新增对象：
 
@@ -34,6 +34,7 @@ P1-3 的目标是把中间的外部平台生命周期纳入 durable integration 
 | `PullRequestStore` | SQLite durable integration state，也就是外部平台交互的 outbox |
 | `PullRequestService` | 先落本地 intent，再调用 provider，最后回填平台句柄的应用服务 |
 | `rd_pull_requests` | 持久化表，记录 pending/open/closed/merged、错误、同步时间和不可变交付身份 |
+| `PullRequestEventStore` / `rd_pull_request_events` | webhook durable inbox，只保存事件元数据和去重摘要，不把 payload 当事实 |
 
 ### 为什么先写 intent 再调 API
 
@@ -85,7 +86,7 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - provider 失败后保留 `pending + last_error`，再次重试沿用同一条 intent；
 - 平台侧已创建但响应丢失时，重试通过 create-or-reuse 复用同一个 PR，不产生重复对象；
 - 同一任务换成不同交付 SHA 会被 `ConflictError` 拒绝；
-- schema v9 是 additive migration，能从既有 v8 数据库升级；
+- schema v9/v10 是 additive migration，能从既有 v8 数据库升级；
 - 完整需求交付链中，fake provider 会在分支推送后创建 open PR，并与最终工单 task/head SHA/branch 对齐；
 - provider 首次失败时 Worker 进入可重试的 `delivery_reconcile`，保留同一个 pending intent，第二次成功复用并变成 open；
 - Gitee adapter 的 hermetic HTTP 测试覆盖空列表后创建、已有 PR 复用、创建失败后的二次重核对、head SHA 不匹配拒绝、错误脱敏，以及 merged 响应不要求平台未提供的 merge SHA 字段；
@@ -93,6 +94,8 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - open PR 可通过 provider `get()` 重核对为 open/closed/merged，成功时更新 durable state，失败时保留原状态与脱敏错误；
 - polling trigger 首次立即执行、间隔内跳过、异常后不 hot-loop，Worker 核对入口异常会被隔离为下轮重试；
 - polling 间隔只接受 10 到 3600 秒整数，避免配置成高频外部 API 循环；
+- 合法签名的 webhook 会写入 durable inbox 并在下一个 Worker 唤醒点触发 reconciliation，重复 payload 会被 digest 去重；
+- 错误签名、过期 timestamp、非 PR Hook、未配置 secret 的 endpoint 都会 fail-closed；
 - 公司分区键允许是配置中的中文显示名（例如生产租户），不能因为测试里一直使用 ASCII 标识就把真实租户键误判为非法。
 
 运行命令：
@@ -122,11 +125,12 @@ adapter 按 Gitee OpenAPI v5 实现：
     "type": "gitee",
     "token_file": "/var/lib/kb-rd/gitee-api-token"
   },
-  "pull_request_poll_seconds": 60
+  "pull_request_poll_seconds": 60,
+  "pull_request_webhook_secret_file": "/var/lib/kb-rd/gitee-webhook-secret"
 }
 ```
 
-`pull_request_poll_seconds` 可省略，默认 60 秒，允许范围是 10 到 3600 秒。token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最小版本只允许官方 `https://gitee.com/api/v5`，防止把 token 配置到未审计域名。注意：Git SSH deploy key 只能推送/拉取代码，不能替代 Gitee OpenAPI token。
+`pull_request_poll_seconds` 可省略，默认 60 秒，允许范围是 10 到 3600 秒。token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最小版本只允许官方 `https://gitee.com/api/v5`，防止把 token 配置到未审计域名。注意：Git SSH deploy key 只能推送/拉取代码，不能替代 Gitee OpenAPI token。`pull_request_webhook_secret_file` 可省略；省略时 webhook endpoint fail-closed 返回 404。配置后，secret 文件必须是 Web 服务用户拥有的普通文件且权限为 0600。
 
 ## 7. 状态 reconciliation
 
@@ -155,7 +159,22 @@ adapter 按 Gitee OpenAPI v5 实现：
 - reconciliation 本身是只补账式、幂等的：没有 open PR 时只读本地数据库，不调用外部 API；有 open PR 时逐条查询平台，单条失败不影响其他记录；
 - webhook 后续只作为低延迟触发器，不替代 polling。polling 是丢 webhook、服务重启或平台临时不可用后的兜底收敛机制。
 
-这就是 **polling reconciliation loop**：它不追求实时，但保证系统状态最终向真实外部状态收敛。当前还没有实现 webhook endpoint 和签名校验。
+这就是 **polling reconciliation loop**：它不追求实时，但保证系统状态最终向真实外部状态收敛。
+
+### webhook durable inbox
+
+代码位置：`src/devpilot/api/admin.py` 的 `/api/webhooks/gitee/pull-request` 与 `src/devpilot/rd/webhooks.py`。
+
+webhook endpoint 不做登录会话，也不直接修改 PR/需求状态。它只做四件事：
+
+1. 校验 `Content-Type: application/json`、固定 Host 和请求体大小；
+2. 按 Gitee 文档用 `timestamp + "\n" + secret` 计算 HmacSHA256，Base64 后按 URL encode 形式与 `X-Gitee-Token` 做常量时间比较，并要求 `X-Gitee-Timestamp` 与服务器时间误差不超过 1 小时；
+3. 只接受 `X-Gitee-Event: Merge Request Hook` 且 payload `hook_name=merge_request_hooks` 的事件，提取 PR number、仓库标识和 canonical payload digest；
+4. 把事件写入 `rd_pull_request_events` durable inbox，立即返回 202。
+
+Worker 的 polling 线程每 5 秒醒来时先读本地 inbox。只有存在未处理事件，才绕过 60 秒间隔提前调用 `PullRequestAutomation.reconcile()`；真正查询的仍是 Gitee API，归档仍要 Git 祖先验证。换句话说，webhook 只改变“什么时候核对”，不改变“什么叫事实”。
+
+Gitee 的签名算法不直接覆盖完整 payload，这是平台能力边界；因此本系统特意不把 webhook payload 当事实。即使签名被重放或 payload 被篡改，最坏结果也只是多触发一次 reconciliation，而不能直接伪造 merged 状态或归档需求。
 
 ### 租户键校验边界
 
@@ -169,10 +188,10 @@ adapter 按 Gitee OpenAPI v5 实现：
 后续实现仍需保持这个边界：
 
 1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
-2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。严格归档和 polling 入口已经存在，webhook 触发器只需要调用同一 reconciliation 入口，而不能绕过验证直接改状态。
+2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。webhook durable inbox 和签名验证已经实现；发布后还需要生成/配置仓库 webhook secret，并用真实事件验证端到端链路。
 
 ## 9. 面试表达
 
 可以这样描述：
 
-> 我把 PR 创建建模成 durable integration state，而不是 Worker 里随手发一次 HTTP。系统先持久化不可变的 PR intent，再由 provider adapter 执行幂等 create-or-reuse；平台响应丢失或 API 失败时保留 pending outbox，可以安全重试。webhook 只触发 reconciliation，不直接作为合并事实，最终通过平台状态与 Git ancestor verification 回填。后台 polling 作为独立触发器限频调用同一 reconciliation 入口，避免 webhook 丢失或长任务阻塞导致状态永久滞后。这解决了外部 SaaS 交互常见的 exactly-once 错觉、重复 PR、假 webhook 和状态最终一致性风险。
+> 我把 PR 创建建模成 durable integration state，而不是 Worker 里随手发一次 HTTP。系统先持久化不可变的 PR intent，再由 provider adapter 执行幂等 create-or-reuse；平台响应丢失或 API 失败时保留 pending outbox，可以安全重试。webhook 只触发 reconciliation，不直接作为合并事实，最终通过平台状态与 Git ancestor verification 回填。后台 polling 作为独立触发器限频调用同一 reconciliation 入口，webhook 只写入 durable inbox 来提前触发同一路径，避免 webhook 丢失、伪造 payload 或长任务阻塞导致状态错误。这解决了外部 SaaS 交互常见的 exactly-once 错觉、重复 PR、假 webhook 和状态最终一致性风险。

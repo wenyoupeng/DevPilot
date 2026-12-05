@@ -9,6 +9,7 @@ from devpilot.rd.delivery import DeliveryResult
 from devpilot.rd.docker_worker import DockerExecution
 from devpilot.rd.local_worker import _reconcile_pull_requests
 from devpilot.rd.pull_requests import (
+    PullRequestEventStore,
     PullRequestHandle,
     PullRequestPoller,
     PullRequestProviderError,
@@ -193,8 +194,51 @@ def test_pull_request_schema_is_additive_for_existing_databases(tmp_path):
     with sqlite3.connect(store.path) as check:
         version = check.execute("PRAGMA user_version").fetchone()[0]
         columns = {row[1] for row in check.execute("PRAGMA table_info(rd_pull_requests)")}
-    assert version == 9
+    assert version == 10
     assert {"task_id", "provider", "head_branch", "state", "last_error"} <= columns
+    with sqlite3.connect(store.path) as check:
+        event_columns = {
+            row[1] for row in check.execute("PRAGMA table_info(rd_pull_request_events)")
+        }
+    assert {"company", "provider", "digest", "processed", "error"} <= event_columns
+
+
+def test_webhook_event_forces_reconciliation_before_polling_interval(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    events = PullRequestEventStore(store)
+    assert events.record(COMPANY, "gitee", "Merge Request Hook", "acme/project", "7", "a" * 64)
+
+    class Automation:
+        def __init__(self):
+            self.calls = []
+
+        def reconcile(self, company):
+            self.calls.append(company)
+            return {"pull_requests": [], "merge_backfill": []}
+
+    automation = Automation()
+    now = [1000.0]
+    poller = PullRequestPoller(automation, 60, clock=lambda: now[0], events=events)
+
+    assert poller.reconcile(COMPANY) is not None
+    assert poller.reconcile(COMPANY) is None
+    assert events.record(COMPANY, "gitee", "Merge Request Hook", "acme/project", "8", "b" * 64)
+    now[0] += 1
+    assert poller.reconcile(COMPANY) is not None
+    assert automation.calls == [COMPANY, COMPANY]
+    assert events.pending(COMPANY) == []
+
+
+def test_duplicate_webhook_event_is_durable_inbox_deduped(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    events = PullRequestEventStore(store)
+
+    assert events.record(COMPANY, "gitee", "Merge Request Hook", "acme/project", "7", "c" * 64)
+    assert not events.record(COMPANY, "gitee", "Merge Request Hook", "acme/project", "7", "c" * 64)
+    pending = events.pending(COMPANY)
+    assert len(pending) == 1
+    events.complete([pending[0]["id"]])
+    assert events.pending(COMPANY) == []
 
 
 def test_worker_pull_request_failure_pauses_as_retryable_delivery_reconcile(tmp_path):
