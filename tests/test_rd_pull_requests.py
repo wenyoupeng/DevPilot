@@ -7,8 +7,10 @@ import pytest
 
 from devpilot.rd.delivery import DeliveryResult
 from devpilot.rd.docker_worker import DockerExecution
+from devpilot.rd.local_worker import _reconcile_pull_requests
 from devpilot.rd.pull_requests import (
     PullRequestHandle,
+    PullRequestPoller,
     PullRequestProviderError,
     PullRequestService,
     PullRequestSpec,
@@ -244,6 +246,65 @@ def test_reconcile_open_updates_provider_merge_state(tmp_path):
     record = PullRequestStore(store).by_task(COMPANY, task_id)
     assert record is not None and record["state"] == "merged"
     assert PullRequestStore(store).open_tracked(COMPANY) == []
+
+
+def test_pull_request_poller_throttles_repeated_worker_maintenance():
+    calls = []
+    now = [1000.0]
+
+    class Automation:
+        def reconcile(self, company):
+            calls.append(company)
+            return {"pull_requests": [], "merge_backfill": []}
+
+    poller = PullRequestPoller(Automation(), 60, clock=lambda: now[0])
+    assert poller.reconcile(COMPANY) is not None
+    assert poller.reconcile(COMPANY) is None
+    now[0] += 59.9
+    assert poller.reconcile(COMPANY) is None
+    now[0] += 0.1
+    assert poller.reconcile(COMPANY) is not None
+    assert calls == [COMPANY, COMPANY]
+
+
+def test_pull_request_poller_does_not_hot_loop_after_failure():
+    calls = 0
+
+    class Automation:
+        def reconcile(self, company):
+            nonlocal calls
+            calls += 1
+            raise RuntimeError("数据库暂时不可用")
+
+    poller = PullRequestPoller(Automation(), 10, clock=lambda: 1000.0)
+    with pytest.raises(RuntimeError):
+        poller.reconcile(COMPANY)
+    assert poller.reconcile(COMPANY) is None
+    assert calls == 1
+
+
+def test_worker_pull_request_reconciliation_is_fail_safe():
+    calls = []
+    poller = SimpleNamespace(reconcile=lambda company: calls.append(company))
+
+    _reconcile_pull_requests(poller)
+
+    assert calls == [COMPANY]
+
+    def failing(company):
+        raise RuntimeError("数据库暂时不可用")
+
+    _reconcile_pull_requests(SimpleNamespace(reconcile=failing))
+
+
+def test_pull_request_poll_interval_validation():
+    runtime = object.__new__(DockerExecution)
+    assert runtime._validate_pull_request_poll_seconds(60) == 60
+    for invalid in (True, 9, 3601, "60"):
+        with pytest.raises(ValueError, match="PR polling"):
+            runtime._validate_pull_request_poll_seconds(invalid)
+    with pytest.raises(ValueError, match="PR polling"):
+        PullRequestPoller(SimpleNamespace(), 5)
 
 
 def test_reconcile_open_keeps_open_record_and_error_when_provider_fails(tmp_path):

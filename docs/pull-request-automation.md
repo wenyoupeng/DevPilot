@@ -1,6 +1,6 @@
 # PR 自动创建与合并回填架构记录
 
-本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型，以及 delivery Worker 在显式注入 provider 时的创建/复用闭环。当前版本已经实现 Gitee OpenAPI v5 adapter 和运行时配置入口，但生产尚未配置 Gitee API token，也没有启用 webhook；这是有意拆分，先把状态模型、幂等契约、失败恢复语义和平台适配边界固定下来，再做真实平台验收。
+本文记录 P1-3 的架构设计边界和当前已落地能力：durable PR 跟踪模型、delivery Worker 的创建/复用闭环、Gitee OpenAPI v5 adapter、状态 reconciliation、严格合并回填，以及 Worker 内嵌 polling 触发器。当前生产已配置 Gitee API token；webhook 尚未启用，这是有意拆分：先让 polling 作为可靠兜底稳定运行，再把 webhook 作为低延迟触发器接入同一 reconciliation 入口。
 
 ## 1. 当前要补齐的断点
 
@@ -90,7 +90,9 @@ Worker 只有在显式注入 `pull_request_provider` 时才启用该能力；未
 - provider 首次失败时 Worker 进入可重试的 `delivery_reconcile`，保留同一个 pending intent，第二次成功复用并变成 open；
 - Gitee adapter 的 hermetic HTTP 测试覆盖空列表后创建、已有 PR 复用、创建失败后的二次重核对、head SHA 不匹配拒绝、错误脱敏，以及 merged 响应不要求平台未提供的 merge SHA 字段；
 - token 文件必须是 0600 私有文件，非 Gitee provider 或未审计 API 地址会被配置校验拒绝；
-- open PR 可通过 provider `get()` 重核对为 open/closed/merged，成功时更新 durable state，失败时保留原状态与脱敏错误。
+- open PR 可通过 provider `get()` 重核对为 open/closed/merged，成功时更新 durable state，失败时保留原状态与脱敏错误；
+- polling trigger 首次立即执行、间隔内跳过、异常后不 hot-loop，Worker 核对入口异常会被隔离为下轮重试；
+- polling 间隔只接受 10 到 3600 秒整数，避免配置成高频外部 API 循环。
 
 运行命令：
 
@@ -118,11 +120,12 @@ adapter 按 Gitee OpenAPI v5 实现：
   "pull_request_provider": {
     "type": "gitee",
     "token_file": "/var/lib/kb-rd/gitee-api-token"
-  }
+  },
+  "pull_request_poll_seconds": 60
 }
 ```
 
-token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最小版本只允许官方 `https://gitee.com/api/v5`，防止把 token 配置到未审计域名。注意：Git SSH deploy key 只能推送/拉取代码，不能替代 Gitee OpenAPI token。
+`pull_request_poll_seconds` 可省略，默认 60 秒，允许范围是 10 到 3600 秒。token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最小版本只允许官方 `https://gitee.com/api/v5`，防止把 token 配置到未审计域名。注意：Git SSH deploy key 只能推送/拉取代码，不能替代 Gitee OpenAPI token。
 
 ## 7. 状态 reconciliation
 
@@ -138,17 +141,30 @@ token 文件必须是 Worker 用户拥有的普通文件且权限为 0600；最�
 
 如果平台暂时不可用或 PR 读取失败，本条记录保持 open，并写入 `last_error`；其他 PR 继续核对，不会因为单条失败中断整个批次。这就是 reconciliation 的关键：**webhook/polling 只是触发器，平台当前状态和 Git 祖先校验才是事实来源**。
 
-当前这一步实现了状态重核对服务与 fake/Gitee adapter 契约，并新增 `archive_verified_merge()` 作为严格自动归档入口：只有 `verify_merge_ancestor()` 证明交付 SHA 已进入目标分支，需求才能从 `READY_FOR_MERGE` 变为 `ARCHIVED`；网络失败、远端不可读或 SHA 不在祖先链上都不会归档。验证过程中还修复了 merge-check 缓存分支不会随远端更新的问题：fetch 现在显式更新目标分支 refspec，避免第一次核对失败污染后续判断。需求详情接口和页面现在会展示 PR provider、number/url、状态、来源/目标分支、head SHA、最近同步时间和脱敏同步错误，让控制面状态对操作者可见。`PullRequestAutomation.reconcile()` 已把两个动作串成统一入口：先重核对 open PR，再扫描仍处于 `READY_FOR_MERGE` 的 merged PR 并执行严格归档；polling 和 webhook 后续都应调用这个同一入口。当前还没有挂后台 polling，也没有实现 webhook endpoint。
+当前这一步实现了状态重核对服务与 fake/Gitee adapter 契约，并新增 `archive_verified_merge()` 作为严格自动归档入口：只有 `verify_merge_ancestor()` 证明交付 SHA 已进入目标分支，需求才能从 `READY_FOR_MERGE` 变为 `ARCHIVED`；网络失败、远端不可读或 SHA 不在祖先链上都不会归档。验证过程中还修复了 merge-check 缓存分支不会随远端更新的问题：fetch 现在显式更新目标分支 refspec，避免第一次核对失败污染后续判断。需求详情接口和页面现在会展示 PR provider、number/url、状态、来源/目标分支、head SHA、最近同步时间和脱敏同步错误，让控制面状态对操作者可见。`PullRequestAutomation.reconcile()` 已把两个动作串成统一入口：先重核对 open PR，再扫描仍处于 `READY_FOR_MERGE` 的 merged PR 并执行严格归档；polling 和 webhook 都调用这个同一入口。
+
+### polling 触发器
+
+研发 Worker 的主循环会长时间执行单个研发任务，不能把外部 PR 核对绑在任务循环或 maintenance 里，否则长任务会造成饥饿；也不能每次队列空转都调用外部 API，否则空闲时会把 Gitee 请求放大成固定噪音。Worker 因此启动独立的 polling 线程触发 `PullRequestPoller`，默认每 60 秒允许真正执行一次 `PullRequestAutomation.reconcile()`；其余唤醒只检查本地时钟后直接跳过。
+
+关键语义：
+
+- polling 线程启动后会立即核对一次，避免服务重启后必须白等一个周期；
+- 即使某轮数据库或平台异常，也不会在下一个 5 秒队列循环里 hot-loop 重试，而是等到下一个 polling 周期；
+- reconciliation 本身是只补账式、幂等的：没有 open PR 时只读本地数据库，不调用外部 API；有 open PR 时逐条查询平台，单条失败不影响其他记录；
+- webhook 后续只作为低延迟触发器，不替代 polling。polling 是丢 webhook、服务重启或平台临时不可用后的兜底收敛机制。
+
+这就是 **polling reconciliation loop**：它不追求实时，但保证系统状态最终向真实外部状态收敛。当前还没有实现 webhook endpoint 和签名校验。
 
 ## 8. 后续边界
 
 后续实现仍需保持这个边界：
 
 1. **真实 token 配置与只读/低风险验收**：先在生产配置具备最小必要权限的 Gitee token，验证 adapter 能读取/复用真实 PR；不要在验收阶段随意制造无关 PR。
-2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。严格归档入口已经存在，后续触发器只需要调用它，而不能绕过验证直接改状态。
+2. **webhook + polling 双通道**：webhook 提供低延迟通知，polling/reconcile 提供丢消息兜底；最终合并事实仍用 Git 祖先校验。严格归档和 polling 入口已经存在，webhook 触发器只需要调用同一 reconciliation 入口，而不能绕过验证直接改状态。
 
 ## 9. 面试表达
 
 可以这样描述：
 
-> 我把 PR 创建建模成 durable integration state，而不是 Worker 里随手发一次 HTTP。系统先持久化不可变的 PR intent，再由 provider adapter 执行幂等 create-or-reuse；平台响应丢失或 API 失败时保留 pending outbox，可以安全重试。webhook 只触发 reconciliation，不直接作为合并事实，最终通过平台状态与 Git ancestor verification 回填。这解决了外部 SaaS 交互常见的 exactly-once 错觉、重复 PR 和假 webhook 风险。
+> 我把 PR 创建建模成 durable integration state，而不是 Worker 里随手发一次 HTTP。系统先持久化不可变的 PR intent，再由 provider adapter 执行幂等 create-or-reuse；平台响应丢失或 API 失败时保留 pending outbox，可以安全重试。webhook 只触发 reconciliation，不直接作为合并事实，最终通过平台状态与 Git ancestor verification 回填。后台 polling 作为独立触发器限频调用同一 reconciliation 入口，避免 webhook 丢失或长任务阻塞导致状态永久滞后。这解决了外部 SaaS 交互常见的 exactly-once 错觉、重复 PR、假 webhook 和状态最终一致性风险。

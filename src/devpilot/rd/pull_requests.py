@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import secrets
 import sqlite3
@@ -347,6 +348,33 @@ class PullRequestService:
         return outcomes
 
 
+class PullRequestPoller:
+    """Rate-limit polling independently of the worker's queue idle loop."""
+
+    def __init__(
+        self,
+        automation: PullRequestAutomation,
+        interval_seconds: int,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        if type(interval_seconds) is not int or not 10 <= interval_seconds <= 3600:
+            raise ValueError("PR polling 间隔必须是 10 到 3600 秒的整数")
+        self.automation = automation
+        self.interval_seconds = interval_seconds
+        self.clock = clock
+        self._next_run = float("-inf")
+
+    def reconcile(self, company: str) -> dict[str, Any] | None:
+        now = self.clock()
+        if not math.isfinite(now):
+            raise ValueError("PR polling 时钟无效")
+        if now < self._next_run:
+            return None
+        self._next_run = now + self.interval_seconds
+        return self.automation.reconcile(company)
+
+
 class PullRequestAutomation:
     """Compose PR reconciliation with strict merge backfill.
 
@@ -389,6 +417,7 @@ class PullRequestAutomation:
 __all__ = [
     "PullRequestAutomation",
     "PullRequestHandle",
+    "PullRequestPoller",
     "PullRequestProvider",
     "PullRequestProviderError",
     "PullRequestService",
