@@ -269,6 +269,18 @@ class PullRequestStore:
             ).fetchall()
             return [self._row(row) for row in rows]
 
+    def merged_pending_backfill(self, company: str) -> list[dict[str, Any]]:
+        _identifier(company, "公司标识")
+        with self.store._db() as db:
+            rows = db.execute(
+                """SELECT p.* FROM rd_pull_requests p
+                JOIN rd_requirements r ON r.id=p.requirement_id
+                WHERE p.company=? AND p.state='merged' AND r.status='READY_FOR_MERGE'
+                ORDER BY p.updated""",
+                (company,),
+            ).fetchall()
+            return [self._row(row) for row in rows]
+
 
 class PullRequestService:
     """Small application service that keeps the outbox and provider call in order."""
@@ -335,7 +347,47 @@ class PullRequestService:
         return outcomes
 
 
+class PullRequestAutomation:
+    """Compose PR reconciliation with strict merge backfill.
+
+    This object is deliberately small: polling and webhook triggers should both
+    call the same reconcile() path instead of implementing separate state logic.
+    """
+
+    def __init__(self, service: PullRequestService, requirements):
+        self.service, self.requirements = service, requirements
+
+    def reconcile(self, company: str) -> dict[str, Any]:
+        pull_requests = self.service.reconcile_open(company)
+        backfill = []
+        for record in self.service.store.merged_pending_backfill(company):
+            req_id = record["requirement_id"]
+            try:
+                verification = self.requirements.archive_verified_merge(company, req_id)
+            except ConflictError as error:
+                backfill.append(
+                    {
+                        "pull_request_id": record["id"],
+                        "requirement_id": req_id,
+                        "archived": False,
+                        "error": str(error),
+                    }
+                )
+                continue
+            backfill.append(
+                {
+                    "pull_request_id": record["id"],
+                    "requirement_id": req_id,
+                    "archived": True,
+                    "error": "",
+                    "head_sha": verification["head_sha"],
+                }
+            )
+        return {"pull_requests": pull_requests, "merge_backfill": backfill}
+
+
 __all__ = [
+    "PullRequestAutomation",
     "PullRequestHandle",
     "PullRequestProvider",
     "PullRequestProviderError",
