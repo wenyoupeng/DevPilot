@@ -159,7 +159,7 @@ def _reconcile_pull_requests(pull_request_poller):
     try:
         pull_request_poller.reconcile(PERSONAL_COMPANY)
     except Exception:
-        logging.getLogger(__name__).error("PR 状态重核对未完成，将在下轮重试")
+        logging.getLogger(__name__).exception("PR 状态重核对未完成，将在下轮重试")
 
 
 def _pull_request_loop(pull_request_poller, stop):
