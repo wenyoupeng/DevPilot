@@ -92,6 +92,12 @@ class FakeProvider:
         self.existing[key] = handle
         return handle
 
+    def get(self, spec: PullRequestSpec, number: str) -> PullRequestHandle:
+        handle = self.existing.get((spec.repository, spec.head_branch))
+        if handle is None or handle.number != number:
+            raise PullRequestProviderError("PR 不存在或暂时不可读")
+        return handle
+
 
 def test_pull_request_intent_is_completed_with_provider_handle(tmp_path):
     store = RdStore(tmp_path / "rd")
@@ -206,3 +212,57 @@ def test_worker_pull_request_failure_pauses_as_retryable_delivery_reconcile(tmp_
     assert record is not None and record["state"] == "open"
     assert record["id"] == pending["id"]
     assert len(provider.calls) == 2
+
+
+def test_reconcile_open_updates_provider_merge_state(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider()
+    service = PullRequestService(PullRequestStore(store), provider)
+    fixture = _spec(task_id)
+    created = service.create_or_reuse(fixture)
+    key = (fixture.repository, fixture.head_branch)
+    provider.existing[key] = PullRequestHandle(
+        number=str(created["number"]),
+        url=str(created["url"]),
+        state="merged",
+        head_sha=fixture.head_sha,
+    )
+
+    outcomes = service.reconcile_open(COMPANY)
+
+    assert outcomes == [
+        {
+            "id": created["id"],
+            "task_id": task_id,
+            "number": created["number"],
+            "state": "merged",
+            "reconciled": True,
+            "error": "",
+        }
+    ]
+    record = PullRequestStore(store).by_task(COMPANY, task_id)
+    assert record is not None and record["state"] == "merged"
+    assert PullRequestStore(store).open_tracked(COMPANY) == []
+
+
+def test_reconcile_open_keeps_open_record_and_error_when_provider_fails(tmp_path):
+    store = RdStore(tmp_path / "rd")
+    task_id = _task(store)
+    provider = FakeProvider()
+    service = PullRequestService(PullRequestStore(store), provider)
+    fixture = _spec(task_id)
+    created = service.create_or_reuse(fixture)
+    provider.existing.clear()
+
+    outcomes = service.reconcile_open(COMPANY)
+
+    assert len(outcomes) == 1
+    assert outcomes[0]["reconciled"] is False
+    assert outcomes[0]["state"] == "open"
+    assert outcomes[0]["error"] == "PR 不存在或暂时不可读"
+    record = PullRequestStore(store).by_task(COMPANY, task_id)
+    assert record is not None
+    assert record["state"] == "open"
+    assert record["number"] == created["number"]
+    assert record["last_error"] == "PR 不存在或暂时不可读"

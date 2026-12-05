@@ -11,7 +11,12 @@ from devpilot.rd.delivery import CheckEvidence, ExecutionIdentity, checks_hash
 from devpilot.rd.docker_host import DockerPolicy
 from devpilot.rd.docker_worker import DockerExecution
 from devpilot.rd.local_worker import LocalWorkspace
-from devpilot.rd.pull_requests import PullRequestHandle, PullRequestSpec, PullRequestStore
+from devpilot.rd.pull_requests import (
+    PullRequestHandle,
+    PullRequestProviderError,
+    PullRequestSpec,
+    PullRequestStore,
+)
 from devpilot.rd.queue import LeaseQueue
 from devpilot.rd.requirement_contract import changed_protected, sanitized_repro
 from devpilot.rd.requirement_qa import RequirementQA, acceptance_items
@@ -45,6 +50,12 @@ class FakePullRequestProvider:
                 head_sha=spec.head_sha,
             )
         return self.existing[key]
+
+    def get(self, spec: PullRequestSpec, number: str) -> PullRequestHandle:
+        handle = self.existing.get((spec.repository, spec.head_branch))
+        if handle is None or handle.number != number:
+            raise PullRequestProviderError("PR 不存在")
+        return handle
 
 
 def git(root: Path, *args: str) -> str:
