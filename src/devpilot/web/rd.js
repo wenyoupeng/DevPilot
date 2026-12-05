@@ -2073,13 +2073,21 @@ function rdIntakePanel(epoch,reload){
  return panel;
 }
 
+function rdChangeField(label,text,preformatted=false){
+ const row=el('div','rd-change-field');
+ row.append(el('strong','',label+'：'));
+ if(preformatted)row.append(el('pre','rd-profile-capabilities',text));
+ else row.append(document.createTextNode(text));
+ return row;
+}
+
 function rdChangeRow(change,reload){
  const proposed=change.proposed||{};
  const bits=rdGroup('div','rd-change-proposed',
-  proposed.positioning?el('p','',el('strong','','定位：'),document.createTextNode(proposed.positioning)):null,
-  proposed.capabilities?el('pre','rd-profile-capabilities',proposed.capabilities):null,
-  proposed.boundaries?el('p','',el('strong','','边界：'),document.createTextNode(proposed.boundaries)):null,
-  proposed.relations?el('p','',el('strong','','衔接：'),document.createTextNode(proposed.relations)):null);
+  proposed.positioning?rdChangeField('定位',proposed.positioning):null,
+  proposed.capabilities?rdChangeField('能做什么',proposed.capabilities,true):null,
+  proposed.boundaries?rdChangeField('不做什么',proposed.boundaries):null,
+  proposed.relations?rdChangeField('项目衔接',proposed.relations):null);
  const decide=action=>async()=>{await api('rd/profile-changes/'+encodeURIComponent(change.id),{action});toast(action==='accept'?'已接受，画像已更新':'已拒绝');await reload();};
  const head=rdGroup('div','rd-profile-head',el('strong','',change.project_name||change.project_id),
   badge(change.source==='requirement'?'需求交付':'直接修复','gray'),

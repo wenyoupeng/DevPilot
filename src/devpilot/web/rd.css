@@ -461,6 +461,8 @@
 .rd-change-row{border:1px solid var(--line,#d0d0d0);border-radius:.75rem;padding:1rem;display:grid;gap:.5rem;}
 .rd-change-proposed{display:grid;gap:.35rem;}
 .rd-change-proposed p{margin:0;}
+.rd-change-field strong{margin-right:.3rem;}
+.rd-change-field pre{margin:.25rem 0 0;white-space:pre-wrap;}
 @media (prefers-reduced-motion:no-preference){
  .rd-tab{transition:background .15s ease;}
 }
