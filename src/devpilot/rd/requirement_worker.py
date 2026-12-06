@@ -194,7 +194,12 @@ class RequirementRoles:
             raise PermissionError("项目授权已失效")
         result = self.infer(claim["company"], prompt, EXECUTION_PLAN_SCHEMA, cancelled)
         try:
-            return validate_executable_plan(result, valid_spec_ids=spec_ids, protected=protected)
+            return validate_executable_plan(
+                result,
+                valid_spec_ids=spec_ids,
+                protected=protected,
+                require_bootstrap=claim["mode"] == "GREENFIELD",
+            )
         except ValueError as error:
             if cancelled():
                 raise PermissionError("项目授权已失效") from None
@@ -205,7 +210,12 @@ class RequirementRoles:
                 + "。重新输出完整执行计划 JSON；顶层只能包含 schema_version、summary、items。"
             )
             repaired = self.infer(claim["company"], repair_prompt, EXECUTION_PLAN_SCHEMA, cancelled)
-            return validate_executable_plan(repaired, valid_spec_ids=spec_ids, protected=protected)
+            return validate_executable_plan(
+                repaired,
+                valid_spec_ids=spec_ids,
+                protected=protected,
+                require_bootstrap=claim["mode"] == "GREENFIELD",
+            )
 
     def product(self, claim: dict[str, Any]) -> dict[str, Any]:
         def cancelled() -> bool:
@@ -381,7 +391,7 @@ class RequirementRoles:
                     order["employee_id"],
                     order["actor"],
                     {
-                        "requirements": self.requirements.public(order),
+                        "requirements": self.requirements.execution_prompt(order),
                         "acceptance": "由独立 QA 对固定提交验收",
                         "overrides": {"rework_limit": 2},
                     },

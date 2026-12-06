@@ -149,7 +149,7 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 
 计划按需求规格 revision 持久化到 `rd_execution_plans` / `rd_execution_plan_items`，内容 hash 幂等；同一 revision 不允许被不同计划覆盖，因为 spec 一旦确认，执行结构也必须可回放。
 
-第二小步已把规格确认后的固定工单生成改为 **plan-driven serial lowering**：产品负责人输出 spec 后，独立执行 Planner 只根据公开 spec、验收编号/公开期望、仓库摘要和保护路径生成 DAG，不能看到隐藏输入或判分规则；本地合同要求所有 SPEC-ID 都被覆盖，且当前可执行计划只允许 implementation/documentation。随后调度器按拓扑顺序把 DAG 降低为串行工单链：这仍然不是并行执行，但每个工单都有 `plan_item_key`、executor、明确依赖和按子任务裁剪的 holdout 验收；串行链最后一棒重新跑完整验收，避免后续修改让前面子任务的验收悄悄失效。Planner 推理失败时不静默伪成功，而是显式记录 `legacy-fallback` 和错误，退回原有固定链路保证可用性。面试表达：这是 **plan-driven scheduling + serial lowering + explicit graceful degradation**；并行派发必须等 merge arbitration 就位后再开放。
+第二小步已把规格确认后的固定工单生成改为 **plan-driven serial lowering**：产品负责人输出 spec 后，独立执行 Planner 只根据公开 spec、验收编号/公开期望、仓库摘要和保护路径生成 DAG，不能看到隐藏输入或判分规则；本地合同要求所有 SPEC-ID 都被覆盖，且当前可执行计划只允许 implementation/documentation。随后调度器按拓扑顺序把 DAG 降低为串行工单链：这仍然不是并行执行，但每个工单都有 `plan_item_key`、executor、明确依赖和按子任务裁剪的 holdout 验收；研发任务 prompt 会追加当前子任务目标、写入范围和主要验收，避免每个子任务都只看到整份规格后重复实现。串行链最后一棒重新跑完整验收，避免后续修改让前面子任务的验收悄悄失效。GREENFIELD 计划仍强制以 bootstrap 开始，动态规划不能绕过项目骨架质量门。当前 `write_scope` 是调度与合并合同，不是文件系统沙箱；真正并行前还必须接上合并仲裁和范围执行 enforcement。Planner 推理失败时不静默伪成功，而是显式记录 `legacy-fallback` 和错误，退回原有固定链路保证可用性。面试表达：这是 **plan-driven scheduling + serial lowering + explicit graceful degradation**；并行派发必须等 merge arbitration 就位后再开放。
 
 ## 9. 验证方式
 

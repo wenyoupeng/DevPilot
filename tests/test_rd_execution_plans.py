@@ -5,6 +5,7 @@ import pytest
 from devpilot.rd.execution_plans import (
     parallelism_width,
     topological_order,
+    validate_executable_plan,
     validate_execution_plan,
 )
 from devpilot.rd.requirement_worker import RequirementRoles
@@ -268,3 +269,12 @@ def test_planner_failure_falls_back_to_explicit_legacy_plan(tmp_path):
     assert execution_plan["planner"] == "legacy-fallback"
     assert "规划器输出不可用" in execution_plan["error"]
     assert [entry["key"] for entry in execution_plan["items"]] == ["feature"]
+
+
+def test_greenfield_executable_plan_must_start_with_bootstrap():
+    with pytest.raises(ValueError, match="bootstrap"):
+        validate_executable_plan(
+            plan([item("feature", acceptance=["SPEC-01"])]),
+            valid_spec_ids={"SPEC-01"},
+            require_bootstrap=True,
+        )
