@@ -495,3 +495,9 @@
 .rd-memory-task .badge{font-size:10px;padding:2px 7px}
 .rd-memory-boundaries{margin-top:14px;padding:11px 12px;border:1px dashed var(--line);border-radius:7px;background:#F7F3E8}
 .rd-memory-boundaries ul{margin:6px 0 0;padding-left:18px;font-size:11px;line-height:1.65;color:var(--muted)}
+
+.rd-memory-review{border:1px solid var(--line);border-radius:.9rem;padding:1rem;display:grid;gap:.8rem;background:var(--paper);margin-bottom:1rem;}
+.rd-memory-review h4,.rd-memory-review p{margin:0;}
+.rd-memory-candidate{border:1px solid var(--line);border-radius:.7rem;padding:.8rem;display:grid;gap:.45rem;background:var(--panel);}
+.rd-memory-candidate-head{display:flex;justify-content:space-between;gap:.6rem;align-items:center;}
+.rd-memory-candidate-text{margin:0;white-space:pre-wrap;font:inherit;line-height:1.55;}

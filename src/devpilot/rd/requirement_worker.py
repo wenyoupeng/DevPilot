@@ -13,6 +13,7 @@ from devpilot.ai.jobs import Jobs
 from devpilot.ai.providers import InferenceError
 from devpilot.config import data_path
 
+from .memory_consolidation import MemoryConsolidator
 from .profiles import PROFILE_FIELDS, ProfileStore, profile_fields
 from .requirement_git import RequirementGit
 from .requirements import RequirementStore
@@ -340,6 +341,10 @@ class RequirementRoles:
             self.generate_changes(company)
         except Exception:
             LOG.exception("画像变更草稿生成环节异常")
+        try:
+            MemoryConsolidator(self.requirements.store, self.infer).consolidate(company)
+        except Exception:
+            LOG.exception("记忆候选提炼环节异常")
 
     def generate_changes(self, company: str) -> None:
         profiles = ProfileStore(self.requirements)

@@ -128,14 +128,16 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 | 层 | 当前权威来源 | 语义 | 不能做什么 |
 | --- | --- | --- | --- |
 | episodic | 当前工单、QA 复现、负责人/工具审批反馈、固定检查返工信号 | 描述本次任务或运行中发生过什么 | 不能升格为长期事实，不能覆盖当前验收条件 |
-| semantic | 员工 `memory` 中人工维护的稳定事实 | 描述项目或环境相对稳定的知识 | 不能当作权限授予，也不能替代实时授权检查 |
-| procedural | 员工 `prompt` 中人工维护的方法约束 | 描述应该怎样开展这类工作 | 不能覆盖平台安全边界、Tool Gateway 或当前需求 |
+| semantic | 员工 `memory` 中人工维护的稳定事实，以及人工接受的 semantic 记忆条目 | 描述项目或环境相对稳定的知识 | 不能当作权限授予，也不能替代实时授权检查 |
+| procedural | 员工 `prompt` 中人工维护的方法约束，以及人工接受的 procedural 记忆条目 | 描述应该怎样开展这类工作 | 不能覆盖平台安全边界、Tool Gateway 或当前需求 |
 
 `MemoryItem` 要求每条记忆都有类型化 layer、内容和 source provenance。`render_memory_context()` 用固定顺序和每层独立字符预算渲染提示词；超长条目显式标记截断，放不下的条目显式记录数量，不允许静默丢上下文。合同文本还明确说明：记忆只是上下文，不是授权。这样可以防止“某次审批过 git”被模型误解成“以后永远可以执行 git”。
 
 第一小步只把研发执行 prompt 中已经存在的内容显式分层，并保留人工维护来源标记。第二小步新增 `src/devpilot/rd/memory_projection.py`：员工详情接口把 rd_events、rd_artifacts、rd_human_tasks、知识草稿状态、PR 状态、员工 memory/prompt、固定检查和已发布 workflow 投影成三层 memory 来源。投影是 read model，不复制或改写权威数据；页面新增「记忆」标签，明确显示每类来源的数量、用途和尚未接入的边界。这样能防止控制面把“已有证据”“已审核知识”和“已注入执行”混为一谈。
 
-目前仍没有自动提炼经验，也还没有把 Skills/workflow 注入执行环境。后续晋升链路会把 rd_events/artifacts 作为 episodic 权威来源，把审核后的知识作为 semantic 候选，把审核后的 workflow/skill 作为 procedural 候选。面试表达：这是 **layered memory contract + provenance-aware prompt compilation + memory source projection + budgeted context rendering**，不是聊天记录拼接。
+第三小步新增 `src/devpilot/rd/memory_consolidation.py`：后台维护循环扫描已成功完成的研发任务，把需求、验收、节点结果、人工反馈摘要和产物类型作为 episodic 证据交给记忆整理器。模型只生成候选；本地 write gate 会校验层类型、长度、敏感信息、重复内容和来源引用，然后写入 `rd_memory_items` 的 pending 状态。员工详情「记忆」页由人接受或拒绝；只有 accepted 条目会在后续研发执行 prompt 中按层注入，且可再次撤销。拒绝、pending 或 revoked 条目都不会静默改写手工 memory/prompt。
+
+这条链路把“提炼”和“写入”分离：模型负责理解和总结，控制面负责校验、去重、审计和人工门禁。失败提炼记录在 `rd_memory_extractions`，最多重试 3 次，避免 silent failure 或无限重试。Skills/workflow 仍未注入执行环境，已发布流程目前只在 procedural 来源投影中可见。面试表达：这是 **layered memory contract + provenance-aware prompt compilation + memory consolidation pipeline + human-reviewed memory write gate**，不是聊天记录拼接，也不是 autonomous memory agent。
 
 ## 8. 验证方式
 
@@ -160,10 +162,13 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 - `test_runtime_profiles_make_execution_boundaries_explicit`：研发、AI 推理和浏览器员工分别声明自己的 RuntimeProfile，防止把不同执行语义混为一谈；
 - `test_render_memory_context_budget_is_explicit_and_deterministic`：memory 每层独立预算，截断和省略必须显式可见；
 - `test_rd_execute_prompt_separates_episodic_semantic_and_procedural_memory`：研发执行 prompt 明确区分三类记忆及其来源，不再混写为一段“记忆”；
-- `test_memory_projection_maps_authoritative_sources_without_copying_memory`：memory 来源投影只读权威数据，并明确区分已注入、审核中和尚未接入执行。
+- `test_memory_projection_maps_authoritative_sources_without_copying_memory`：memory 来源投影只读权威数据，并明确区分已注入、审核中和尚未接入执行；
+- `test_consolidation_creates_pending_review_gated_candidates_once`：完成任务只生成 pending 记忆候选，去重且不会重复提炼；
+- `test_memory_candidate_acceptance_is_durable_and_deduplicated`：人工接受后才进入 accepted memory，重复内容不会形成多条长期记忆；
+- `test_rd_execute_prompt_includes_only_accepted_memory_items`：执行 prompt 只注入 accepted memory，pending/rejected/revoked 不会影响 Agent。
 
 ## 9. 面试表达
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic 是人工维护事实，procedural 是方法约束；渲染时保留 source provenance 和独立预算，明确记忆不是授权。控制面还把事件、产物、人工反馈、知识草稿和已发布流程投影成三层记忆来源，使“证据存在”和“已经注入执行”不混淆。
+> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic/procedural 是人工维护或人工审核后的长期记忆；渲染时保留 source provenance 和独立预算，明确记忆不是授权。控制面把事件、产物、人工反馈、知识草稿和已发布流程投影成三层记忆来源，并把任务证据提炼为待审核候选，人工接受后才注入执行，使“证据存在”“候选生成”和“已经注入执行”不混淆。

@@ -833,3 +833,49 @@ async def test_verification_runs_hide_scenario_details(rd_app, monkeypatch):
 
         await login(browser, "rd_member")
         assert (await browser.get(RD + "verification-runs", headers=headers)).status_code == 403
+
+
+@pytest.mark.anyio
+async def test_memory_candidates_are_reviewed_through_employee_route(rd_app):
+    web, _, _, project_id = rd_app
+    store = RdStore(os.environ["KB_RD_ROOT"])
+    employee = store.save_employee(PERSONAL, project_id, "rd_owner", {})
+    task = store.create_task(
+        PERSONAL,
+        employee["id"],
+        "rd_owner",
+        {"requirements": "提炼记忆", "acceptance": "候选进入人工审核"},
+    )
+    candidate = store.create_memory_candidate(
+        PERSONAL,
+        employee["id"],
+        task["id"],
+        "semantic",
+        "项目只通过 SSH 交付",
+        [{"type": "task", "id": task["id"]}],
+    )
+    async with client(web) as browser:
+        headers = await login(browser, "rd_owner")
+        detail = (await browser.get(RD + "employees/" + employee["id"])).json()
+        assert detail["memory"]["candidates"][0]["id"] == candidate["id"]
+        assert detail["memory"]["semantic"]["sources"][1]["count"] == 0
+        response = await browser.post(
+            RD + "employees/" + employee["id"] + "/memory-candidates/" + candidate["id"],
+            headers=headers,
+            json={"action": "accept"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["candidate"]["status"] == "accepted"
+        detail = (await browser.get(RD + "employees/" + employee["id"])).json()
+        assert detail["memory"]["candidates"] == []
+        assert detail["memory"]["semantic"]["sources"][1]["count"] == 1
+        assert detail["memory"]["accepted_items"][0]["id"] == candidate["id"]
+        response = await browser.post(
+            RD + "employees/" + employee["id"] + "/memory-candidates/" + candidate["id"],
+            headers=headers,
+            json={"action": "revoke"},
+        )
+        assert response.status_code == 200, response.text
+        detail = (await browser.get(RD + "employees/" + employee["id"])).json()
+        assert detail["memory"]["accepted_items"] == []
+        assert detail["memory"]["semantic"]["sources"][1]["count"] == 0

@@ -30,7 +30,10 @@ def _counted_source(
 
 
 def employee_memory_projection(
-    employee: dict[str, Any], stats: dict[str, Any], workflows: list[dict[str, Any]]
+    employee: dict[str, Any],
+    stats: dict[str, Any],
+    workflows: list[dict[str, Any]],
+    accepted_memory: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Project existing stores into the three memory layers without duplicating them."""
     memory_text = str(employee.get("memory") or "").strip()
@@ -40,6 +43,9 @@ def employee_memory_projection(
     knowledge_submitted = int(knowledge_counts.get("succeeded") or 0)
     pull_request_counts = stats.get("pull_request_counts") or {}
     recent_tasks = stats.get("recent_tasks") or []
+    accepted_memory = accepted_memory or []
+    accepted_semantic = [item for item in accepted_memory if item.get("layer") == "semantic"]
+    accepted_procedural = [item for item in accepted_memory if item.get("layer") == "procedural"]
 
     episodic_sources = [
         _counted_source(
@@ -88,6 +94,13 @@ def employee_memory_projection(
             "usage": "执行时作为 semantic memory 注入；仍需人工维护",
         },
         _counted_source(
+            "accepted_semantic_memory",
+            "已审核 semantic 记忆",
+            len(accepted_semantic),
+            authority="human_reviewed",
+            usage="人工接受后注入研发执行；仍不是授权",
+        ),
+        _counted_source(
             "knowledge_drafts",
             "研发经验知识草稿",
             knowledge_submitted,
@@ -115,6 +128,13 @@ def employee_memory_projection(
             "authority": "manual",
             "usage": "执行时作为 procedural memory 注入；不能授权工具或绕过门禁",
         },
+        _counted_source(
+            "accepted_procedural_memory",
+            "已审核 procedural 记忆",
+            len(accepted_procedural),
+            authority="human_reviewed",
+            usage="人工接受后作为方法约束注入；不能覆盖门禁",
+        ),
         _counted_source(
             "check_commands",
             "固定检查命令",
@@ -152,6 +172,6 @@ def employee_memory_projection(
         "boundaries": [
             "episodic 证据只描述本次运行，不会自动改写长期记忆。",
             "长期记忆只是上下文，不是授权；工具和交付仍由平台门禁判断。",
-            "知识草稿与已发布流程目前只完成来源投影，尚未实现自动提炼和执行注入。",
+            "记忆候选必须人工接受后才会注入执行；知识草稿与已发布流程仍只完成来源投影。",
         ],
     }

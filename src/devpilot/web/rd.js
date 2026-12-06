@@ -678,6 +678,36 @@ function rdMemoryLayer(key,memory){
  return section;
 }
 
+function rdMemoryCandidateCard(candidate,epoch){
+ const employeeId=rdEmployeeId(rdState.employeeDetail||{});
+ const decide=action=>async()=>{
+  await api('rd/employees/'+encodeURIComponent(employeeId)+'/memory-candidates/'+encodeURIComponent(candidate.id),{action});
+  toast(action==='accept'?'已接受，记忆将在后续任务中注入':'已拒绝该记忆候选');
+  await rdLoadEmployee(rdState.employeeDetail,epoch);
+ };
+ const layer=candidate.layer==='semantic'?'semantic · 稳定事实':'procedural · 做事方法';
+ const head=rdGroup('div','rd-memory-candidate-head',el('strong','',layer),badge('待审核','warn'));
+ const meta=el('small','muted',timeText(candidate.created)+' · 来源任务 '+(candidate.task_requirements||candidate.task_id||'未记录'));
+ const evidence=el('small','muted','证据引用 '+(Array.isArray(candidate.evidence)?candidate.evidence.length:0)+' 条；接受后才会进入长期记忆。');
+ return rdGroup('div','rd-memory-candidate',head,el('pre','rd-memory-candidate-text',candidate.text||''),meta,evidence,
+  rdGroup('div','actions',button('接受',decide('accept'),'primary'),button('拒绝',decide('reject'),'secondary')));
+}
+
+function rdAcceptedMemoryCard(item,epoch){
+ const employeeId=rdEmployeeId(rdState.employeeDetail||{});
+ const revoke=async()=>{
+  await api('rd/employees/'+encodeURIComponent(employeeId)+'/memory-candidates/'+encodeURIComponent(item.id),{action:'revoke'});
+  toast('已撤销，后续任务不会再注入该记忆');
+  await rdLoadEmployee(rdState.employeeDetail,epoch);
+ };
+ const layer=item.layer==='semantic'?'semantic · 稳定事实':'procedural · 做事方法';
+ return rdGroup('div','rd-memory-candidate accepted',
+  rdGroup('div','rd-memory-candidate-head',el('strong','',layer),badge('已接受','board')),
+  el('pre','rd-memory-candidate-text',item.text||''),
+  el('small','muted','接受于 '+timeText(item.updated)+'；撤销后立即停止注入后续任务。'),
+  rdGroup('div','actions',button('撤销',revoke,'secondary')));
+}
+
 function rdRenderMemoryPane(){
  const d=rdState?.drawer;if(!d||d.kind!=='employee'||!d.panes.memory)return;
  const pane=d.panes.memory,memory=rdState.employeeMemory;
@@ -685,7 +715,22 @@ function rdRenderMemoryPane(){
  if(!memory){pane.append(el('p','empty','该员工暂无可展示的记忆来源。'));return;}
  const banner=el('div','rd-banner info rd-memory-banner');
  banner.append(el('strong','rd-banner-title','记忆只是上下文，不是授权'),el('p','rd-banner-line muted','episodic 记录本次任务，semantic 保存稳定事实，procedural 保存做事方法；长期记忆不会绕过工具、交付或合并门禁。'));
- pane.append(banner,rdMemoryLayer('episodic',memory),rdMemoryLayer('semantic',memory),rdMemoryLayer('procedural',memory));
+ pane.append(banner);
+ const candidates=Array.isArray(memory.candidates)?memory.candidates:[];
+ if(candidates.length){
+  const review=el('section','rd-memory-review');
+  review.append(el('h4','','待审核记忆候选'),el('p','muted','这些候选来自已完成任务的 episodic 证据；接受前不会注入执行。'));
+  for(const candidate of candidates)review.append(rdMemoryCandidateCard(candidate,rdEpoch));
+  pane.append(review);
+ }
+ const accepted=Array.isArray(memory.accepted_items)?memory.accepted_items:[];
+ if(accepted.length){
+  const acceptedBox=el('section','rd-memory-review accepted-memory');
+  acceptedBox.append(el('h4','','已接受长期记忆'),el('p','muted','这些条目会注入后续研发执行，但仍只是上下文，不是授权。'));
+  for(const item of accepted)acceptedBox.append(rdAcceptedMemoryCard(item,rdEpoch));
+  pane.append(acceptedBox);
+ }
+ pane.append(rdMemoryLayer('episodic',memory),rdMemoryLayer('semantic',memory),rdMemoryLayer('procedural',memory));
  const boundaries=Array.isArray(memory.boundaries)?memory.boundaries:[];
  if(boundaries.length){
   const box=el('section','rd-memory-boundaries'),list=el('ul');

@@ -17,7 +17,7 @@ from devpilot.rd.pull_requests import (
     PullRequestSpec,
     PullRequestStore,
 )
-from devpilot.rd.storage import ConflictError, RdStore
+from devpilot.rd.storage import SCHEMA_VERSION, ConflictError, RdStore
 from devpilot.rd.worker import NodePause
 
 COMPANY = "personal"
@@ -194,7 +194,7 @@ def test_pull_request_schema_is_additive_for_existing_databases(tmp_path):
     with sqlite3.connect(store.path) as check:
         version = check.execute("PRAGMA user_version").fetchone()[0]
         columns = {row[1] for row in check.execute("PRAGMA table_info(rd_pull_requests)")}
-    assert version == 10
+    assert version == SCHEMA_VERSION
     assert {"task_id", "provider", "head_branch", "state", "last_error"} <= columns
     with sqlite3.connect(store.path) as check:
         event_columns = {

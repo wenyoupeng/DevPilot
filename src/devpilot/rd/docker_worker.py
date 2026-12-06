@@ -706,6 +706,28 @@ class DockerExecution:
                     "employee.prompt/manual",
                 )
             )
+        employee_id = str(task.get("employee_id") or "")
+        if employee_id and hasattr(self.store, "accepted_memory_items"):
+            for memory in self.store.accepted_memory_items(
+                task["company"], employee_id, "semantic", limit=5
+            ):
+                items.append(
+                    MemoryItem(
+                        MemoryLayer.SEMANTIC,
+                        memory["text"],
+                        "memory_item/" + memory["id"] + "/accepted",
+                    )
+                )
+            for memory in self.store.accepted_memory_items(
+                task["company"], employee_id, "procedural", limit=5
+            ):
+                items.append(
+                    MemoryItem(
+                        MemoryLayer.PROCEDURAL,
+                        memory["text"],
+                        "memory_item/" + memory["id"] + "/accepted",
+                    )
+                )
         if review and str(review.get("feedback") or "").strip():
             items.append(
                 MemoryItem(
