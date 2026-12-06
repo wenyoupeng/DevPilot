@@ -48,7 +48,7 @@ NODE_STATUSES = {
 }
 
 TASK_STATUSES = NODE_STATUSES
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 EMPLOYEE_FIELDS = (
     "project_id",
@@ -257,6 +257,7 @@ class RdStore:
                 self._migrate_v9,
                 self._migrate_v10,
                 self._migrate_v11,
+                self._migrate_v12,
             )
             for step, migration in enumerate(steps, start=1):
                 if version < step:
@@ -593,6 +594,45 @@ class RdStore:
         )"""
         )
         db.execute("PRAGMA user_version=11")
+
+    def _migrate_v12(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS rd_execution_plans (
+            id TEXT PRIMARY KEY,
+            company TEXT NOT NULL,
+            req_id TEXT NOT NULL REFERENCES rd_requirements(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            planner TEXT NOT NULL,
+            plan_json TEXT NOT NULL,
+            plan_hash TEXT NOT NULL,
+            error TEXT NOT NULL DEFAULT '',
+            created REAL NOT NULL,
+            updated REAL NOT NULL,
+            UNIQUE(req_id, revision)
+        )"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS rd_execution_plan_items (
+            id TEXT PRIMARY KEY,
+            plan_id TEXT NOT NULL REFERENCES rd_execution_plans(id) ON DELETE CASCADE,
+            item_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            objective TEXT NOT NULL,
+            executor TEXT NOT NULL,
+            depends_json TEXT NOT NULL,
+            write_scope_json TEXT NOT NULL,
+            acceptance_json TEXT NOT NULL,
+            ordinal INTEGER NOT NULL,
+            UNIQUE(plan_id, item_key)
+        )"""
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS rd_execution_plans_req ON rd_execution_plans(company, req_id, revision)"
+        )
+        db.execute("PRAGMA user_version=12")
 
     # ---------- validation and serialization ----------
 

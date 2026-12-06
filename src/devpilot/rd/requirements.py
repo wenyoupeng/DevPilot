@@ -15,6 +15,14 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import requirement_contract as contract
+from .execution_plans import (
+    canonical_plan_json,
+    execution_plan_hash,
+    legacy_execution_plan,
+    parallelism_width,
+    topological_order,
+    validate_execution_plan,
+)
 from .storage import ConflictError, RdStore, _identifier, _json, _loads, _text
 
 TERMINAL = ("ARCHIVED", "EXPIRED", "CANCELED")
@@ -301,6 +309,17 @@ class RequirementStore:
                 )
             ]
 
+    def _execution_plan_detail(
+        self, db: sqlite3.Connection, company: str, req_id: str, revision: int
+    ) -> dict[str, Any] | None:
+        row = db.execute(
+            "SELECT * FROM rd_execution_plans WHERE company=? AND req_id=? AND revision=?",
+            (company, req_id, revision),
+        ).fetchone()
+        if row is None:
+            return None
+        return self._execution_plan_from_row(db, row)
+
     def detail(self, company: str, req_id: str) -> dict[str, Any]:
         with self.store._db() as db:
             row = self._req(db, company, req_id)
@@ -344,6 +363,9 @@ class RequirementStore:
                 }
                 for order in orders
             ]
+            result["execution_plan"] = self._execution_plan_detail(
+                db, company, req_id, row["revision"]
+            )
             result["reports"] = [
                 dict(report)
                 for report in db.execute(
@@ -477,6 +499,158 @@ class RequirementStore:
                     self._publish(db, self._req(db, company, req_id), cases, "", [])
         return self.detail(company, req_id)
 
+    def _save_execution_plan_tx(
+        self,
+        db: sqlite3.Connection,
+        company: str,
+        req_id: str,
+        revision: int,
+        plan: dict[str, Any],
+        *,
+        planner: str,
+    ) -> dict[str, Any]:
+        digest = execution_plan_hash(plan)
+        existing = db.execute(
+            "SELECT * FROM rd_execution_plans WHERE req_id=? AND revision=?",
+            (req_id, revision),
+        ).fetchone()
+        now = self.clock()
+        if existing is not None:
+            if existing["company"] != company:
+                raise KeyError(req_id)
+            if existing["plan_hash"] != digest:
+                raise ConflictError("同一规格修订的执行计划不可变")
+            return self._execution_plan_from_row(db, existing)
+        plan_id = secrets.token_hex(16)
+        db.execute(
+            """INSERT INTO rd_execution_plans
+            (id,company,req_id,revision,status,planner,plan_json,plan_hash,created,updated)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (
+                plan_id,
+                company,
+                req_id,
+                revision,
+                "active",
+                planner,
+                canonical_plan_json(plan),
+                digest,
+                now,
+                now,
+            ),
+        )
+        order = topological_order(plan)
+        positions = {key: index for index, key in enumerate(order)}
+        for item in plan["items"]:
+            db.execute(
+                """INSERT INTO rd_execution_plan_items
+                (id,plan_id,item_key,title,objective,executor,depends_json,write_scope_json,acceptance_json,ordinal)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    secrets.token_hex(16),
+                    plan_id,
+                    item["key"],
+                    item["title"],
+                    item["objective"],
+                    item["executor"],
+                    _json(item["depends_on"]),
+                    _json(item["write_scope"]),
+                    _json(item["acceptance"]),
+                    positions[item["key"]],
+                ),
+            )
+        row = db.execute("SELECT * FROM rd_execution_plans WHERE id=?", (plan_id,)).fetchone()
+        return self._execution_plan_from_row(db, row)
+
+    def save_execution_plan(
+        self,
+        company: str,
+        req_id: str,
+        revision: int,
+        value: dict[str, Any],
+        *,
+        planner: str = "execution-planner",
+        valid_spec_ids: set[str] | None = None,
+        protected: list[str] | None = None,
+    ) -> dict[str, Any]:
+        planner = _text(planner, "规划器", limit=80)
+        plan = validate_execution_plan(value, valid_spec_ids=valid_spec_ids, protected=protected)
+        with self.store._tx() as db:
+            row = self._req(db, company, req_id)
+            if revision != row["revision"]:
+                raise ConflictError("执行计划必须绑定当前规格修订")
+            return self._save_execution_plan_tx(
+                db, company, req_id, revision, plan, planner=planner
+            )
+
+    def _execution_plan_from_row(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+        items = [
+            {
+                "id": item["id"],
+                "key": item["item_key"],
+                "title": item["title"],
+                "objective": item["objective"],
+                "executor": item["executor"],
+                "depends_on": _loads(item["depends_json"], []),
+                "write_scope": _loads(item["write_scope_json"], []),
+                "acceptance": _loads(item["acceptance_json"], []),
+                "ordinal": item["ordinal"],
+            }
+            for item in db.execute(
+                "SELECT * FROM rd_execution_plan_items WHERE plan_id=? ORDER BY ordinal,item_key",
+                (row["id"],),
+            )
+        ]
+        plan = {
+            "schema_version": 1,
+            "summary": _loads(row["plan_json"], {}).get("summary", ""),
+            "items": [
+                {
+                    key: item[key]
+                    for key in (
+                        "key",
+                        "title",
+                        "objective",
+                        "executor",
+                        "depends_on",
+                        "write_scope",
+                        "acceptance",
+                    )
+                }
+                for item in sorted(items, key=lambda entry: entry["ordinal"])
+            ],
+        }
+        return {
+            "id": row["id"],
+            "req_id": row["req_id"],
+            "revision": row["revision"],
+            "status": row["status"],
+            "planner": row["planner"],
+            "hash": row["plan_hash"],
+            "error": row["error"],
+            "created": row["created"],
+            "updated": row["updated"],
+            "summary": plan["summary"],
+            "items": items,
+            "topological_order": topological_order(plan),
+            "parallelism_width": parallelism_width(plan),
+        }
+
+    def execution_plan(
+        self, company: str, req_id: str, revision: int | None = None
+    ) -> dict[str, Any] | None:
+        sql = "SELECT * FROM rd_execution_plans WHERE company=? AND req_id=?"
+        params: list[Any] = [company, req_id]
+        if revision is not None:
+            sql += " AND revision=?"
+            params.append(revision)
+        sql += " ORDER BY revision DESC LIMIT 1"
+        with self.store._db() as db:
+            row = db.execute(sql, params).fetchone()
+            if row is None:
+                return None
+            return self._execution_plan_from_row(db, row)
+
     def _publish(
         self,
         db: sqlite3.Connection,
@@ -525,6 +699,16 @@ class RequirementStore:
                 ),
             )
             dependency = order_id
+        spec_ids = [case["spec_id"] for case in cases]
+        plan = legacy_execution_plan(row["mode"], spec_ids)
+        self._save_execution_plan_tx(
+            db,
+            row["company"],
+            row["id"],
+            revision,
+            plan,
+            planner="legacy-fixed-workflow",
+        )
         db.execute(
             """UPDATE rd_requirements SET revision=?,manifest=?,status='SPEC_APPROVED',deadline=NULL,
             inputs='{}',pm_token=NULL,pm_until=NULL,pm_failures=0,reason='',updated=? WHERE id=?""",
