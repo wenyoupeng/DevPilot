@@ -139,7 +139,17 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 
 这条链路把“提炼”和“写入”分离：模型负责理解和总结，控制面负责校验、去重、审计和人工门禁。失败提炼记录在 `rd_memory_extractions`，最多重试 3 次，避免 silent failure 或无限重试。Skills/workflow 仍未注入执行环境，已发布流程目前只在 procedural 来源投影中可见。面试表达：这是 **layered memory contract + provenance-aware prompt compilation + memory consolidation pipeline + human-reviewed memory write gate**，不是聊天记录拼接，也不是 autonomous memory agent。
 
-## 8. 验证方式
+## 8. 多 Agent 执行计划合同（P2-1 第一刀）
+
+代码位置：`src/devpilot/rd/execution_plans.py`、`src/devpilot/rd/requirements.py` 和 `tests/test_rd_execution_plans.py`。
+
+多 Agent 的第一步不是让更多模型同时写代码，而是把“怎么拆任务”变成可校验、可审计的 durable contract。执行计划是一个有向无环图（DAG）：每个子任务必须声明 key、标题、目标、执行角色、依赖、写入范围和验收 SPEC-ID。当前执行角色分为 `implementation`、`verification`、`documentation`、`research`；计划文本只是资料，不直接授权任何工具或交付动作。
+
+本地 write gate 会拒绝这些计划：未知字段、重复 key、未知依赖、自依赖或依赖环、未知 SPEC-ID、覆盖保护路径，以及可并行写入但未声明或重叠 `write_scope` 的子任务。空 `write_scope` 表示该串行/兼容计划尚未提供精细写入边界，不表示拥有额外权限；一旦两个写入子任务可以并行，就必须给出互不重叠的范围。这样 Planner 可以提出拆分，但控制面仍决定计划是否安全。
+
+计划按需求规格 revision 持久化到 `rd_execution_plans` / `rd_execution_plan_items`，内容 hash 幂等；同一 revision 不允许被不同计划覆盖，因为 spec 一旦确认，执行结构也必须可回放。当前兼容行为是：`_publish()` 仍创建原来的 BOOTSTRAP/FEATURE 固定工单，同时把这条固定链路投影为执行计划。它还不改变研发派发顺序，也不代表已经实现真实并行执行；这是先把控制面合同和数据模型立起来，后续再把 Planner 推理、DAG 派发和 merge arbitration 接上去。面试表达：这是 **plan-execute separation + validated DAG contract + immutable plan revision**，不是把“请拆任务”的自然语言直接当系统状态。
+
+## 9. 验证方式
 
 完整回归中必须包含共享契约、checkpoint 与有界工具调用测试。聚焦验证命令：
 
@@ -165,10 +175,13 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 - `test_memory_projection_maps_authoritative_sources_without_copying_memory`：memory 来源投影只读权威数据，并明确区分已注入、审核中和尚未接入执行；
 - `test_consolidation_creates_pending_review_gated_candidates_once`：完成任务只生成 pending 记忆候选，去重且不会重复提炼；
 - `test_memory_candidate_acceptance_is_durable_and_deduplicated`：人工接受后才进入 accepted memory，重复内容不会形成多条长期记忆；
-- `test_rd_execute_prompt_includes_only_accepted_memory_items`：执行 prompt 只注入 accepted memory，pending/rejected/revoked 不会影响 Agent。
+- `test_rd_execute_prompt_includes_only_accepted_memory_items`：执行 prompt 只注入 accepted memory，pending/rejected/revoked 不会影响 Agent；
+- `test_execution_plan_accepts_parallel_dag_with_disjoint_write_scopes`：执行计划 DAG 支持无冲突并行分支并计算拓扑顺序和并行宽度；
+- `test_execution_plan_rejects_unsafe_or_invalid_dags`：依赖环、未知验收、缺失/重叠写入范围都会被 fail-closed 拒绝；
+- `test_execution_plan_is_durable_idempotent_and_immutable_per_revision`：执行计划按规格 revision 持久化、幂等且不可变。
 
-## 9. 面试表达
+## 10. 面试表达
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic/procedural 是人工维护或人工审核后的长期记忆；渲染时保留 source provenance 和独立预算，明确记忆不是授权。控制面把事件、产物、人工反馈、知识草稿和已发布流程投影成三层记忆来源，并把任务证据提炼为待审核候选，人工接受后才注入执行，使“证据存在”“候选生成”和“已经注入执行”不混淆。
+> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic/procedural 是人工维护或人工审核后的长期记忆；渲染时保留 source provenance 和独立预算，明确记忆不是授权。控制面把事件、产物、人工反馈、知识草稿和已发布流程投影成三层记忆来源，并把任务证据提炼为待审核候选，人工接受后才注入执行，使“证据存在”“候选生成”和“已经注入执行”不混淆。多 Agent 规划采用 plan-execute separation：Planner 只能提出经验证的子任务 DAG，控制面校验依赖、验收映射和并行写入边界后按规格 revision 持久化，后续执行与合并在同一合同上展开。
