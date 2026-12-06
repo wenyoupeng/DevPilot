@@ -147,7 +147,9 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 
 本地 write gate 会拒绝这些计划：未知字段、重复 key、未知依赖、自依赖或依赖环、未知 SPEC-ID、覆盖保护路径，以及可并行写入但未声明或重叠 `write_scope` 的子任务。空 `write_scope` 表示该串行/兼容计划尚未提供精细写入边界，不表示拥有额外权限；一旦两个写入子任务可以并行，就必须给出互不重叠的范围。这样 Planner 可以提出拆分，但控制面仍决定计划是否安全。
 
-计划按需求规格 revision 持久化到 `rd_execution_plans` / `rd_execution_plan_items`，内容 hash 幂等；同一 revision 不允许被不同计划覆盖，因为 spec 一旦确认，执行结构也必须可回放。当前兼容行为是：`_publish()` 仍创建原来的 BOOTSTRAP/FEATURE 固定工单，同时把这条固定链路投影为执行计划。它还不改变研发派发顺序，也不代表已经实现真实并行执行；这是先把控制面合同和数据模型立起来，后续再把 Planner 推理、DAG 派发和 merge arbitration 接上去。面试表达：这是 **plan-execute separation + validated DAG contract + immutable plan revision**，不是把“请拆任务”的自然语言直接当系统状态。
+计划按需求规格 revision 持久化到 `rd_execution_plans` / `rd_execution_plan_items`，内容 hash 幂等；同一 revision 不允许被不同计划覆盖，因为 spec 一旦确认，执行结构也必须可回放。
+
+第二小步已把规格确认后的固定工单生成改为 **plan-driven serial lowering**：产品负责人输出 spec 后，独立执行 Planner 只根据公开 spec、验收编号/公开期望、仓库摘要和保护路径生成 DAG，不能看到隐藏输入或判分规则；本地合同要求所有 SPEC-ID 都被覆盖，且当前可执行计划只允许 implementation/documentation。随后调度器按拓扑顺序把 DAG 降低为串行工单链：这仍然不是并行执行，但每个工单都有 `plan_item_key`、executor、明确依赖和按子任务裁剪的 holdout 验收；串行链最后一棒重新跑完整验收，避免后续修改让前面子任务的验收悄悄失效。Planner 推理失败时不静默伪成功，而是显式记录 `legacy-fallback` 和错误，退回原有固定链路保证可用性。面试表达：这是 **plan-driven scheduling + serial lowering + explicit graceful degradation**；并行派发必须等 merge arbitration 就位后再开放。
 
 ## 9. 验证方式
 
@@ -178,7 +180,10 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 - `test_rd_execute_prompt_includes_only_accepted_memory_items`：执行 prompt 只注入 accepted memory，pending/rejected/revoked 不会影响 Agent；
 - `test_execution_plan_accepts_parallel_dag_with_disjoint_write_scopes`：执行计划 DAG 支持无冲突并行分支并计算拓扑顺序和并行宽度；
 - `test_execution_plan_rejects_unsafe_or_invalid_dags`：依赖环、未知验收、缺失/重叠写入范围都会被 fail-closed 拒绝；
-- `test_execution_plan_is_durable_idempotent_and_immutable_per_revision`：执行计划按规格 revision 持久化、幂等且不可变。
+- `test_execution_plan_is_durable_idempotent_and_immutable_per_revision`：执行计划按规格 revision 持久化、幂等且不可变；
+- `test_plan_driven_publish_lowers_dag_to_serial_orders_and_scoped_holdout`：DAG 被拓扑降低为串行工单链，中间子任务裁剪验收，最后一棒执行完整回归；
+- `test_execution_planner_prompt_uses_public_acceptance_refs_without_hidden_inputs`：Planner 只看到公开验收引用，看不到隐藏输入；
+- `test_planner_failure_falls_back_to_explicit_legacy_plan`：规划失败显式记录 legacy fallback，不伪装成动态规划成功。
 
 ## 10. 面试表达
 

@@ -11,6 +11,43 @@ from typing import Any
 from .storage import _text
 
 PLAN_SCHEMA_VERSION = 1
+EXECUTION_PLAN_SCHEMA = {
+    "type": "object",
+    "required": ["schema_version", "summary", "items"],
+    "additionalProperties": False,
+    "properties": {
+        "schema_version": {"type": "integer"},
+        "summary": {"type": "string"},
+        "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+                "type": "object",
+                "required": [
+                    "key",
+                    "title",
+                    "objective",
+                    "executor",
+                    "depends_on",
+                    "write_scope",
+                    "acceptance",
+                ],
+                "additionalProperties": False,
+                "properties": {
+                    "key": {"type": "string"},
+                    "title": {"type": "string"},
+                    "objective": {"type": "string"},
+                    "executor": {"type": "string"},
+                    "depends_on": {"type": "array", "items": {"type": "string"}},
+                    "write_scope": {"type": "array", "items": {"type": "string"}},
+                    "acceptance": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        },
+    },
+}
+
 PLAN_EXECUTORS = {"implementation", "verification", "documentation", "research"}
 WRITE_EXECUTORS = {"implementation", "documentation"}
 _ITEM_FIELDS = {"key", "title", "objective", "executor", "depends_on", "write_scope", "acceptance"}
@@ -150,6 +187,17 @@ def _assert_parallel_write_boundaries(
                 raise ValueError("可并行写入子任务的写入范围不能重叠")
 
 
+def _assert_acceptance_coverage(
+    items: list[dict[str, Any]], valid_spec_ids: set[str] | None, spec_ids: set[str]
+) -> None:
+    if valid_spec_ids is None:
+        return
+    covered = {spec_id for item in items for spec_id in item["acceptance"]}
+    missing = sorted(spec_ids - covered)
+    if missing:
+        raise ValueError("执行计划未覆盖验收条件：" + "、".join(missing[:5]))
+
+
 def validate_execution_plan(
     value: Any, *, valid_spec_ids: set[str] | None = None, protected: list[str] | None = None
 ) -> dict[str, Any]:
@@ -182,8 +230,20 @@ def validate_execution_plan(
     write_items = [item for item in canonical_items if item["executor"] in WRITE_EXECUTORS]
     if not write_items:
         raise ValueError("执行计划至少需要一个可交付子任务")
+    _assert_acceptance_coverage(canonical_items, valid_spec_ids, spec_ids)
     summary = _text(value.get("summary", ""), "执行计划摘要", required=False, limit=1000)
     return {"schema_version": PLAN_SCHEMA_VERSION, "summary": summary, "items": canonical_items}
+
+
+def validate_executable_plan(
+    value: Any, *, valid_spec_ids: set[str] | None = None, protected: list[str] | None = None
+) -> dict[str, Any]:
+    """Validate a plan that the current serial development executor can actually run."""
+    plan = validate_execution_plan(value, valid_spec_ids=valid_spec_ids, protected=protected)
+    unsupported = sorted({item["executor"] for item in plan["items"]} - WRITE_EXECUTORS)
+    if unsupported:
+        raise ValueError("当前执行器尚不支持子任务角色：" + "、".join(unsupported))
+    return plan
 
 
 def canonical_plan_json(plan: dict[str, Any]) -> str:

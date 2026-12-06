@@ -21,6 +21,7 @@ from .execution_plans import (
     legacy_execution_plan,
     parallelism_width,
     topological_order,
+    validate_executable_plan,
     validate_execution_plan,
 )
 from .storage import ConflictError, RdStore, _identifier, _json, _loads, _text
@@ -344,7 +345,7 @@ class RequirementStore:
             result.update(skip_pm=bool(row["skip_pm"]), questions=_loads(row["questions"], []))
             result["branch"] = self.delivery_ref(req_id).removeprefix("refs/heads/")
             orders = db.execute(
-                "SELECT * FROM rd_work_orders WHERE req_id=? ORDER BY revision, kind", (req_id,)
+                "SELECT * FROM rd_work_orders WHERE req_id=? ORDER BY revision, rowid", (req_id,)
             ).fetchall()
             result["orders"] = [
                 {
@@ -352,6 +353,9 @@ class RequirementStore:
                     for key in (
                         "id",
                         "kind",
+                        "dependency",
+                        "plan_item_key",
+                        "executor",
                         "task_id",
                         "revision",
                         "status",
@@ -508,6 +512,7 @@ class RequirementStore:
         plan: dict[str, Any],
         *,
         planner: str,
+        error: str = "",
     ) -> dict[str, Any]:
         digest = execution_plan_hash(plan)
         existing = db.execute(
@@ -524,8 +529,8 @@ class RequirementStore:
         plan_id = secrets.token_hex(16)
         db.execute(
             """INSERT INTO rd_execution_plans
-            (id,company,req_id,revision,status,planner,plan_json,plan_hash,created,updated)
-            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (id,company,req_id,revision,status,planner,plan_json,plan_hash,error,created,updated)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 plan_id,
                 company,
@@ -535,6 +540,7 @@ class RequirementStore:
                 planner,
                 canonical_plan_json(plan),
                 digest,
+                error,
                 now,
                 now,
             ),
@@ -658,6 +664,10 @@ class RequirementStore:
         cases: list[dict[str, Any]],
         text: str,
         answers: list[dict[str, Any]],
+        execution_plan: dict[str, Any] | None = None,
+        *,
+        planner: str = "legacy-fixed-workflow",
+        plan_error: str = "",
     ) -> None:
         revision = row["revision"] + 1
         if revision > 3:
@@ -683,12 +693,36 @@ class RequirementStore:
             root / "private" / "holdout_scenarios.json",
             _json(dict(req_id=row["id"], spec_revision=revision, scenarios=cases)).encode(),
         )
+        spec_ids = [case["spec_id"] for case in cases]
+        protected = _loads(row["protected"], [])
+        plan = validate_executable_plan(
+            execution_plan or legacy_execution_plan(row["mode"], spec_ids),
+            valid_spec_ids=set(spec_ids),
+            protected=protected,
+        )
+        plan_record = self._save_execution_plan_tx(
+            db,
+            row["company"],
+            row["id"],
+            revision,
+            plan,
+            planner=planner,
+            error=plan_error,
+        )
+        items = {item["key"]: item for item in plan_record["items"]}
         dependency = None
-        for kind in ("BOOTSTRAP", "FEATURE") if row["mode"] == "GREENFIELD" else ("FEATURE",):
+        for key in plan_record["topological_order"]:
+            item = items[key]
             order_id = secrets.token_hex(16)
+            kind = (
+                "BOOTSTRAP"
+                if row["mode"] == "GREENFIELD" and key == "bootstrap"
+                else key.upper().replace("-", "_")
+            )
             db.execute(
-                """INSERT INTO rd_work_orders(id,req_id,revision,kind,dependency,status,base_sha)
-                VALUES(?,?,?,?,?,'QUEUED',?)""",
+                """INSERT INTO rd_work_orders
+                (id,req_id,revision,kind,dependency,status,base_sha,plan_item_key,executor)
+                VALUES(?,?,?,?,?,'QUEUED',?,?,?)""",
                 (
                     order_id,
                     row["id"],
@@ -696,19 +730,11 @@ class RequirementStore:
                     kind,
                     dependency,
                     None if dependency else row["base_sha"],
+                    key,
+                    item["executor"],
                 ),
             )
             dependency = order_id
-        spec_ids = [case["spec_id"] for case in cases]
-        plan = legacy_execution_plan(row["mode"], spec_ids)
-        self._save_execution_plan_tx(
-            db,
-            row["company"],
-            row["id"],
-            revision,
-            plan,
-            planner="legacy-fixed-workflow",
-        )
         db.execute(
             """UPDATE rd_requirements SET revision=?,manifest=?,status='SPEC_APPROVED',deadline=NULL,
             inputs='{}',pm_token=NULL,pm_until=NULL,pm_failures=0,reason='',updated=? WHERE id=?""",
@@ -726,6 +752,34 @@ class RequirementStore:
             self.folder(order["req_id"]) / order["manifest"] / "private" / "holdout_scenarios.json"
         )
         value: list[dict[str, Any]] = json.loads(path.read_bytes())["scenarios"]
+        item_key = order.get("plan_item_key") or ""
+        if item_key:
+            with self.store._db() as db:
+                plan_row = db.execute(
+                    "SELECT id FROM rd_execution_plans WHERE req_id=? AND revision=?",
+                    (order["req_id"], order["revision"]),
+                ).fetchone()
+                item = (
+                    db.execute(
+                        "SELECT acceptance_json FROM rd_execution_plan_items WHERE plan_id=? AND item_key=?",
+                        (plan_row["id"], item_key),
+                    ).fetchone()
+                    if plan_row
+                    else None
+                )
+            if item is not None:
+                with self.store._db() as db:
+                    final = (
+                        db.execute(
+                            "SELECT 1 FROM rd_work_orders WHERE dependency=? LIMIT 1",
+                            (order["id"],),
+                        ).fetchone()
+                        is None
+                    )
+                if final:
+                    return value
+                accepted = set(_loads(item["acceptance_json"], []))
+                return [case for case in value if case["spec_id"] in accepted]
         return value
 
     def approve(self, company: str, req_id: str, body: dict[str, Any]) -> None:
@@ -904,7 +958,15 @@ class RequirementStore:
             )
             return dict(self._req(db, company, item["id"]))
 
-    def finish_pm(self, claim: dict[str, Any], result: dict[str, Any] | None) -> None:
+    def finish_pm(
+        self,
+        claim: dict[str, Any],
+        result: dict[str, Any] | None,
+        *,
+        execution_plan: dict[str, Any] | None = None,
+        planner: str = "legacy-fixed-workflow",
+        plan_error: str = "",
+    ) -> None:
         with self.store._tx() as db:
             row = self._req(db, claim["company"], claim["id"])
             if (
@@ -922,6 +984,9 @@ class RequirementStore:
                     cases,
                     _text(result.get("spec"), "产品规范", limit=12000),
                     inputs["answers"],
+                    execution_plan,
+                    planner=planner,
+                    plan_error=plan_error,
                 )
             elif result is not None:
                 questions = contract.clarification(result.get("questions"), row["mode"])
@@ -1164,9 +1229,15 @@ class RequirementStore:
                 category is None and bool(items) and all(item["passed"] is True for item in items)
             )
             if passed:
+                has_dependents = bool(
+                    db.execute(
+                        "SELECT 1 FROM rd_work_orders WHERE dependency=? LIMIT 1",
+                        (order["id"],),
+                    ).fetchone()
+                )
                 status = (
                     "DEV_IN_PROGRESS"
-                    if order["kind"] == "BOOTSTRAP"
+                    if order["kind"] == "BOOTSTRAP" or has_dependents
                     else "AWAITING_DELIVERY_APPROVAL"
                 )
                 db.execute(
