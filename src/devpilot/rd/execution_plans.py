@@ -236,13 +236,19 @@ def validate_execution_plan(
 
 
 def validate_executable_plan(
-    value: Any, *, valid_spec_ids: set[str] | None = None, protected: list[str] | None = None
+    value: Any,
+    *,
+    valid_spec_ids: set[str] | None = None,
+    protected: list[str] | None = None,
+    require_bootstrap: bool = False,
 ) -> dict[str, Any]:
     """Validate a plan that the current serial development executor can actually run."""
     plan = validate_execution_plan(value, valid_spec_ids=valid_spec_ids, protected=protected)
     unsupported = sorted({item["executor"] for item in plan["items"]} - WRITE_EXECUTORS)
     if unsupported:
         raise ValueError("当前执行器尚不支持子任务角色：" + "、".join(unsupported))
+    if require_bootstrap and topological_order(plan)[0] != "bootstrap":
+        raise ValueError("GREENFIELD 执行计划必须先建立 bootstrap 骨架")
     return plan
 
 

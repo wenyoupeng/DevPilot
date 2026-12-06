@@ -699,6 +699,7 @@ class RequirementStore:
             execution_plan or legacy_execution_plan(row["mode"], spec_ids),
             valid_spec_ids=set(spec_ids),
             protected=protected,
+            require_bootstrap=row["mode"] == "GREENFIELD",
         )
         plan_record = self._save_execution_plan_tx(
             db,
@@ -746,6 +747,32 @@ class RequirementStore:
         req_id = str(row["req_id"] if "req_id" in row_columns else row["id"])
         manifest = str(row["manifest"])
         return (self.folder(req_id) / manifest / "public" / "spec.md").read_text(encoding="utf-8")
+
+    def execution_prompt(self, order: dict[str, Any]) -> str:
+        public = self.public(order)
+        item_key = order.get("plan_item_key") or ""
+        if not item_key:
+            return public
+        with self.store._db() as db:
+            row = db.execute(
+                """SELECT i.title,i.objective,i.write_scope_json,i.acceptance_json
+                FROM rd_execution_plan_items i JOIN rd_execution_plans p ON p.id=i.plan_id
+                WHERE p.req_id=? AND p.revision=? AND i.item_key=?""",
+                (order["req_id"], order["revision"], item_key),
+            ).fetchone()
+        if row is None:
+            return public
+        scopes = "、".join(_loads(row["write_scope_json"], [])) or "未限定；不得修改保护路径"
+        acceptance = "、".join(_loads(row["acceptance_json"], []))
+        return (
+            public
+            + "\n\n## 当前执行子任务\n"
+            + f"本子任务 `{item_key}`：{row['title']}\n\n"
+            + f"目标：{row['objective']}\n\n"
+            + f"写入范围：{scopes}\n\n"
+            + f"主要验收：{acceptance}\n\n"
+            + "先完成当前子任务；已批准规格仍是最高优先级，不要借本子任务扩大范围。"
+        )
 
     def holdout(self, order: dict[str, Any]) -> list[dict[str, Any]]:
         path = (
