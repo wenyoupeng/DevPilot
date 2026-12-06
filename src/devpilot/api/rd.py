@@ -712,12 +712,34 @@ def _employee_item_action(auth, store, company, actor, path, body, post, skills=
                 ]
             except (KeyError, OSError, sqlite3.Error, ValueError):
                 workflow_error = "流程记忆索引暂不可用"
+        accepted_memory = store.accepted_memory_items(company, employee_id, limit=30)
         memory = employee_memory_projection(
-            employee, store.memory_stats(company, employee_id), workflows
+            employee, store.memory_stats(company, employee_id), workflows, accepted_memory
         )
+        memory["candidates"] = store.memory_candidates(company, employee_id, status="pending")
+        memory["accepted_items"] = accepted_memory
         if workflow_error:
             memory["boundaries"].append(workflow_error)
         return JSONResponse({**detail, "employee": employee, "memory": memory})
+    if len(path) == 4 and path[2] == "memory-candidates" and post:
+        employee = store.employee(company, employee_id)["employee"]
+        if not authorize_rd_project(auth, company, actor, employee["project_id"]):
+            return JSONResponse({"error": "该 Git 项目的执行授权已失效"}, 403)
+        action = body.get("action")
+        if action not in {"accept", "reject", "revoke"}:
+            raise ValueError("记忆候选处置无效")
+        if action == "revoke":
+            candidate = store.revoke_memory_item(company, employee_id, path[3], actor)
+        else:
+            candidate = store.decide_memory_candidate(
+                company,
+                employee_id,
+                path[3],
+                actor,
+                action == "accept",
+                text=body.get("text") if isinstance(body.get("text"), str) else None,
+            )
+        return JSONResponse({"candidate": candidate})
     if len(path) == 3 and path[2] == "tasks" and post:
         employee = store.employee(company, employee_id)["employee"]
         if not authorize_rd_project(auth, company, actor, employee["project_id"]):

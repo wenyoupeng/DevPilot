@@ -94,3 +94,39 @@ def test_rd_execute_prompt_separates_episodic_semantic_and_procedural_memory():
     assert "工具审批反馈：只批准容器内 git" in prompt
     assert "固定检查未通过" in prompt
     assert "独立 QA 复现摘要：qa 复现步骤" in prompt
+
+
+def test_rd_execute_prompt_includes_only_accepted_memory_items():
+    worker = object.__new__(DockerExecution)
+
+    class Store:
+        @staticmethod
+        def task(_company, _task_id):
+            return {"human_tasks": []}
+
+        @staticmethod
+        def accepted_memory_items(company, employee_id, layer, limit=5):
+            assert (company, employee_id, limit) == ("personal", "employee-1", 5)
+            return [
+                {
+                    "id": "mem-1",
+                    "layer": layer,
+                    "text": "合并事实必须经 Git ancestor verification 确认",
+                }
+            ]
+
+    worker.store = Store()
+    prompt = worker._execute_prompt(
+        {
+            "company": "personal",
+            "id": "task-memory",
+            "employee_id": "employee-1",
+            "requirements": "实现需求",
+            "acceptance": "测试通过",
+        },
+        None,
+        {"memory": "", "prompt": ""},
+        None,
+    )
+    assert "memory_item/mem-1/accepted" in prompt
+    assert "合并事实必须经 Git ancestor verification 确认" in prompt

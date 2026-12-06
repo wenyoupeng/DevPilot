@@ -24,14 +24,16 @@ def test_memory_projection_maps_authoritative_sources_without_copying_memory():
     assert projection["episodic"]["recent_tasks"][0]["id"] == "task-1"
     semantic = projection["semantic"]["sources"][0]
     assert semantic["configured"] is True and semantic["preview"].endswith("…")
-    assert projection["semantic"]["sources"][1]["authority"] == "review_gated"
-    assert projection["semantic"]["sources"][1]["count"] == 1
+    assert projection["semantic"]["sources"][1]["authority"] == "human_reviewed"
+    assert projection["semantic"]["sources"][2]["authority"] == "review_gated"
+    assert projection["semantic"]["sources"][2]["count"] == 1
     procedural = projection["procedural"]["sources"]
     assert procedural[0]["configured"] is True
-    assert procedural[1]["usage"].startswith("由平台强制执行")
-    assert procedural[2]["usage"] == "已入库但尚未注入研发执行环境"
+    assert procedural[1]["authority"] == "human_reviewed"
+    assert procedural[2]["usage"].startswith("由平台强制执行")
+    assert procedural[3]["usage"] == "已入库但尚未注入研发执行环境"
     assert projection["procedural"]["workflows"][0]["slug"] == "release"
-    assert any("尚未实现自动提炼" in item for item in projection["boundaries"])
+    assert any("候选必须人工接受后才会注入执行" in item for item in projection["boundaries"])
 
 
 def test_memory_projection_marks_empty_manual_memory_honestly():

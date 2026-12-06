@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -47,7 +48,7 @@ NODE_STATUSES = {
 }
 
 TASK_STATUSES = NODE_STATUSES
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 EMPLOYEE_FIELDS = (
     "project_id",
@@ -119,6 +120,11 @@ def _loads(value: str | None, fallback: Any = None) -> Any:
         return json.loads(value)
     except (TypeError, ValueError) as exc:
         raise ValueError("数据库中的 JSON 配置无效") from exc
+
+
+def memory_content_hash(text: str) -> str:
+    normalized = "\n".join(line.strip() for line in str(text).strip().splitlines() if line.strip())
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 def _identifier(value: Any, label: str = "标识") -> str:
@@ -250,6 +256,7 @@ class RdStore:
                 self._migrate_v8,
                 self._migrate_v9,
                 self._migrate_v10,
+                self._migrate_v11,
             )
             for step, migration in enumerate(steps, start=1):
                 if version < step:
@@ -550,6 +557,43 @@ class RdStore:
         migrate_pull_request_events(db)
         db.execute("PRAGMA user_version=10")
 
+    def _migrate_v11(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS rd_memory_items (
+            id TEXT PRIMARY KEY,
+            company TEXT NOT NULL,
+            employee_id TEXT NOT NULL REFERENCES rd_employees(id),
+            task_id TEXT REFERENCES rd_tasks(id) ON DELETE CASCADE,
+            layer TEXT NOT NULL,
+            text TEXT NOT NULL,
+            evidence_json TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            status TEXT NOT NULL,
+            actor TEXT NOT NULL DEFAULT '',
+            decision_actor TEXT NOT NULL DEFAULT '',
+            created REAL NOT NULL,
+            updated REAL NOT NULL,
+            UNIQUE(company, employee_id, layer, content_hash)
+        )"""
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS rd_memory_items_employee ON rd_memory_items(company, employee_id, status, updated)"
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS rd_memory_extractions (
+            task_id TEXT PRIMARY KEY REFERENCES rd_tasks(id) ON DELETE CASCADE,
+            company TEXT NOT NULL,
+            status TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            error TEXT NOT NULL DEFAULT '',
+            created REAL NOT NULL,
+            updated REAL NOT NULL
+        )"""
+        )
+        db.execute("PRAGMA user_version=11")
+
     # ---------- validation and serialization ----------
 
     @staticmethod
@@ -792,6 +836,200 @@ class RdStore:
             "pull_request_counts": pull_request_counts,
             "recent_tasks": recent_tasks,
         }
+
+    @staticmethod
+    def _memory_item(row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        item["evidence"] = _loads(item.pop("evidence_json"), [])
+        return item
+
+    def memory_tasks_for_consolidation(self, company: str, limit: int = 2) -> list[dict[str, Any]]:
+        if type(limit) is not int or not 1 <= limit <= 20:
+            raise ValueError("记忆提炼批量大小无效")
+        with self._db() as db:
+            db.execute("BEGIN")
+            return [
+                dict(row)
+                for row in db.execute(
+                    """SELECT t.id,t.employee_id,t.actor,t.requirements,t.acceptance,t.updated
+                    FROM rd_tasks t LEFT JOIN rd_memory_extractions e ON e.task_id=t.id
+                    WHERE t.company=? AND t.status='succeeded'
+                    AND (e.task_id IS NULL OR (e.status='failed' AND e.attempts<3))
+                    ORDER BY t.updated ASC LIMIT ?""",
+                    (company, limit),
+                )
+            ]
+
+    def finish_memory_extraction(
+        self, company: str, task_id: str, status: str, error: str = ""
+    ) -> None:
+        if status not in {"completed", "empty", "failed"}:
+            raise ValueError("记忆提炼状态无效")
+        error = _text(error, "记忆提炼错误", required=False, limit=500).strip()
+        now = _now()
+        with self._tx() as db:
+            self._task_row(db, company, task_id)
+            db.execute(
+                """INSERT INTO rd_memory_extractions(task_id,company,status,attempts,error,created,updated)
+                VALUES(?,?,?,?,?,?,?)
+                ON CONFLICT(task_id) DO UPDATE SET
+                status=excluded.status,attempts=rd_memory_extractions.attempts+1,
+                error=excluded.error,updated=excluded.updated""",
+                (task_id, company, status, 1, error, now, now),
+            )
+
+    def create_memory_candidate(
+        self,
+        company: str,
+        employee_id: str,
+        task_id: str,
+        layer: str,
+        text: str,
+        evidence: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        if layer not in {"semantic", "procedural"}:
+            raise ValueError("记忆层无效")
+        text = _text(text, "记忆候选", limit=1000).strip()
+        digest = memory_content_hash(text)
+        now = _now()
+        with self._tx() as db:
+            self._employee_row(db, company, employee_id)
+            self._task_row(db, company, task_id)
+            existing = db.execute(
+                "SELECT * FROM rd_memory_items WHERE company=? AND employee_id=? AND layer=? AND content_hash=?",
+                (company, employee_id, layer, digest),
+            ).fetchone()
+            if existing is not None:
+                item = self._memory_item(existing)
+                item["deduplicated"] = True
+                return item
+            item_id = secrets.token_hex(16)
+            db.execute(
+                """INSERT INTO rd_memory_items
+                (id,company,employee_id,task_id,layer,text,evidence_json,content_hash,status,actor,created,updated)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    item_id,
+                    company,
+                    employee_id,
+                    task_id,
+                    layer,
+                    text,
+                    _json(evidence[:10]),
+                    digest,
+                    "pending",
+                    "memory_consolidator",
+                    now,
+                    now,
+                ),
+            )
+            row = db.execute("SELECT * FROM rd_memory_items WHERE id=?", (item_id,)).fetchone()
+        return self._memory_item(row)
+
+    def memory_candidates(
+        self, company: str, employee_id: str, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        if status is not None and status not in {"pending", "accepted", "rejected", "revoked"}:
+            raise ValueError("记忆候选状态无效")
+        sql = """SELECT m.*,substr(t.requirements,1,160) AS task_requirements
+            FROM rd_memory_items m LEFT JOIN rd_tasks t ON t.id=m.task_id
+            WHERE m.company=? AND m.employee_id=?"""
+        params: list[Any] = [company, employee_id]
+        if status:
+            sql += " AND m.status=?"
+            params.append(status)
+        sql += " ORDER BY CASE m.status WHEN 'pending' THEN 0 ELSE 1 END,m.updated DESC LIMIT 100"
+        with self._db() as db:
+            db.execute("BEGIN")
+            self._employee_row(db, company, employee_id)
+            return [self._memory_item(row) for row in db.execute(sql, params)]
+
+    def accepted_memory_items(
+        self, company: str, employee_id: str, layer: str | None = None, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        if layer is not None and layer not in {"semantic", "procedural"}:
+            raise ValueError("记忆层无效")
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("记忆读取数量无效")
+        sql = """SELECT * FROM rd_memory_items
+            WHERE company=? AND employee_id=? AND status='accepted'"""
+        params: list[Any] = [company, employee_id]
+        if layer:
+            sql += " AND layer=?"
+            params.append(layer)
+        sql += " ORDER BY updated DESC LIMIT ?"
+        params.append(limit)
+        with self._db() as db:
+            db.execute("BEGIN")
+            self._employee_row(db, company, employee_id)
+            return [self._memory_item(row) for row in db.execute(sql, params)]
+
+    def decide_memory_candidate(
+        self,
+        company: str,
+        employee_id: str,
+        candidate_id: str,
+        actor: str,
+        accept: bool,
+        text: str | None = None,
+    ) -> dict[str, Any]:
+        _safe_actor(actor)
+        if type(accept) is not bool:
+            raise ValueError("记忆候选处置格式无效")
+        now = _now()
+        with self._tx() as db:
+            self._employee_row(db, company, employee_id)
+            row = db.execute(
+                "SELECT * FROM rd_memory_items WHERE company=? AND employee_id=? AND id=?",
+                (company, employee_id, candidate_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError(candidate_id)
+            if row["status"] != "pending":
+                raise ConflictError("记忆候选已被处置")
+            new_text = row["text"] if text is None else _text(text, "记忆候选", limit=1000).strip()
+            digest = memory_content_hash(new_text)
+            try:
+                db.execute(
+                    """UPDATE rd_memory_items SET status=?,text=?,content_hash=?,decision_actor=?,updated=?
+                    WHERE id=?""",
+                    (
+                        "accepted" if accept else "rejected",
+                        new_text,
+                        digest,
+                        actor,
+                        now,
+                        candidate_id,
+                    ),
+                )
+            except sqlite3.IntegrityError as error:
+                raise ConflictError("相同内容的记忆已存在") from error
+            updated = db.execute(
+                "SELECT * FROM rd_memory_items WHERE id=?", (candidate_id,)
+            ).fetchone()
+        return self._memory_item(updated)
+
+    def revoke_memory_item(
+        self, company: str, employee_id: str, item_id: str, actor: str
+    ) -> dict[str, Any]:
+        _safe_actor(actor)
+        now = _now()
+        with self._tx() as db:
+            self._employee_row(db, company, employee_id)
+            row = db.execute(
+                "SELECT * FROM rd_memory_items WHERE company=? AND employee_id=? AND id=?",
+                (company, employee_id, item_id),
+            ).fetchone()
+            if row is None:
+                raise KeyError(item_id)
+            if row["status"] != "accepted":
+                raise ConflictError("只有已接受记忆可以撤销")
+            db.execute(
+                "UPDATE rd_memory_items SET status='revoked',decision_actor=?,updated=? WHERE id=?",
+                (actor, now, item_id),
+            )
+            updated = db.execute("SELECT * FROM rd_memory_items WHERE id=?", (item_id,)).fetchone()
+        return self._memory_item(updated)
 
     def save_employee(
         self, company: str, project_id: str, actor: str, body: dict[str, Any]
