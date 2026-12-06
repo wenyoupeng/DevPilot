@@ -48,7 +48,7 @@ NODE_STATUSES = {
 }
 
 TASK_STATUSES = NODE_STATUSES
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 EMPLOYEE_FIELDS = (
     "project_id",
@@ -258,6 +258,7 @@ class RdStore:
                 self._migrate_v10,
                 self._migrate_v11,
                 self._migrate_v12,
+                self._migrate_v13,
             )
             for step, migration in enumerate(steps, start=1):
                 if version < step:
@@ -633,6 +634,29 @@ class RdStore:
             "CREATE INDEX IF NOT EXISTS rd_execution_plans_req ON rd_execution_plans(company, req_id, revision)"
         )
         db.execute("PRAGMA user_version=12")
+
+    def _migrate_v13(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        exists = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rd_work_orders'"
+        ).fetchone()
+        columns = (
+            {row[1] for row in db.execute("PRAGMA table_info(rd_work_orders)")} if exists else set()
+        )
+        if exists and "plan_item_key" not in columns:
+            db.execute(
+                "ALTER TABLE rd_work_orders ADD COLUMN plan_item_key TEXT NOT NULL DEFAULT ''"
+            )
+        if exists and "executor" not in columns:
+            db.execute("ALTER TABLE rd_work_orders ADD COLUMN executor TEXT NOT NULL DEFAULT ''")
+        if exists:
+            db.execute(
+                """CREATE UNIQUE INDEX IF NOT EXISTS rd_work_order_plan_item
+                ON rd_work_orders(req_id, revision, plan_item_key)
+                WHERE plan_item_key<>''"""
+            )
+        db.execute("PRAGMA user_version=13")
 
     # ---------- validation and serialization ----------
 
