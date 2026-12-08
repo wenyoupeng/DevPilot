@@ -1,14 +1,27 @@
 # DevPilot
 
-DevPilot 是一个自托管的多租户受控 RAG 知识库与 Coding Agent 沙箱运行时。它解决两类具体的工程问题：让 AI 在正确授权边界内复用已经验证的排障和设计知识；让 AI 执行研发任务时，不把仓库、凭据和知识库写入权直接交出去。
+DevPilot 是一个自托管的多租户知识库、数字员工与 Coding Agent 控制面。它不是把大模型直接接到仓库和生产系统上，而是把知识沉淀、项目上下文、工具执行、人工审核、自动交付和经验回放连成一条可审计闭环。
 
 ## 它解决什么问题
 
-1. **同样的故障被反复排查。** 团队已经用 AI 助手查过一次线上问题，换个新人或换个会话又从第一条日志开始；排查结论散落在无法检索的聊天记录里，下一次 AI 仍在“重新发明”答案。
-2. **通用 RAG 没有公司/项目级隔离。** 把故障库、架构文档直接喂给模型，客户 A 的排障记录可能进入客户 B 的上下文；写入侧如果任何人都能直接改库，未验证甚至错误的答案会以讹传讹。
-3. **让 AI 自动改代码近似交出生产仓库钥匙。** 没有独立工作区、最小权限容器和审计轨迹时，任务可能写穿共享 checkout、继承宿主机 Git 凭据；即使点了停止，也无法确认容器和进程真的退出。
-4. **排障最依赖的标识符恰恰是传统向量检索的弱项。** `OrderSyncService`、错误码、表名、驼峰类名在语义向量里容易被相似文本淹没；工程排障往往需要精确命中这些 token。
-5. **演示能力不该要求真实账号。** 想给客户或社区展示多租户问答和数字员工归档，又不能开放真实公司数据、正式账号、无限制模型额度或任何写操作。
+1. **经验做完就散，知识库靠人手工整理。** AI 排查过一次的问题、完成过的研发任务和 review 结论，往往留在聊天记录里；下次换人、换会话又从头开始。DevPilot 把执行证据、知识草稿和长期记忆候选纳入审核链，而不是让模型直接改正式知识库。
+2. **AI 不理解项目上下文和历史决策。** 通用问答只能看到当前 prompt，不知道项目定位、边界、仓库结构、已完成需求和已经被接受的工程经验。DevPilot 用项目画像、需求 revision、分层 memory 和来源投影，把“当前任务发生了什么”和“长期应该记住什么”分开。
+3. **过去的经验不能被可靠复用。** 故障号、表名、类名、错误码在普通语义向量里很容易被相似文本淹没。DevPilot 用 dense + BM25 + 标识符 BM25 混合检索，并把检索结果、引用和已接受记忆变成可追溯上下文。
+4. **AI 会说但不会安全做事。** 直接给 Agent 仓库、SSH Key 和 shell，相当于交出生产系统钥匙。DevPilot 把工具调用放进 Tool Gateway、独立工作区、非 root 容器、资源/时间预算和审批边界中，外部副作用由控制面收口。
+5. **执行结果无法形成闭环。** 很多 Agent 系统跑完只剩一段回答，无法知道做过什么、为什么失败、哪些经验值得保留。DevPilot 把 events、artifacts、checkpoint、QA、PR 状态、画像变更和 memory 候选串成统一运行证据，执行结果可以再次进入知识和记忆审核链。
+6. **自动改代码不等于能交付。** 生成补丁只是开始，还需要验收、保护路径检查、推送、PR、合并状态回填和归档验证。DevPilot 把交付建模为 durable 状态机，不把“模型说完成”当成事实。
+7. **演示能力不该要求真实账号。** 想给客户或社区展示多租户问答和数字员工归档，又不能开放真实公司数据、正式账号、无限制模型额度或任何写操作。
+
+## 它能做到什么效果
+
+- **自动整理和更新知识**：AI 生成的知识先成为草稿或收件箱提交，经版本绑定审核后进入正式镜像库和索引；既能自动整理，又不会让未验证内容污染知识库。
+- **理解项目上下文和历史决策**：项目地图维护项目定位、能力边界和项目关系；需求归属和产品规格会读取已确认画像与仓库摘要，研发执行再叠加当前 revision 与人工接受的 memory。
+- **从过去经验中寻找解决方案**：故障和设计知识通过混合检索命中精确标识符；已完成研发任务会被提炼成 episodic/semantic/procedural memory 候选，人工接受后才注入后续执行。
+- **调用工具完成实际任务**：研发 Agent 可以在隔离容器中读写代码、运行受白名单约束的命令、接受工具审批、产生 artifacts，并在 checkpoint/lease/fencing 保护下恢复长任务。
+- **把执行结果反馈到知识库**：任务证据、人工反馈、QA 结果和 PR 归档结果会形成知识草稿、画像变更建议或记忆候选，经审核后进入下一轮项目上下文，形成经验闭环。
+- **完成受控交付而不是只生成 diff**：研发结果经过独立 QA、保护路径检查、人工交付审批、幂等 PR 创建/跟踪、webhook/polling 回填和 Git 祖先验证后，需求才会自动归档。
+- **可观察、可恢复、可审计**：Run Explorer、事件流、产物、checkpoint、工具审计和 Runtime 状态机让操作者能看到 Agent 做到哪一步、为什么暂停、能否安全继续。
+- **为多 Agent 打基础**：复杂需求已能由 Planner 生成经验证的子任务 DAG，并按拓扑顺序串行降低执行；并行写入范围、真实变更路径检查和 durable merge arbitration 已建立，真正并行派发会在这些边界内开放。
 
 ## 它怎么解决
 
@@ -16,7 +29,10 @@ DevPilot 是一个自托管的多租户受控 RAG 知识库与 Coding Agent 沙�
 2. **用公司/项目/收件箱/进程四层隔离数据。** 公司与收件箱落在独立目录，项目由固定路径和登记 allowlist 限定：`Tenants.scope()` 先绑定公司再构造该公司镜像根，`Knowledge.visible()` 按登记项目和受控共享知识口径放行，`Tenants.incoming()` 使用独立收件箱；`knowledge/bridge.py` 让 AI worker 只能通过带 peer UID 校验的 Unix socket 请求检索，Milvus 由后端进程独占写入。
 3. **为精确标识符补足向量检索。** `knowledge/vectors.py` 同时维护 dense 向量、正文 BM25 稀疏向量和由 `ident_tokens()` 预分词的标识符 BM25 稀疏向量；`knowledge/retrieval.py` 的 `_rrf_merge()` 在 Python 侧做带路归因的 RRF 融合，dense-only 命中受 `dense_min_similarity` 下限约束，`score_kind` 防止 rerank 分与 RRF 分混用量纲。混合检索不可用时降级到查询时懒构建、增量刷新的 SQLite FTS5。
 4. **把 Coding Agent 放进一次性工作区和零特权容器。** `WorkspaceManager` 对每个任务独立 clone，拒绝 Git worktree，重写本地 config、将 hooksPath 指向空目录，且不继承宿主机凭据；`TaskContainer`/`DockerHost` 使用显式非 root、`cap-drop=ALL`、`no-new-privileges`、受限网络和受控挂载。RD 队列用并发额度背压，执行空转、CLI 会话和容器命令 deadline 使用 `time.monotonic()`，lease+fencing 防止并发写；停止必须经 `stop_and_confirm()` 等待并 inspect 确认，未确认前不释放 lease。`_WireTap` 将有界 JSONL 字节流审计与 checkpoint、白名单 artifacts 一起用于续作和事后核查。
-5. **把演示做成默认关闭的 guest 模式。** `DEMO_GUEST_MODE` 未启用时 guest 入口不可见；启用后访客也不进 `users` 表，只绑定单一演示公司，白名单开放知识读取和受限聊天。`GuestStore.consume()` 原子执行每日 IP/全局双阀，`DEMO_GUEST_DAILY_TOKEN_LIMIT` 可再加全局限额；RD 演示使用静态归档而不是真实任务账号。
+5. **把执行经验分层，而不是把聊天记录直接当长期记忆。** 研发执行 prompt 区分 episodic、semantic 和 procedural memory，并保留来源与独立预算；后台整理器只生成 pending 候选，人工接受后才注入后续任务，拒绝或撤销都不会改写历史证据。这样系统既能从经验中学习，又不会把一次偶然对话放大成永久事实。
+6. **把需求交付建模为可恢复状态机。** 需求先经产品负责人澄清和规格确认，再生成执行计划与工单；研发任务有节点、checkpoint、QA、delivery、PR reconciliation 和 merge verification。webhook/polling 只是触发器，真正归档必须证明交付 SHA 已进入目标分支。
+7. **把多 Agent 拆开成可验证合同。** Planner 只能提出子任务 DAG，控制面校验依赖、验收覆盖、保护路径和并行写入边界；当前先按拓扑顺序串行执行，合并侧用真实 Git diff 验证 write_scope，成功后 pin durable integration commit。这样并行能力是在 merge arbitration 之内开放，而不是让多个 Agent 无约束同时写仓库。
+8. **把演示做成默认关闭的 guest 模式。** `DEMO_GUEST_MODE` 未启用时 guest 入口不可见；启用后访客也不进 `users` 表，只绑定单一演示公司，白名单开放知识读取和受限聊天。`GuestStore.consume()` 原子执行每日 IP/全局双阀，`DEMO_GUEST_DAILY_TOKEN_LIMIT` 可再加全局限额；RD 演示使用静态归档而不是真实任务账号。
 
 ## 系统架构
 
