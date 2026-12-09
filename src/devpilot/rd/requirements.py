@@ -742,6 +742,124 @@ class RequirementStore:
             (revision, manifest, self.clock(), row["id"]),
         )
 
+    @staticmethod
+    def _merge_arbitration_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "company": row["company"],
+            "req_id": row["req_id"],
+            "revision": row["revision"],
+            "fingerprint": row["fingerprint"],
+            "inputs": _loads(row["inputs_json"], []),
+            "status": row["status"],
+            "merge_sha": row["merge_sha"],
+            "outcome": _loads(row["outcome_json"], {}),
+            "created": row["created"],
+            "updated": row["updated"],
+        }
+
+    def merge_arbitration(
+        self, company: str, req_id: str, revision: int, fingerprint: str
+    ) -> dict[str, Any] | None:
+        with self.store._db() as db:
+            row = db.execute(
+                """SELECT * FROM rd_merge_arbitrations
+                WHERE company=? AND req_id=? AND revision=? AND fingerprint=?""",
+                (company, req_id, revision, fingerprint),
+            ).fetchone()
+            return self._merge_arbitration_dict(row) if row is not None else None
+
+    def record_merge_arbitration(
+        self,
+        company: str,
+        req_id: str,
+        revision: int,
+        fingerprint: str,
+        inputs: list[dict[str, Any]],
+        status: str,
+        merge_sha: str,
+        outcome: dict[str, Any],
+    ) -> dict[str, Any]:
+        if status not in {"merged", "scope_violation", "write_overlap", "conflict"}:
+            raise ValueError("合并仲裁状态无效")
+        now = self.clock()
+        with self.store._tx() as db:
+            requirement = self._req(db, company, req_id)
+            if requirement["revision"] != revision:
+                raise ConflictError("合并仲裁必须绑定当前规格修订")
+            db.execute(
+                """INSERT OR IGNORE INTO rd_merge_arbitrations
+                (id,company,req_id,revision,fingerprint,inputs_json,status,merge_sha,outcome_json,created,updated)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    secrets.token_hex(16),
+                    company,
+                    req_id,
+                    revision,
+                    fingerprint,
+                    _json(inputs),
+                    status,
+                    merge_sha,
+                    _json(outcome),
+                    now,
+                    now,
+                ),
+            )
+            row = db.execute(
+                """SELECT * FROM rd_merge_arbitrations
+                WHERE company=? AND req_id=? AND revision=? AND fingerprint=?""",
+                (company, req_id, revision, fingerprint),
+            ).fetchone()
+            if row is None:
+                raise ConflictError("合并仲裁结果未能持久化")
+            result = self._merge_arbitration_dict(row)
+            if result["inputs"] != inputs:
+                raise ConflictError("合并仲裁输入指纹冲突")
+            return result
+
+    def dependency_merge_inputs(
+        self, company: str, req_id: str, revision: int, item_key: str
+    ) -> list[dict[str, Any]]:
+        """Read verified upstream commits and declared scopes for one plan item."""
+        with self.store._db() as db:
+            requirement = self._req(db, company, req_id)
+            if requirement["revision"] != revision:
+                raise ConflictError("合并输入必须绑定当前规格修订")
+            target = db.execute(
+                """SELECT i.depends_json FROM rd_execution_plan_items i
+                JOIN rd_execution_plans p ON p.id=i.plan_id
+                WHERE p.company=? AND p.req_id=? AND p.revision=? AND i.item_key=?""",
+                (company, req_id, revision, item_key),
+            ).fetchone()
+            if target is None:
+                raise KeyError(item_key)
+            dependencies = _loads(target["depends_json"], [])
+            rows = []
+            for dependency in dependencies:
+                plan_item = db.execute(
+                    """SELECT i.write_scope_json FROM rd_execution_plan_items i
+                    JOIN rd_execution_plans p ON p.id=i.plan_id
+                    WHERE p.company=? AND p.req_id=? AND p.revision=? AND i.item_key=?""",
+                    (company, req_id, revision, dependency),
+                ).fetchone()
+                order = db.execute(
+                    """SELECT status,delivered_sha FROM rd_work_orders
+                    WHERE req_id=? AND revision=? AND plan_item_key=?""",
+                    (req_id, revision, dependency),
+                ).fetchone()
+                if plan_item is None or order is None:
+                    raise ConflictError("执行计划上游缺少对应工单")
+                if order["status"] != "VERIFIED" or not order["delivered_sha"]:
+                    raise ConflictError("执行计划上游尚未验收完成")
+                rows.append(
+                    {
+                        "key": dependency,
+                        "sha": order["delivered_sha"],
+                        "write_scope": _loads(plan_item["write_scope_json"], []),
+                    }
+                )
+            return sorted(rows, key=lambda item: item["key"])
+
     def public(self, row: sqlite3.Row | dict[str, Any]) -> str:
         row_columns = row.keys()
         req_id = str(row["req_id"] if "req_id" in row_columns else row["id"])

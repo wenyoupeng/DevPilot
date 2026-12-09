@@ -48,7 +48,7 @@ NODE_STATUSES = {
 }
 
 TASK_STATUSES = NODE_STATUSES
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 EMPLOYEE_FIELDS = (
     "project_id",
@@ -259,6 +259,7 @@ class RdStore:
                 self._migrate_v11,
                 self._migrate_v12,
                 self._migrate_v13,
+                self._migrate_v14,
             )
             for step, migration in enumerate(steps, start=1):
                 if version < step:
@@ -657,6 +658,30 @@ class RdStore:
                 WHERE plan_item_key<>''"""
             )
         db.execute("PRAGMA user_version=13")
+
+    def _migrate_v14(self, db) -> None:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS rd_merge_arbitrations (
+            id TEXT PRIMARY KEY,
+            company TEXT NOT NULL,
+            req_id TEXT NOT NULL REFERENCES rd_requirements(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL,
+            fingerprint TEXT NOT NULL,
+            inputs_json TEXT NOT NULL,
+            status TEXT NOT NULL,
+            merge_sha TEXT NOT NULL DEFAULT '',
+            outcome_json TEXT NOT NULL,
+            created REAL NOT NULL,
+            updated REAL NOT NULL,
+            UNIQUE(req_id, revision, fingerprint)
+        )"""
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS rd_merge_arbitrations_req ON rd_merge_arbitrations(company, req_id, revision)"
+        )
+        db.execute("PRAGMA user_version=14")
 
     # ---------- validation and serialization ----------
 
