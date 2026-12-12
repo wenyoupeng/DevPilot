@@ -711,7 +711,9 @@ class RequirementStore:
             error=plan_error,
         )
         items = {item["key"]: item for item in plan_record["items"]}
-        dependency = None
+        # Orders follow DAG depends_on readiness instead of a linear dependency chain:
+        # roots start from the requirement base, dependents get their base materialized
+        # at dispatch time (single parent delivered sha, or a merge integration commit).
         for key in plan_record["topological_order"]:
             item = items[key]
             order_id = secrets.token_hex(16)
@@ -723,19 +725,17 @@ class RequirementStore:
             db.execute(
                 """INSERT INTO rd_work_orders
                 (id,req_id,revision,kind,dependency,status,base_sha,plan_item_key,executor)
-                VALUES(?,?,?,?,?,'QUEUED',?,?,?)""",
+                VALUES(?,?,?,?,NULL,'QUEUED',?,?,?)""",
                 (
                     order_id,
                     row["id"],
                     revision,
                     kind,
-                    dependency,
-                    None if dependency else row["base_sha"],
+                    row["base_sha"] if not item["depends_on"] else None,
                     key,
                     item["executor"],
                 ),
             )
-            dependency = order_id
         db.execute(
             """UPDATE rd_requirements SET revision=?,manifest=?,status='SPEC_APPROVED',deadline=NULL,
             inputs='{}',pm_token=NULL,pm_until=NULL,pm_failures=0,reason='',updated=? WHERE id=?""",
@@ -914,10 +914,13 @@ class RequirementStore:
                 )
             if item is not None:
                 with self.store._db() as db:
+                    # The convergent leaf contains all integrated work, so only it runs
+                    # the full regression; parallel branches verify their own SPEC-IDs.
                     final = (
                         db.execute(
-                            "SELECT 1 FROM rd_work_orders WHERE dependency=? LIMIT 1",
-                            (order["id"],),
+                            """SELECT 1 FROM rd_execution_plan_items di, json_each(di.depends_json) d
+                            WHERE di.plan_id=? AND d.value=? LIMIT 1""",
+                            (plan_row["id"], item_key),
                         ).fetchone()
                         is None
                     )
@@ -1161,15 +1164,32 @@ class RequirementStore:
                 )
 
     def pending(self, company: str) -> list[dict[str, Any]]:
+        # Plan-driven orders are ready when every depends_on upstream is VERIFIED;
+        # legacy rows without a plan item keep the single dependency-column rule.
         with self.store._db() as db:
             return [
                 dict(row)
                 for row in db.execute(
                     """SELECT o.*, q.company, q.actor, q.employee_id, q.objective,
-                q.manifest, r.project_id, r.branch FROM rd_work_orders o JOIN rd_requirements q ON q.id=o.req_id
+                q.manifest, q.base_sha AS requirement_base_sha, r.project_id, r.branch
+                FROM rd_work_orders o JOIN rd_requirements q ON q.id=o.req_id
                 JOIN rd_repositories r ON r.id=q.repo_id LEFT JOIN rd_work_orders d ON d.id=o.dependency
                 WHERE q.company=? AND o.revision=q.revision AND q.status IN ('SPEC_APPROVED','DEV_IN_PROGRESS')
-                AND o.status='QUEUED' AND o.task_id IS NULL AND (o.dependency IS NULL OR d.status='VERIFIED')
+                AND o.status='QUEUED' AND o.task_id IS NULL
+                AND (
+                    (o.plan_item_key IS NULL AND (o.dependency IS NULL OR d.status='VERIFIED'))
+                    OR (o.plan_item_key IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM rd_execution_plan_items pi
+                        JOIN rd_execution_plans p ON p.id=pi.plan_id
+                        JOIN json_each(pi.depends_json) dep
+                        WHERE p.req_id=o.req_id AND p.revision=o.revision AND pi.item_key=o.plan_item_key
+                        AND NOT EXISTS (
+                            SELECT 1 FROM rd_work_orders uo
+                            WHERE uo.req_id=o.req_id AND uo.revision=o.revision
+                            AND uo.plan_item_key=dep.value AND uo.status='VERIFIED'
+                        )
+                    ))
+                )
                 AND NOT EXISTS (SELECT 1 FROM rd_work_orders old JOIN rd_tasks t ON t.id=old.task_id
                     WHERE old.req_id=q.id AND old.revision<q.revision AND t.status NOT IN ('succeeded','failed','cancelled','skipped'))
                 ORDER BY q.updated,o.id""",
@@ -1308,6 +1328,18 @@ class RequirementStore:
                 (self.clock(), run_id, task_id),
             )
 
+    def materialize_order_base(self, order: dict[str, Any], base: str) -> None:
+        """Freeze the integration base for a DAG-driven order exactly once."""
+        with self.store._tx() as db:
+            updated = db.execute(
+                """UPDATE rd_work_orders SET base_sha=? WHERE id=?
+                AND status='QUEUED' AND task_id IS NULL
+                AND (base_sha IS NULL OR base_sha='' OR base_sha=?)""",
+                (base, order["id"], base),
+            )
+            if updated.rowcount != 1:
+                raise ConflictError("工单集成基线已被其他流程冻结")
+
     def block_pending(self, order: dict[str, Any], reason: str) -> None:
         with self.store._tx() as db:
             req = self._req(db, order["company"], order["req_id"])
@@ -1374,21 +1406,18 @@ class RequirementStore:
                 category is None and bool(items) and all(item["passed"] is True for item in items)
             )
             if passed:
-                has_dependents = bool(
-                    db.execute(
-                        "SELECT 1 FROM rd_work_orders WHERE dependency=? LIMIT 1",
-                        (order["id"],),
-                    ).fetchone()
-                )
-                status = (
-                    "DEV_IN_PROGRESS"
-                    if order["kind"] == "BOOTSTRAP" or has_dependents
-                    else "AWAITING_DELIVERY_APPROVAL"
-                )
                 db.execute(
                     "UPDATE rd_work_orders SET status='VERIFIED',report_id=?,repro=NULL WHERE id=?",
                     (run_id, order["id"]),
                 )
+                # Delivery becomes approvable only when every order of this revision is
+                # verified; a convergent DAG makes the leaf the final integration point.
+                remaining = db.execute(
+                    """SELECT COUNT(*) FROM rd_work_orders
+                    WHERE req_id=? AND revision=? AND status<>'VERIFIED'""",
+                    (order["req_id"], order["revision"]),
+                ).fetchone()[0]
+                status = "AWAITING_DELIVERY_APPROVAL" if remaining == 0 else "DEV_IN_PROGRESS"
                 db.execute(
                     "UPDATE rd_requirements SET status=?,updated=? WHERE id=?",
                     (status, self.clock(), order["req_id"]),

@@ -154,6 +154,7 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 第三小步新增 `src/devpilot/rd/merge_arbitration.py`，先把并行后的 Git 合并裁决做成独立控制面能力，但仍不开放并行派发。仲裁器要求每个写入贡献提供子任务 key、交付提交、独立工作区和声明的 `write_scope`；它先验证交付提交必须是同一基线的后代，再用 Git diff 还原真实变更路径。真实路径超出声明范围、未声明范围却产生变更，或多个分支改动同一路径时，都在执行 Git merge 前 fail-closed。通过后，仲裁器在临时 integration clone 中按顺序合并各分支；成功结果不是临时目录里的悬空 SHA，而是再 pin 到 workspace 控制面下的 `merge-results/<sha>.git` 裸仓库，保证后续 QA、交付和审计可以回放。Git merge 失败只返回结构化 conflict/error，不让模型自由改冲突。这样先把 **scope-verified merge arbitration + durable integration commit** 建成可信边界，下一步才值得把拓扑同级子任务并行派发。
 
 第四小步新增 `src/devpilot/rd/integration.py` 和 schema v14 的 `rd_merge_arbitrations`：多上游子任务的合并结果现在是 durable control-plane state，而不是一次性的临时 Git 操作。控制面会读取下游 plan item 的 `depends_on`，要求每个上游工单已经 `VERIFIED` 且有交付 SHA，再把上游 key、SHA 和声明写入范围 canonicalize 成指纹。同一需求 revision、同一组输入只会复用同一条仲裁记录；`merged`、`scope_violation`、`write_overlap` 和 `conflict` 都可回放，`error` 不持久化为终态，避免把临时 Git/基础设施失败误判成永久冲突。当前调度仍未开放并行派发；这一步只把“多个上游验收后如何得到可审计集成输入”做成可靠端口。面试表达：这是 **durable merge arbitration state + canonical input fingerprinting + first-write-wins idempotence**。
+第五小步开放 **DAG 就绪调度与真正并行派发**：工单创建不再使用线性 dependency 链，根子任务携带需求冻结基线、即时就绪，无依赖关系的子任务因此真正同时派发；下游子任务的基线在派发前才物化——单上游继承父交付提交，多上游先经 merge arbitration 产出 durable integration commit 并 pin 进 requirement Git 存储，再冻结为该工单的 base。关键正确性修正：**集成基线是计算出来的，不是传进来的**——仲裁器用 `git merge-base` 求输入分支的真实共同祖先并据此 diff 归因，否则菱形结构里父任务的工作会被错误计进每个分支的写入范围，产生假越界和假重叠。执行计划因此新增单叶子收敛约束：并行分支必须由依赖全部上游的收尾子任务汇总，保证交付物永远有唯一集成来源；收敛叶子跑全量回归，并行分支只验收自己的 SPEC-ID。merge 仲裁失败（越界/重叠/冲突）不再让任何 Agent 自由处置，而是结构化升级人工。面试表达：**DAG-ready scheduling + computed integration base + diamond convergence invariant + acceptance-scoped branch verification**。
 
 ## 9. 验证方式
 
@@ -189,6 +190,9 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 - `test_disjoint_scopes_merge_into_one_audited_commit`：无重叠写入范围的分支能合并，并把集成提交 pin 成可回放裸仓库；
 - `test_scope_violation_is_rejected_before_merge` / `test_parallel_overlap_is_rejected_before_git_conflict_resolution`：越界写入和并行路径重叠都在 Git merge 前被拒绝；
 - `test_multi_parent_dependencies_merge_into_durable_idempotent_result`：多上游验收提交能合并为 durable integration commit，重复调用复用同一仲裁记录；
+- `test_parallel_roots_are_ready_together_and_convergent_leaf_waits` / `test_multi_parent_base_materializes_through_merge_arbitration`：并行根同时就绪、收敛叶子等待，多上游基线经合并仲裁物化为可回放的集成提交；
+- `test_integration_base_is_computed_common_ancestor_not_supplied_floor`：菱形结构里集成基线取真实共同祖先，父任务工作不会被错误归因；
+- `test_scope_violation_escalates_requirement_instead_of_dispatching`：仲裁失败结构化升级人工，升级期间不再派发；
 - `test_dependency_merge_requires_verified_upstream` / `test_scope_violation_is_persisted_as_deterministic_arbitration_result`：未验收上游不能合并，范围违规会成为可回放的确定性仲裁结果；
 - `test_execution_planner_prompt_uses_public_acceptance_refs_without_hidden_inputs`：Planner 只看到公开验收引用，看不到隐藏输入；
 - `test_planner_failure_falls_back_to_explicit_legacy_plan`：规划失败显式记录 legacy fallback，不伪装成动态规划成功。
@@ -197,4 +201,4 @@ memory 分层不是“给模型多塞一些历史文本”，而是把不同寿�
 
 可以这样描述：
 
-> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic/procedural 是人工维护或人工审核后的长期记忆；渲染时保留 source provenance 和独立预算，明确记忆不是授权。控制面把事件、产物、人工反馈、知识草稿和已发布流程投影成三层记忆来源，并把任务证据提炼为待审核候选，人工接受后才注入执行，使“证据存在”“候选生成”和“已经注入执行”不混淆。多 Agent 规划采用 plan-execute separation：Planner 只能提出经验证的子任务 DAG，控制面校验依赖、验收映射和并行写入边界后按规格 revision 持久化；执行先按 serial lowering 保持安全，合并侧再用 scope-verified merge arbitration 把真实变更路径、写入合同和 durable integration commit 绑定起来，并用 canonical fingerprint 持久化仲裁结果，避免 Worker 重启或并发重试产生不可解释的第二份集成事实。
+> DevPilot 的 Agent Runtime 采用分层统一，而不是形式统一：可恢复的研发任务使用 durable node workflow，节点 Handler 只表达业务动作，共享 NodeWorker 统一处理 lease、fencing、checkpoint、human gate、quarantine/recover 和审计；checkpoint 是带版本和 digest 的 recovery contract，恢复通过 staged restore verification 验证。工具调用采用 runtime-enforced budget：共享 `BoundedToolSession` 统一拥有轮数、调用数、deadline 和 timeline，预算耗尽后不再向模型提供工具描述，因此模型即使在收尾轮继续输出 tool_calls 也无法执行。对于短生命周期推理 job 和串行浏览器员工，系统用 RuntimeProfile 显式声明它们不是 checkpointable Saga，避免错误的恢复承诺。memory 上下文采用分层合同：episodic 只描述本次运行，semantic/procedural 是人工维护或人工审核后的长期记忆；渲染时保留 source provenance 和独立预算，明确记忆不是授权。控制面把事件、产物、人工反馈、知识草稿和已发布流程投影成三层记忆来源，并把任务证据提炼为待审核候选，人工接受后才注入执行，使“证据存在”“候选生成”和“已经注入执行”不混淆。多 Agent 规划采用 plan-execute separation：Planner 只能提出经验证的子任务 DAG，控制面校验依赖、验收映射和并行写入边界后按规格 revision 持久化；执行按 DAG 就绪计算并行派发，合并侧再用 scope-verified merge arbitration 把真实变更路径、写入合同和 durable integration commit 绑定起来，并用 canonical fingerprint 持久化仲裁结果，避免 Worker 重启或并发重试产生不可解释的第二份集成事实。

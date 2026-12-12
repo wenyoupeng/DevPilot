@@ -263,7 +263,10 @@ def main(argv=None):
     def authorize(company, actor, project):
         return authorize_rd_project(auth, company, actor, project)
 
-    roles = RequirementRoles(local.requirements, local.requirement_git, authorize)
+    from .integration import PlanIntegrator
+
+    integrator = PlanIntegrator(local.requirements, local.requirement_git, local.workspaces)
+    roles = RequirementRoles(local.requirements, local.requirement_git, authorize, integrator)
     handlers = {
         "validate": lambda context: NodeResult(),
         "repository": local.repository,

@@ -144,3 +144,40 @@ def test_branch_not_descended_from_base_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match="后代"):
         MergeArbitrator(manager).merge(bare, base_sha, [raw])
+
+
+def test_integration_base_is_computed_common_ancestor_not_supplied_floor(tmp_path):
+    """Diamond shape: branches off a shared parent must diff against that parent.
+
+    Diffing against the requirement floor would blame the parent's work on every
+    branch, producing false scope violations and false write overlaps.
+    """
+    manager, bare, base_sha = fixture(tmp_path)
+    parent = clone_branch(bare, tmp_path, "parent-work")
+    (parent / "src" / "shared.py").write_text("print('shared')\n", encoding="utf-8")
+    parent_sha = commit_all(parent, "shared parent work")
+
+    api = tmp_path / "api-branch"
+    docs = tmp_path / "docs-branch"
+    git(tmp_path, "clone", "-q", str(parent), str(api))
+    git(tmp_path, "clone", "-q", str(parent), str(docs))
+    (api / "src" / "api.py").write_text("print('api')\n", encoding="utf-8")
+    commit_all(api, "api work")
+    (docs / "docs" / "api.md").write_text("# api\n", encoding="utf-8")
+    commit_all(docs, "docs work")
+
+    outcome = MergeArbitrator(manager).merge(
+        bare,
+        base_sha,
+        [contribution(api, "api", "src"), contribution(docs, "docs", "docs")],
+    )
+
+    assert outcome.status == "merged"
+    assert outcome.integration_base == parent_sha
+    # shared.py came from the parent and must not be attributed to either branch.
+    assert outcome.changed_paths == {
+        "api": ["src/api.py"],
+        "docs": ["docs/api.md"],
+    }
+    merged_tree = git(Path(outcome.merge_repo), "show", outcome.merge_sha + ":src/shared.py")
+    assert merged_tree == "print('shared')"

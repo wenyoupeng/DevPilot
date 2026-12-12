@@ -184,7 +184,7 @@ def approved_claim(local, req_id):
     return local.requirements.claim_pm(COMPANY)
 
 
-def test_plan_driven_publish_lowers_dag_to_serial_orders_and_scoped_holdout(tmp_path):
+def test_plan_driven_publish_creates_dag_orders_with_scoped_holdout(tmp_path):
     local, repo, employee, _ = setup(tmp_path)
     req = create(local, repo, employee, skip=False, request_id="plan-driven")
     claim = approved_claim(local, req["id"])
@@ -213,7 +213,15 @@ def test_plan_driven_publish_lowers_dag_to_serial_orders_and_scoped_holdout(tmp_
     detail = local.requirements.detail(COMPANY, req["id"])
     assert detail["execution_plan"]["planner"] == "execution-planner"
     assert [order["plan_item_key"] for order in detail["orders"]] == ["api", "docs"]
-    assert detail["orders"][1]["dependency"] == detail["orders"][0]["id"]
+    # DAG dispatch: no linear dependency chain; roots carry the frozen requirement
+    # base and dependents get their integration base materialized at dispatch time.
+    assert all(order["dependency"] is None for order in detail["orders"])
+    assert (
+        detail["orders"][0]["base_sha"]
+        == local.requirements.detail(COMPANY, req["id"])["orders"][0]["base_sha"]
+    )
+    assert detail["orders"][0]["base_sha"]
+    assert detail["orders"][1]["base_sha"] is None
     manifest = next(
         path.name for path in local.requirements.folder(req["id"]).iterdir() if path.is_dir()
     )

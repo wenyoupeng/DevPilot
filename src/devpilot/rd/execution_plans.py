@@ -249,6 +249,12 @@ def validate_executable_plan(
         raise ValueError("当前执行器尚不支持子任务角色：" + "、".join(unsupported))
     if require_bootstrap and topological_order(plan)[0] != "bootstrap":
         raise ValueError("GREENFIELD 执行计划必须先建立 bootstrap 骨架")
+    leaves = plan_leaves(plan)
+    if len(leaves) != 1:
+        raise ValueError(
+            "执行计划必须收敛为唯一收尾子任务：并行分支必须由依赖全部上游的最终子任务汇总，"
+            "否则交付无法确定唯一集成来源（当前收尾子任务：" + "、".join(leaves) + "）"
+        )
     return plan
 
 
@@ -277,6 +283,13 @@ def parallelism_width(plan: dict[str, Any]) -> int:
     for level in depth.values():
         widths[level] = widths.get(level, 0) + 1
     return max(widths.values(), default=0)
+
+
+def plan_leaves(plan: dict[str, Any]) -> list[str]:
+    """Plan items nothing depends on; a convergent DAG has exactly one."""
+    items = {item["key"]: item for item in plan["items"]}
+    depended = {dependency for item in items.values() for dependency in item["depends_on"]}
+    return sorted(key for key in items if key not in depended)
 
 
 def legacy_execution_plan(mode: str, spec_ids: list[str]) -> dict[str, Any]:

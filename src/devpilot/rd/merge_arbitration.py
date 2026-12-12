@@ -43,6 +43,7 @@ class MergeOutcome:
     status: str
     merge_sha: str = ""
     merge_repo: str = ""
+    integration_base: str = ""
     changed_paths: dict[str, list[str]] = field(default_factory=dict)
     violations: dict[str, list[str]] = field(default_factory=dict)
     overlap_paths: list[str] = field(default_factory=list)
@@ -54,6 +55,7 @@ class MergeOutcome:
             "status": self.status,
             "merge_sha": self.merge_sha,
             "merge_repo": self.merge_repo,
+            "integration_base": self.integration_base,
             "changed_paths": self.changed_paths,
             "violations": self.violations,
             "overlap_paths": self.overlap_paths,
@@ -170,6 +172,63 @@ class MergeArbitrator:
                     raise
         return target
 
+    def _fetch_inputs(
+        self, repo: Path, contributions: list[MergeContribution]
+    ) -> dict[str, str] | MergeOutcome:
+        refs: dict[str, str] = {}
+        for contribution in contributions:
+            contribution.validate()
+            ref = "refs/inputs/" + contribution.key
+            refs[contribution.key] = ref
+            self.manager._run(
+                [
+                    "fetch",
+                    "--no-tags",
+                    "--",
+                    str(contribution.workspace),
+                    "HEAD:" + ref,
+                ],
+                cwd=repo,
+                timeout=60,
+            )
+            fetched = (
+                self.manager._run(["rev-parse", "--verify", ref], cwd=repo, timeout=30)
+                .stdout.decode("ascii")
+                .strip()
+            )
+            if fetched != contribution.sha:
+                return MergeOutcome(
+                    "error",
+                    error="子任务工作区 HEAD 与登记交付提交不一致",
+                )
+        return refs
+
+    def _integration_base(
+        self, repo: Path, base_sha: str, contributions: list[MergeContribution]
+    ) -> str | MergeOutcome:
+        if len(contributions) == 1:
+            # merge-base of a single commit degenerates to the commit itself;
+            # one branch's changes are diffed against the requirement floor instead.
+            return base_sha
+        merge_base = self.manager._run(
+            ["merge-base", *[item.sha for item in contributions]],
+            cwd=repo,
+            check=False,
+            timeout=30,
+        )
+        integration_base = merge_base.stdout.decode("ascii").strip()
+        if merge_base.returncode != 0 or not _SHA.fullmatch(integration_base):
+            return MergeOutcome("error", error="合并输入没有共同祖先，无法确定集成基线")
+        floor = self.manager._run(
+            ["merge-base", "--is-ancestor", base_sha, integration_base],
+            cwd=repo,
+            check=False,
+            timeout=30,
+        )
+        if floor.returncode != 0 and integration_base != base_sha:
+            return MergeOutcome("error", error="集成基线不起源于需求冻结基线，拒绝合并")
+        return integration_base
+
     def merge(
         self, base_repo: Path, base_sha: str, contributions: list[MergeContribution]
     ) -> MergeOutcome:
@@ -182,43 +241,41 @@ class MergeArbitrator:
         keys = [item.key for item in contributions]
         if len(keys) != len(set(keys)):
             raise ValueError("合并子任务标识不能重复")
-        changed, violations, overlaps = self._inspect(base_sha, contributions)
-        if violations:
-            return MergeOutcome("scope_violation", changed_paths=changed, violations=violations)
-        if overlaps:
-            return MergeOutcome("write_overlap", changed_paths=changed, overlap_paths=overlaps)
+        # The integration base is computed, not configured: scope attribution must diff
+        # each branch against the real common ancestor of the inputs, otherwise shared
+        # upstream work (e.g. a bootstrap parent) is wrongly blamed on every branch.
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary) / "integration"
             self.manager._run(
                 ["clone", "--no-local", "--quiet", "--", str(base_repo), str(repo)], timeout=60
             )
+            refs = self._fetch_inputs(repo, contributions)
+            if isinstance(refs, MergeOutcome):
+                return refs
+            resolved = self._integration_base(repo, base_sha, contributions)
+            if isinstance(resolved, MergeOutcome):
+                return resolved
+            integration_base = resolved
+            changed, violations, overlaps = self._inspect(integration_base, contributions)
+            if violations:
+                return MergeOutcome(
+                    "scope_violation",
+                    changed_paths=changed,
+                    violations=violations,
+                    integration_base=integration_base,
+                )
+            if overlaps:
+                return MergeOutcome(
+                    "write_overlap",
+                    changed_paths=changed,
+                    overlap_paths=overlaps,
+                    integration_base=integration_base,
+                )
             self.manager._run(
-                ["checkout", "-q", "-b", "integration", base_sha], cwd=repo, timeout=30
+                ["checkout", "-q", "-b", "integration", integration_base], cwd=repo, timeout=30
             )
             for contribution in contributions:
-                ref = "refs/inputs/" + contribution.key
-                self.manager._run(
-                    [
-                        "fetch",
-                        "--no-tags",
-                        "--",
-                        str(contribution.workspace),
-                        "HEAD:" + ref,
-                    ],
-                    cwd=repo,
-                    timeout=60,
-                )
-                fetched = (
-                    self.manager._run(["rev-parse", "--verify", ref], cwd=repo, timeout=30)
-                    .stdout.decode("ascii")
-                    .strip()
-                )
-                if fetched != contribution.sha:
-                    return MergeOutcome(
-                        "error",
-                        changed_paths=changed,
-                        error="子任务工作区 HEAD 与登记交付提交不一致",
-                    )
+                ref = refs[contribution.key]
                 merged = self.manager._run(
                     [
                         "-c",
@@ -253,6 +310,7 @@ class MergeArbitrator:
                         "conflict" if conflict_paths else "error",
                         changed_paths=changed,
                         conflict_paths=conflict_paths,
+                        integration_base=integration_base,
                         error=merged.stderr.decode("utf-8", errors="replace")[:1000],
                     )
             merge_sha = (
@@ -262,5 +320,9 @@ class MergeArbitrator:
             )
             merge_repo = self._pin_merge(repo, merge_sha)
         return MergeOutcome(
-            "merged", merge_sha=merge_sha, merge_repo=str(merge_repo), changed_paths=changed
+            "merged",
+            merge_sha=merge_sha,
+            merge_repo=str(merge_repo),
+            changed_paths=changed,
+            integration_base=integration_base,
         )

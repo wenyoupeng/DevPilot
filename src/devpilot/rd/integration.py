@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 from .execution_plans import _relative_scope
@@ -102,6 +103,10 @@ class PlanIntegrator:
         )
         if outcome.status == "error":
             raise ConflictError("合并仲裁暂时失败：" + (outcome.error or "Git 集成失败"))
+        if outcome.status == "merged":
+            # Downstream work orders resolve their base through RequirementGit, so the
+            # integration commit must be pinned there too, not only in merge-results.
+            self.git.pin(Path(outcome.merge_repo), outcome.merge_sha)
         return self.requirements.record_merge_arbitration(
             company,
             req_id,

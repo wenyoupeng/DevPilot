@@ -102,8 +102,10 @@ class RequirementRoles:
         requirements: RequirementStore,
         git: RequirementGit,
         authorize: Callable[[str, str, str], bool],
+        integrator=None,
     ):
         self.requirements, self.git, self.authorize = requirements, git, authorize
+        self.integrator = integrator
 
     def infer(
         self, company: str, prompt: str, schema: dict[str, Any], cancelled: Callable[[], bool]
@@ -187,6 +189,7 @@ class RequirementRoles:
             "executor 只能使用 implementation、documentation 或 research；不要生成 verification 子任务，独立 QA 已由系统负责。"
             "depends_on 必须形成无环 DAG；acceptance 只能引用给定 SPEC-ID，并且所有 SPEC-ID 至少要被一个子任务覆盖。"
             "write_scope 是仓库相对路径，不确定时留空；如果两个可写子任务可以并行，它们的 write_scope 必须非空且不重叠。"
+            "计划必须收敛为唯一收尾子任务：并行分支后面必须有一个依赖全部上游分支的子任务负责汇总集成，不能留下多个没有下游的子任务。"
             "不要包含隐藏场景的输入、预期值或判分规则。"
         )
         prompt = policy + "\n" + context
@@ -376,31 +379,94 @@ class RequirementRoles:
             cancelled,
         )
 
+    def _prepare_dag_base(self, order: dict[str, Any]) -> bool:
+        """Materialize the integration base for a DAG-driven order before dispatch.
+
+        Single-parent orders inherit the parent delivered commit; multi-parent orders
+        first run merge arbitration so the downstream builds on a durable integration
+        commit. Deterministic arbitration failures escalate to the human instead of
+        letting any agent improvise a merge.
+        """
+        try:
+            inputs = self.requirements.dependency_merge_inputs(
+                order["company"], order["req_id"], order["revision"], order["plan_item_key"]
+            )
+        except (ConflictError, KeyError):
+            return False
+        if not inputs:
+            LOG.error("计划根节点工单缺少冻结基线 order=%s", order["id"])
+            return False
+        if len(inputs) == 1:
+            base = inputs[0]["sha"]
+        else:
+            if self.integrator is None:
+                LOG.error("多上游工单需要合并仲裁器，但当前进程未配置 order=%s", order["id"])
+                return False
+            try:
+                result = self.integrator.arbitrate_dependencies(
+                    order["company"],
+                    order["req_id"],
+                    order["revision"],
+                    order["plan_item_key"],
+                    order["requirement_base_sha"],
+                )
+            except (ConflictError, ValueError, OSError) as error:
+                LOG.info("合并仲裁暂未完成 order=%s：%s", order["id"], str(error)[:200])
+                return False
+            if result["status"] != "merged":
+                outcome = result.get("outcome") or {}
+                detail = ""
+                if result["status"] == "scope_violation":
+                    detail = "；越界写入：" + str(outcome.get("violations", {}))[:300]
+                elif result["status"] == "write_overlap":
+                    detail = "；并行重叠路径：" + str(outcome.get("overlap_paths", []))[:300]
+                elif result["status"] == "conflict":
+                    detail = "；冲突路径：" + str(outcome.get("conflict_paths", []))[:300]
+                self.requirements.block_pending(
+                    order, "并行子任务合并仲裁失败（" + result["status"] + "）" + detail
+                )
+                return False
+            base = result["merge_sha"]
+        try:
+            self.requirements.materialize_order_base(order, base)
+        except ConflictError:
+            return False
+        return True
+
+    def _dispatch_order(self, company: str, order: dict[str, Any]) -> None:
+        if not self.authorize(company, order["actor"], order["project_id"]):
+            self.requirements.block_pending(order, "项目授权已失效")
+            return
+        if (
+            order.get("plan_item_key")
+            and not order.get("base_sha")
+            and not self._prepare_dag_base(order)
+        ):
+            return
+        try:
+            self.requirements.store.create_task(
+                company,
+                order["employee_id"],
+                order["actor"],
+                {
+                    "requirements": self.requirements.execution_prompt(order),
+                    "acceptance": "由独立 QA 对固定提交验收",
+                    "overrides": {"rework_limit": 2},
+                },
+                work_order_id=order["id"],
+            )
+        except ConflictError:
+            return
+        except (KeyError, ValueError):
+            self.requirements.block_pending(order, "研发配置无效或缺失")
+
     def maintain(self, company: str) -> None:
         for task in self.requirements.obsolete_tasks(company):
             self.requirements.store.cancel(company, task["id"], task["actor"])
         self.requirements.expire(company)
         self.requirements.synchronize(company)
         for order in self.requirements.pending(company):
-            if not self.authorize(company, order["actor"], order["project_id"]):
-                self.requirements.block_pending(order, "项目授权已失效")
-                continue
-            try:
-                self.requirements.store.create_task(
-                    company,
-                    order["employee_id"],
-                    order["actor"],
-                    {
-                        "requirements": self.requirements.execution_prompt(order),
-                        "acceptance": "由独立 QA 对固定提交验收",
-                        "overrides": {"rework_limit": 2},
-                    },
-                    work_order_id=order["id"],
-                )
-            except ConflictError:
-                continue
-            except (KeyError, ValueError):
-                self.requirements.block_pending(order, "研发配置无效或缺失")
+            self._dispatch_order(company, order)
         claim = self.requirements.claim_pm(company)
         if claim:
             try:
