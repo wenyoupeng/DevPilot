@@ -9,6 +9,7 @@ from devpilot.rd.execution_plans import validate_executable_plan
 from devpilot.rd.integration import PlanIntegrator, canonical_merge_inputs, merge_fingerprint
 from devpilot.rd.requirement_worker import RequirementRoles
 from devpilot.rd.storage import ConflictError
+from devpilot.rd.workspace import WorkspaceError
 from test_rd_execution_plans import approved_claim, item, plan
 from test_rd_requirements import COMPANY, commit, create, setup
 
@@ -283,3 +284,24 @@ def test_scope_violation_escalates_requirement_instead_of_dispatching(tmp_path):
     assert "scope_violation" in row["reason"]
     # Nothing may be dispatched while escalation is unresolved.
     assert pending_keys(local, detail["id"]) == {}
+
+
+def test_ensure_materializes_missing_base_mirror_after_remote_head_moves(tmp_path):
+    local, _repo, _employee, remote = setup(tmp_path)
+    workspace = tmp_path / "advance"
+    git(tmp_path, "clone", "-q", str(remote), str(workspace))
+    (workspace / "feature.txt").write_text("x\n", encoding="utf-8")
+    commit(workspace)
+    git(workspace, "push", str(remote), "HEAD:refs/heads/main")
+    sha = git(workspace, "rev-parse", "HEAD")
+    assert not local.requirement_git.path(sha).is_dir()
+    mirror = local.requirement_git.ensure(sha, str(remote), None)
+    assert mirror.is_dir()
+    assert local.requirement_git.checked(sha) == mirror
+    assert local.requirement_git.ensure(sha, str(remote), None) == mirror
+
+
+def test_ensure_rejects_sha_missing_on_remote(tmp_path):
+    local, _repo, _employee, remote = setup(tmp_path)
+    with pytest.raises(WorkspaceError):
+        local.requirement_git.ensure("0" * 40, str(remote), None)

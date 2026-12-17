@@ -71,6 +71,38 @@ class RequirementGit:
             raise ConflictError("需求冻结的 Git 基线不一致")
         return path
 
+    def ensure(self, sha: str, remote: str, credentials: dict | None) -> Path:
+        """Materialize the frozen base mirror from the remote when it is missing.
+
+        Mirrors are created once at bind time for the head of that moment. Any
+        requirement frozen after the remote head moved references a sha nobody
+        pinned, so dispatch must re-materialize the mirror — otherwise every
+        requirement after the first one fails in the repository node.
+        """
+        path = self.path(sha)
+        if path.is_dir():
+            return self.checked(sha)
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "repo.git"
+            self.manager._run(
+                [
+                    *ssh_prefix(credentials),
+                    "-c",
+                    "protocol.file.allow=always",
+                    "clone",
+                    "--bare",
+                    "--no-tags",
+                    "--",
+                    remote,
+                    str(source),
+                ],
+                timeout=300,
+            )
+            self.manager._run(
+                ["rev-parse", "--verify", f"{sha}^{{commit}}"], cwd=source, timeout=30
+            )
+            return self.pin(source, sha)
+
     def rev(self, source: Path, ref: str) -> str:
         return (
             self.manager._run(["rev-parse", "--verify", ref], cwd=source, timeout=30)

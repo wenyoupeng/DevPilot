@@ -45,6 +45,7 @@ class LocalWorkspace:
         self.fetch = None
         self.requirements = RequirementStore(store)
         self.requirement_git = RequirementGit(self.requirements, self.workspaces)
+        self.base_mirror_credentials: dict | None = None
         self.knowledge_drafts = (
             KnowledgeDraftSubmitter(auth, knowledge_inbox, knowledge_state)
             if auth is not None and knowledge_inbox is not None and knowledge_state is not None
@@ -80,6 +81,8 @@ class LocalWorkspace:
         if order:
             context.authorize()
             sha = order["previous_sha"] or order["base_sha"]
+            if order.get("remote"):
+                self.requirement_git.ensure(sha, order["remote"], self.base_mirror_credentials)
             source = self.requirement_git.checked(sha)
             if (self.workspaces.tasks_root / task_id / "workspace.json").is_file():
                 record = self.workspaces.reopen(task_id)
@@ -228,6 +231,10 @@ def _wire_runtime(local, runtime_config, roles, handlers, enabled):
             )
 
         local.fetch = fetch
+        local.base_mirror_credentials = {
+            "ssh_key": str(remote["key"]),
+            "known_hosts": str(remote["known_hosts"]),
+        }
     return runtime, suspend
 
 

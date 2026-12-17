@@ -370,6 +370,14 @@ class RequirementStore:
             result["execution_plan"] = self._execution_plan_detail(
                 db, company, req_id, row["revision"]
             )
+            result["merge_arbitrations"] = [
+                self._merge_arbitration_dict(item)
+                for item in db.execute(
+                    """SELECT * FROM rd_merge_arbitrations
+                    WHERE company=? AND req_id=? AND revision=? ORDER BY created""",
+                    (company, req_id, row["revision"]),
+                )
+            ]
             result["reports"] = [
                 dict(report)
                 for report in db.execute(
