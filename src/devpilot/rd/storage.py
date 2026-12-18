@@ -2102,6 +2102,46 @@ class RdStore:
             raise RuntimeError("attempt outcome invariant violated")
         return result
 
+    def interrupt_running_attempts(
+        self, company: str, task_id: str, reason: str, *, lease: Any = None
+    ) -> int:
+        """Close still-running attempts as failed when the live worker abandons them.
+
+        A worker exiting the node loop over a control-plane conflict must not
+        leave a running attempt behind: the row blocks every future
+        begin_attempt and prevents the lease from releasing, turning the
+        original conflict into a misleading lease-expiry failure cycle.  This
+        mirrors the post-quarantine fencing closure, but happens immediately
+        instead of after lease expiry.
+        """
+        token = _lease_token(lease)
+        with self._tx() as db:
+            self._task_row(db, company, task_id)
+            self._lease_guard(db, task_id, token)
+            now = _now()
+            running = db.execute(
+                "SELECT * FROM rd_attempts WHERE task_id=? AND status='running'", (task_id,)
+            ).fetchall()
+            for attempt in running:
+                db.execute(
+                    "UPDATE rd_attempts SET status='failed',finished=?,error=? WHERE id=? AND status='running'",
+                    (now, _text(reason, "error", required=False, limit=32_000), attempt["id"]),
+                )
+                self._event(
+                    db,
+                    task_id,
+                    "attempt_interrupted",
+                    {"attempt_id": attempt["id"], "reason": reason},
+                    node=attempt["node"],
+                    attempt_id=attempt["id"],
+                    lease_token=token,
+                )
+                db.execute(
+                    "UPDATE rd_nodes SET status='failed',updated=? WHERE task_id=? AND node=? AND status='running'",
+                    (now, task_id, attempt["node"]),
+                )
+            return len(running)
+
     def record_event(
         self,
         company: str,

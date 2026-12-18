@@ -33,6 +33,10 @@ class RuntimeTaskStore(Protocol):
 
     def task_status(self, company: str, task_id: str) -> str: ...
 
+    def interrupt_running_attempts(
+        self, company: str, task_id: str, reason: str, *, lease: Any = None
+    ) -> int: ...
+
     def begin_attempt(
         self,
         company: str,
@@ -312,15 +316,36 @@ class NodeWorker:
                         {"message": "现场尚未可靠保存或退出未经确认，保留并发名额"},
                         lease=lease,
                     )
-        except ConflictError:
-            LOG.info("任务租约或状态发生变化，等待恢复，任务 %s", task_id)
+        except ConflictError as conflict:
+            # A control-plane conflict (state machine rejection, stale revision,
+            # lease race) is never a silent event: left unrecorded it surfaces
+            # only as a lease-expiry cycle that hides the actual cause.
+            LOG.warning("任务控制面冲突，任务 %s：%s", task_id, conflict, exc_info=True)
+            self._interrupt_orphans(task_id, lease, f"控制面冲突：{conflict}")
         except Exception:
             # No user input or secret-bearing subprocess details in shared logs.
-            LOG.error("节点 Worker 未能完成处理，等待租约恢复，任务 %s", task_id)
+            LOG.error("节点 Worker 未能完成处理，等待租约恢复，任务 %s", task_id, exc_info=True)
+            self._interrupt_orphans(task_id, lease, "节点 Worker 异常退出，尝试已中断")
         finally:
             done.set()
             heartbeat.join()
         return task_id
+
+    def _interrupt_orphans(self, task_id: str, lease: Any, reason: str) -> None:
+        """Best-effort closure of running attempts the worker is abandoning.
+
+        The interrupt itself may fail when the conflict that brought us here
+        already invalidated the lease; the post-expiry fencing path remains
+        the backstop in that case.
+        """
+        try:
+            interrupted = self.store.interrupt_running_attempts(
+                self.company, task_id, reason, lease=lease
+            )
+            if interrupted:
+                LOG.warning("已中断 %d 个被放弃的运行中尝试，任务 %s", interrupted, task_id)
+        except Exception:
+            LOG.warning("运行中尝试中断失败，等待租约过期围栏兜底，任务 %s", task_id, exc_info=True)
 
     def _heartbeat(self, lease, done, lost, deadline):
         while not done.wait(self.heartbeat_seconds):
@@ -490,7 +515,22 @@ class NodeWorker:
             attempt = self.store.begin_attempt(
                 self.company, task_id, node=node, auth_check=self.authorize, lease=lease
             )
-        except (ConflictError, PermissionError):
+        except (ConflictError, PermissionError) as blocked:
+            # A refused begin must be visible: the blocking state (orphaned
+            # attempt, missing configuration, revoked authorization) otherwise
+            # surfaces only as a lease-expiry cycle with no recorded cause.
+            LOG.warning("节点尝试无法开始 task=%s node=%s：%s", task_id, node, blocked)
+            try:
+                self.store.record_event(
+                    self.company,
+                    task_id,
+                    "attempt_begin_blocked",
+                    {"message": str(blocked), "node": node},
+                    node=node,
+                    lease=lease,
+                )
+            except Exception:
+                LOG.warning("节点尝试阻塞事件落库失败 task=%s", task_id, exc_info=True)
             return "stop"
 
         platform = attempt["config"].get("platform") or {}

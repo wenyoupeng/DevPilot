@@ -493,3 +493,46 @@ def test_structured_evidence_default_fail_and_private_overlap():
     with pytest.raises(ValueError, match="私有"):
         sanitized_repro(report, "确认文本处理", cases)
     assert sanitized_repro(report, "公开样例 " + PRIVATE, cases) == report
+
+
+def test_mark_running_recovers_awaiting_human_approval_after_resume(tmp_path):
+    """人工 resume 后需求处于 AWAITING_HUMAN_APPROVAL 时开发必须能继续。
+
+    升级人工的需求经 control(resume) 修订后进入 AWAITING_HUMAN_APPROVAL，
+    而人工单 resume 决策本身已经表达了继续开发的意图；mark_running 不能把
+    这种状态误判为"工单已停止"，否则任务陷入无声的租约过期循环。
+    """
+    local, repo, employee, _ = setup(tmp_path)
+    store = local.artifacts.store
+    req = create(local, repo, employee)
+    RequirementRoles(local.requirements, local.requirement_git, lambda *_: True).maintain(COMPANY)
+    now = [1000.0]
+    queue = LeaseQueue(store, clock=lambda: now[0])
+    for _ in range(3):
+        lease = queue.claim_next(COMPANY, "fixture", lease_seconds=10, grace_seconds=1)
+        assert lease is not None
+        store.begin_attempt(COMPANY, lease["task_id"], lease=lease, auth_check=lambda *_: True)
+        now[0] += 15
+        assert len(queue.recover_expired(COMPANY)) == 1
+        queue.reconcile(lease, process_stopped=True, workspace_reconciled=True)
+    detail = local.requirements.detail(COMPANY, req["id"])
+    assert detail["status"] == "ESCALATED_TO_HUMAN"
+
+    task_id = detail["orders"][0]["task_id"]
+    human = store.task(COMPANY, task_id)["human_tasks"][-1]
+    assert human["kind"] == "retry_exhausted"
+    store.decide(COMPANY, task_id, human["id"], "fixture_owner", {"decision": "resume"})
+    # 需求级 resume 把规格送回审批态（revision 不变），模拟事故中的状态错位。
+    local.requirements.control(COMPANY, req["id"], "resume")
+    detail = local.requirements.detail(COMPANY, req["id"])
+    assert detail["status"] == "AWAITING_HUMAN_APPROVAL"
+
+    lease = queue.claim_next(COMPANY, "fixture", lease_seconds=10, grace_seconds=1)
+    assert lease is not None
+    order = local.requirements.order(task_id)
+    assert order is not None and order["status"] == "BLOCKED"
+    local.requirements.mark_running(order, lease["fencing_token"], order["base_sha"])
+    detail = local.requirements.detail(COMPANY, req["id"])
+    assert detail["status"] == "DEV_IN_PROGRESS"
+    assert detail["orders"][0]["status"] == "DEV_RUNNING"
+    assert detail["orders"][0]["infra_retry_count"] == 0

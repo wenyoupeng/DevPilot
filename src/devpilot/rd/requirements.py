@@ -1247,7 +1247,7 @@ class RequirementStore:
             self.store._lease_guard(db, order["task_id"], token)
             row = self._req(db, order["company"], order["req_id"])
             if (
-                row["status"] == "ESCALATED_TO_HUMAN"
+                row["status"] in {"ESCALATED_TO_HUMAN", "AWAITING_HUMAN_APPROVAL"}
                 and row["revision"] == order["revision"]
                 and order["status"]
                 in {
@@ -1268,7 +1268,7 @@ class RequirementStore:
                     raise ConflictError("工单已停止或被新修订取代")
                 db.execute(
                     """UPDATE rd_requirements SET status='DEV_IN_PROGRESS',reason='',updated=?
-                    WHERE id=? AND revision=? AND status='ESCALATED_TO_HUMAN'""",
+                    WHERE id=? AND revision=? AND status IN ('ESCALATED_TO_HUMAN','AWAITING_HUMAN_APPROVAL')""",
                     (self.clock(), order["req_id"], order["revision"]),
                 )
                 db.execute(

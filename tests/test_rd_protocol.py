@@ -534,3 +534,32 @@ def test_settings_save_resumes_authorization_blocked_tasks(tmp_path):
     still_blocked = store.task(COMPANY, blocked["id"])
     assert still_blocked["status"] == "waiting_approval"
     assert still_blocked["blocked_reason"].startswith("授权阻塞：")
+
+
+def test_interrupt_running_attempts_closes_orphan_and_flips_node(tmp_path):
+    store = configured_store(tmp_path)
+    task = new_task(store)
+    attempt = store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
+    with pytest.raises(ConflictError):
+        store.begin_attempt(COMPANY, task["id"], auth_check=lambda *_: True)
+
+    closed = store.interrupt_running_attempts(COMPANY, task["id"], "控制面冲突：测试中断")
+    assert closed == 1
+
+    conn = sqlite3.connect(store.path)
+    try:
+        row = conn.execute(
+            "SELECT status, error FROM rd_attempts WHERE id=?", (attempt["id"],)
+        ).fetchone()
+        assert row[0] == "failed" and "测试中断" in row[1]
+        node = conn.execute(
+            "SELECT status FROM rd_nodes WHERE task_id=? AND node=?",
+            (task["id"], task["current_node"]),
+        ).fetchone()
+        assert node[0] == "failed"
+    finally:
+        conn.close()
+    detail = store.task(COMPANY, task["id"])
+    assert any(event["kind"] == "attempt_interrupted" for event in detail["events"])
+    # 第二次调用没有运行中的尝试，幂等返回零。
+    assert store.interrupt_running_attempts(COMPANY, task["id"], "重复中断") == 0
