@@ -37,6 +37,8 @@ services:
     command: ["/opt/devpilot/bin/entrypoint-web.sh"]
     expose:
       - "18765"
+    ports:
+      - "127.0.0.1:18765:18765"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18765/healthz"]
       interval: 30s
