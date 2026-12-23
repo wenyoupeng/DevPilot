@@ -50,8 +50,8 @@ services:
       - /var/lib/kb-rd:/var/lib/kb-rd
       - /opt/agent-kb/wen-knowledge-base:/opt/agent-kb/wen-knowledge-base
       - /etc/kb-mcp:/etc/kb-mcp
-      - /etc/wen-knowledge-base:/etc/wen-knowledge-base
-      - /var/lib/kb-ai-secret:/var/lib/kb-ai-secret
+      - /etc/wen-knowledge-storage.json:/etc/wen-knowledge-storage.json
+      - /var/lib/kb-ai-secrets:/var/lib/kb-ai-secrets
     depends_on:
       - app
 
@@ -76,11 +76,21 @@ services:
       - /var/lib/kb-rd:/var/lib/kb-rd
       - /opt/agent-kb/wen-knowledge-base:/opt/agent-kb/wen-knowledge-base
       - /etc/kb-mcp:/etc/kb-mcp
-      - /etc/wen-knowledge-base:/etc/wen-knowledge-base
+      - /etc/wen-knowledge-storage.json:/etc/wen-knowledge-storage.json
       # rd-worker 派发隔离容器：宿主 docker socket + 宿主路径视角一致
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-999}"
+
+  # rd 隔离容器的出网代理：rd-egress 是 internal 网络（无直连），
+  # squid 同时挂 rd-egress 和默认桥接，把受控出站提供给隔离容器。
+  # 新服务器境外直连，不再需要 mihomo/socat 那套翻wall链。
+  squid:
+    image: ubuntu/squid:latest
+    restart: unless-stopped
+    networks:
+      - rd-egress
+      - default
 
   caddy:
     image: caddy:2-alpine
@@ -94,6 +104,11 @@ services:
       - caddy-config:/config
     depends_on:
       - app
+
+networks:
+  rd-egress:
+    external: true
+    name: rd-egress
 
 volumes:
   caddy-data:
