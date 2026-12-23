@@ -39,6 +39,7 @@ RETRIEVAL_DEFAULTS = {
     "qa_evidence_chunks": 8,
     "bm25_k1": 1.2,
     "bm25_b": 0.75,
+    "include_deprecated": False,
 }
 _MODES = {"lexical", "hybrid", "hybrid_rerank"}
 _BOUNDS = {
@@ -73,7 +74,9 @@ def retrieval_settings(value):
     result = dict(RETRIEVAL_DEFAULTS, **value)
     if result["mode"] not in _MODES or result["fusion"] not in _FUSIONS:
         raise ValueError("无效检索模式")
-    if not isinstance(result["rerank_enabled"], bool):
+    if not isinstance(result["rerank_enabled"], bool) or not isinstance(
+        result["include_deprecated"], bool
+    ):
         raise ValueError("检索参数超出允许范围")
     for key, (low, high, kind) in _BOUNDS.items():
         item = result[key]
@@ -254,6 +257,13 @@ def _score_fused(fused, content_terms, qcf, dense_only_floor, cfg):
     return scored
 
 
+DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
+
+
+def _is_deprecated(status):
+    return (status or "").strip().casefold() in {s.casefold() for s in DEPRECATED_STATUSES}
+
+
 def _filter_fresh_legs(vectors, company, legs):
     fresh = vectors.fresh_doc_shas(company)
     published = vectors.published_chunks(
@@ -344,7 +354,9 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
             break
 
     # 并发更新期正常事件：腿查询到读原文之间文档已重发，旧命中丢弃即可。
-    matches, stale_dropped = [], 0
+    matches, stale_dropped, deprecated_dropped = [], 0, 0
+    indexed_times = vectors.doc_indexed_times(company)
+    include_deprecated = bool(cfg.get("include_deprecated"))
     for c in rows:
         h = c["hit"]
         try:
@@ -360,6 +372,13 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         start = max(1, min(h["start"], len(lines)))
         end = min(len(lines), max(h["end"], start) + 2)
         status = re.search(r"^status:\s*(.+)$", text, re.M)
+        status_value = status[1].strip() if status else "未标记"
+        deprecated = _is_deprecated(status_value)
+        if deprecated and not include_deprecated:
+            deprecated_dropped += 1
+            continue
+        published = indexed_times.get(h["path"])
+        superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
         matches.append(
             {
                 "coverage": c["coverage"],
@@ -372,7 +391,10 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                 "score": round(c.get("rerank", c["score"]), 6),
                 # 分数量纲：精排分（0~1 相关性）和 RRF 融合分（约 0.03）不能互相比较。
                 "score_kind": "rerank" if c.get("rerank") is not None else "rrf",
-                "status": status[1] if status else "未标记",
+                "status": status_value,
+                "deprecated": deprecated,
+                "superseded_by": superseded_match[1].strip() if superseded_match else "",
+                "published_at": published,
                 "matched_terms": [
                     t
                     for t in content_terms
@@ -391,10 +413,11 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         "scanned_notes": len(fresh),
         "bounded_search": True,
         "stale_dropped": stale_dropped,
+        "deprecated_dropped": deprecated_dropped,
         "incomplete": False,
         "timings": timings,
         "rerank": rerank_state,
-        "notice": "分数表示检索相关性，不是答案置信度；请读取原文核实。",
+        "notice": "分数表示检索相关性，不是答案置信度；请读取原文核实，并留意 published_at 时间戳判断新旧。",
     }
 
 

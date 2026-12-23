@@ -650,3 +650,5 @@ summary{cursor:pointer;font-size:11px;color:#5A5546;padding:5px 0;letter-spacing
 .rd-guest-pre{max-height:320px;overflow:auto;font-size:12px;line-height:1.55}
 .detail-row{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:3px 0;color:var(--muted)}
 .detail-row span:last-child{color:var(--ink)}
+
+.deprecated-note{color:#a33;font-weight:600}

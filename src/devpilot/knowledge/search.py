@@ -20,6 +20,13 @@ def tokens(text):
     return list(dict.fromkeys(out))
 
 
+DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
+
+
+def _is_deprecated(status):
+    return (status or "").strip().casefold() in {s.casefold() for s in DEPRECATED_STATUSES}
+
+
 def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_terms, query, cfg):
     # Never return stale/deleted data from an incomplete index refresh.
     if name not in seen:
@@ -51,6 +58,10 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
     end = min(len(lines), index + 3)
     status = re.search(r"^status:\s*(.+)$", text, re.M)
     verified = bool(status and status[1].strip() in {"已解决", "resolved", "verified"})
+    deprecated = _is_deprecated(status[1] if status else "")
+    if deprecated and not cfg.get("include_deprecated"):
+        return None
+    superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
     title_hit = query.casefold() in name.casefold()
     haystack = (name + " " + text).casefold()
     coverage = (
@@ -80,6 +91,8 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
         "sha256": sha,
         "score": round(score, 6),
         "status": status[1] if status else "未标记",
+        "deprecated": deprecated,
+        "superseded_by": superseded_match[1].strip() if superseded_match else "",
         "matched_terms": [t for t in terms if t in (name + " " + text).casefold()][:12],
         "reason": "标题匹配" if title_hit else "全文相关性匹配",
         "verified": verified,
@@ -205,12 +218,20 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
         if content_terms:
             matches = [m for m in matches if m["coverage"] >= cfg["coverage_floor"]]
         matches.sort(key=lambda row: (-row["score"], row["path"]))
+        # 词法降级没有账本：用文件 mtime 作为发布时间近似值，语义在 notice 中说明。
+        for m in matches[:limit]:
+            try:
+                target = kb.root.joinpath(*m["path"].split("/"))
+                if target.is_file() and not target.is_symlink():
+                    m["published_at"] = target.stat().st_mtime
+            except (OSError, ValueError):
+                pass
         return {
             "matches": matches[:limit],
             "scanned_notes": len(seen),
             "bounded_search": True,
             "incomplete": incomplete,
-            "notice": "分数表示检索相关性，不是答案置信度；请读取原文核实。",
+            "notice": "分数表示检索相关性，不是答案置信度；请读取原文核实，并留意 published_at 时间戳判断新旧。",
         }
     finally:
         db.close()

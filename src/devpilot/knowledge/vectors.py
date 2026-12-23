@@ -721,6 +721,18 @@ def fresh_doc_shas(company):
         db.close()
 
 
+def doc_indexed_times(company):
+    """path -> 发布时间戳（账本提交点）；与 doc_sha 同事务写入，可作 system time。"""
+    db = _meta_db()
+    try:
+        return {
+            r[0]: r[1]
+            for r in db.execute("SELECT path,indexed FROM docs WHERE company=?", (company,))
+        }
+    finally:
+        db.close()
+
+
 def published_chunks(company, paths):
     """账本已发布的 chunk_id 集合：path -> {chunk_id,...}，按命中路径限定。
 
