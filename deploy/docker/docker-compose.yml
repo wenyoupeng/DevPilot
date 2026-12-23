@@ -11,6 +11,12 @@ x-common: &common
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
+    args:
+      # 构建期代理：Dockerfile 内 curl 下载 docker CLI 需要；
+      # 部署主机用本机 sing-box/clash 混合端口，无代理环境可留空
+      HTTP_PROXY: "${BUILD_PROXY:-}"
+      HTTPS_PROXY: "${BUILD_PROXY:-}"
+      NO_PROXY: "localhost,127.0.0.1"
   env_file: devpilot.env
   restart: unless-stopped
   volumes:
