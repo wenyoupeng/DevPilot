@@ -1,0 +1,100 @@
+# DevPilot 一体化编排：web + ai-worker + rd-worker + skills-sync + caddy(TLS)
+# 用法：docker compose --env-file devpilot.env up -d --build
+#
+# 数据路径设计：使用与旧生产一致的宿主绝对路径 bind mount，而不是命名卷。
+# 原因：rd-worker 通过宿主 docker.sock 派发隔离容器时，传给宿主 docker 的
+# 工作区路径必须在宿主文件系统上真实存在——只有宿主路径直挂才能保证
+# 容器内外的路径视角一致。
+name: devpilot
+
+x-common: &common
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+  env_file: devpilot.env
+  restart: unless-stopped
+  volumes:
+    - /var/lib/kb-mcp:/var/lib/kb-mcp
+    - /var/lib/kb-mcp-library:/var/lib/kb-mcp-library
+    - /var/lib/kb-mcp-inbox:/var/lib/kb-mcp-inbox
+    - /var/lib/kb-mcp-status:/var/lib/kb-mcp-status
+    - /var/lib/kb-ai-queue:/var/lib/kb-ai-queue
+    - /var/lib/kb-ai-run:/var/lib/kb-ai-run
+    - /var/lib/kb-rd:/var/lib/kb-rd
+    - /opt/agent-kb/wen-knowledge-base:/opt/agent-kb/wen-knowledge-base
+    - /etc/kb-mcp:/etc/kb-mcp
+    - /etc/wen-knowledge-base:/etc/wen-knowledge-base
+
+services:
+  app:
+    <<: *common
+    command: ["/opt/devpilot/bin/entrypoint-web.sh"]
+    expose:
+      - "18765"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18765/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  ai-worker:
+    <<: *common
+    command: ["/opt/devpilot/bin/entrypoint-ai-worker.sh"]
+    volumes:
+      - /var/lib/kb-mcp:/var/lib/kb-mcp
+      - /var/lib/kb-mcp-library:/var/lib/kb-mcp-library
+      - /var/lib/kb-mcp-inbox:/var/lib/kb-mcp-inbox
+      - /var/lib/kb-mcp-status:/var/lib/kb-mcp-status
+      - /var/lib/kb-ai-queue:/var/lib/kb-ai-queue
+      - /var/lib/kb-ai-run:/var/lib/kb-ai-run
+      - /var/lib/kb-rd:/var/lib/kb-rd
+      - /opt/agent-kb/wen-knowledge-base:/opt/agent-kb/wen-knowledge-base
+      - /etc/kb-mcp:/etc/kb-mcp
+      - /etc/wen-knowledge-base:/etc/wen-knowledge-base
+      - /var/lib/kb-ai-secret:/var/lib/kb-ai-secret
+    depends_on:
+      - app
+
+  skills-sync:
+    <<: *common
+    command: ["/opt/devpilot/bin/entrypoint-skills-sync.sh"]
+    depends_on:
+      - app
+
+  rd-worker:
+    <<: *common
+    command: ["/opt/devpilot/bin/entrypoint-rd-worker.sh"]
+    depends_on:
+      - app
+    volumes:
+      - /var/lib/kb-mcp:/var/lib/kb-mcp
+      - /var/lib/kb-mcp-library:/var/lib/kb-mcp-library
+      - /var/lib/kb-mcp-inbox:/var/lib/kb-mcp-inbox
+      - /var/lib/kb-mcp-status:/var/lib/kb-mcp-status
+      - /var/lib/kb-ai-queue:/var/lib/kb-ai-queue
+      - /var/lib/kb-ai-run:/var/lib/kb-ai-run
+      - /var/lib/kb-rd:/var/lib/kb-rd
+      - /opt/agent-kb/wen-knowledge-base:/opt/agent-kb/wen-knowledge-base
+      - /etc/kb-mcp:/etc/kb-mcp
+      - /etc/wen-knowledge-base:/etc/wen-knowledge-base
+      # rd-worker 派发隔离容器：宿主 docker socket + 宿主路径视角一致
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-999}"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy-data:
+  caddy-config:

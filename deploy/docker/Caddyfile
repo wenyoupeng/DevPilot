@@ -1,0 +1,7 @@
+{
+	admin off
+}
+
+https://vps.aipilot.wiki {
+	reverse_proxy app:18765
+}
