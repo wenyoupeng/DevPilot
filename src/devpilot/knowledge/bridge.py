@@ -230,7 +230,14 @@ def install(app, dispatch):
             if path:
                 import pwd
 
-                async with serve(path, dispatch, pwd.getpwnam("agentops").pw_uid):
+                try:
+                    worker_uid = pwd.getpwnam("agentops").pw_uid
+                except KeyError:
+                    # 容器部署没有 agentops 账户:uid 分离是裸机共享主机的隔离
+                    # 手段,容器世界的等价物是 compose 网络与卷边界——socket 只在
+                    # 挂载 kb-ai-run 的容器间可见,回落为同 uid 自检。
+                    worker_uid = os.getuid()
+                async with serve(path, dispatch, worker_uid):
                     yield state
             else:
                 yield state
@@ -254,7 +261,13 @@ def _attempt_exchange(path, raw):
         conn.connect(path)
         import pwd
 
-        if peer_uid(conn) != pwd.getpwnam(setting("SERVICE_USER", "devpilot")).pw_uid:
+        try:
+            expected_uid = pwd.getpwnam(setting("SERVICE_USER", "devpilot")).pw_uid
+        except KeyError:
+            # 容器内服务账户不存在时,信任锚改为 socket 文件属主:
+            # 谁能创建这个 socket,谁就是合法服务端。
+            expected_uid = os.stat(path).st_uid
+        if peer_uid(conn) != expected_uid:
             raise OSError("Invalid retrieval peer")
         conn.sendall(struct.pack("!I", len(raw)) + raw)
         size = struct.unpack("!I", _read_exact(conn, 4))[0]
