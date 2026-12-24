@@ -105,3 +105,30 @@ def test_deprecated_drop_is_counted_in_cfg(tmp_path):
     )
     assert result is None
     assert cfg["deprecated_dropped"] == 1
+
+
+def test_markdown_divider_start_is_not_frontmatter(tmp_path):
+    # 以 ----（Markdown 分隔线）开头的存量文档不是 frontmatter，
+    # 其下方正文里的 status: 已废止 仍应按历史行为生效。
+    content = "----\n\n旧文档正文\n\n---\n\nstatus: 已废止\n接口报错\n"
+    db = sqlite3.connect(tmp_path / "s5.sqlite3")
+    db.execute("CREATE TABLE docs(path TEXT PRIMARY KEY,sha TEXT,content TEXT)")
+    db.execute(
+        "INSERT INTO docs VALUES(?,?,?)",
+        ("项目/A/接口报错排查.md", hashlib.sha256(content.encode()).hexdigest(), content),
+    )
+    cfg = dict(CFG)
+    result = _score_candidate(
+        "项目/A/接口报错排查.md",
+        0,
+        db,
+        {"项目/A/接口报错排查.md"},
+        "",
+        "",
+        ["接口", "报错"],
+        ["接口", "报错"],
+        "接口报错",
+        cfg,
+    )
+    assert result is None  # 全文模式下废止仍生效
+    assert cfg["deprecated_dropped"] == 1

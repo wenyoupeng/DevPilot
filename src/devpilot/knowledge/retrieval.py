@@ -263,12 +263,16 @@ DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
 def _metadata_region(text):
     """frontmatter 存在时只在其中提取元数据，避免正文代码示例里的同名字段被误读。
 
+    判定遵循静态站点生成器惯例：首行必须恰为 ---（四连字符 ---- 是
+    Markdown 分隔线不是 frontmatter），结束符必须是独占一行的 ---。
     无 frontmatter 的文档维持历史行为（全文首匹配），不破坏存量。
     """
-    if text.startswith("---"):
-        end = text.find("\n---", 3)
-        if end != -1:
-            return text[:end]
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return text
+    for i in range(1, len(lines)):
+        if lines[i].strip() in {"---", "..."}:
+            return "".join(lines[:i])
     return text
 
 
