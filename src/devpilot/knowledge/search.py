@@ -23,6 +23,18 @@ def tokens(text):
 DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
 
 
+def _metadata_region(text):
+    """frontmatter 存在时只在其中提取元数据，避免正文代码示例里的同名字段被误读。
+
+    无 frontmatter 的文档维持历史行为（全文首匹配），不破坏存量。
+    """
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            return text[:end]
+    return text
+
+
 def _is_deprecated(status):
     return (status or "").strip().casefold() in {s.casefold() for s in DEPRECATED_STATUSES}
 
@@ -56,14 +68,17 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
     _, index = max(strength, default=(0, 0))
     start = max(0, index - 1)
     end = min(len(lines), index + 3)
-    status = re.search(r"^status:\s*(.+)$", text, re.M)
+    meta = _metadata_region(text)
+    status = re.search(r"^status:\s*(.+)$", meta, re.M)
     verified = bool(status and status[1].strip() in {"已解决", "resolved", "verified"})
     deprecated = _is_deprecated(status[1] if status else "")
     if deprecated and not cfg.get("include_deprecated"):
+        # cfg 是 search() 每次调用新建的合并字典，可安全用作调用级计数通道。
+        cfg["deprecated_dropped"] = cfg.get("deprecated_dropped", 0) + 1
         return None
-    superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
-    applies_match = re.search(r"^applies_to:\s*(.+)$", text, re.M)
-    valid_match = re.search(r"^valid_until:\s*(.+)$", text, re.M)
+    superseded_match = re.search(r"^superseded_by:\s*(.+)$", meta, re.M)
+    applies_match = re.search(r"^applies_to:\s*(.+)$", meta, re.M)
+    valid_match = re.search(r"^valid_until:\s*(.+)$", meta, re.M)
     title_hit = query.casefold() in name.casefold()
     haystack = (name + " " + text).casefold()
     coverage = (
@@ -232,6 +247,7 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
                 pass
         return {
             "matches": matches[:limit],
+            "deprecated_dropped": cfg.get("deprecated_dropped", 0),
             "scanned_notes": len(seen),
             "bounded_search": True,
             "incomplete": incomplete,
