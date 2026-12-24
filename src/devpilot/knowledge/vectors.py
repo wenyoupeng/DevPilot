@@ -244,6 +244,16 @@ def embed_texts(key, texts, timeout=3.0):
     return out
 
 
+def rerank_key(company):
+    """rerank 凭据：网关模式返回 ''（认证由网关令牌承担）；直连模式取公司百炼 key。"""
+    if gateway_endpoint()[0]:
+        return ""
+    key = bailian_key(company)
+    if not key:
+        raise BailianUnavailable("未配置百炼 API Key")
+    return key
+
+
 def rerank_texts(key, query, documents, timeout=3.0):
     """gte-rerank-v2; returns relevance scores aligned with documents.
     网关模式走 OpenAI 风格的 /rerank 中继，直连模式用 DashScope 原生协议。"""
@@ -286,9 +296,10 @@ _qv_cache: dict[tuple[str, str], tuple[list[float], float]] = {}
 
 
 def embed_query(company, query, timeout=3.0):
-    """Query embedding with a small per-company LRU cache; '' key -> unavailable."""
-    key = bailian_key(company)
+    """Query embedding with a small per-company LRU cache; '' key -> unavailable.
+    网关模式下完全不触碰密钥解密路径：进程零密钥是设计目标而非副作用。"""
     base, _token = gateway_endpoint()
+    key = "" if base else bailian_key(company)
     if not key and not base:
         raise BailianUnavailable("未配置百炼 API Key")
     stamp = hashlib.sha256((key or base).encode()).hexdigest()[:12] + "|" + query
@@ -512,8 +523,10 @@ class VectorStore:
 
 
 def make_embedder(company, timeout=30.0):
+    if gateway_endpoint()[0]:
+        return lambda texts: embed_texts("", texts, timeout)
     key = bailian_key(company)
-    if not key and not gateway_endpoint()[0]:
+    if not key:
         raise BailianUnavailable("未配置百炼 API Key")
     return lambda texts: embed_texts(key, texts, timeout)
 

@@ -111,3 +111,15 @@ def test_embed_query_unavailable_without_key_or_gateway(monkeypatch):
     monkeypatch.setattr(vectors, "bailian_key", lambda company: "")
     with pytest.raises(vectors.BailianUnavailable):
         vectors.embed_query("任何公司", "查询")
+
+
+def test_gateway_mode_never_touches_decryption(gateway_env, monkeypatch):
+    def explode(company):
+        raise AssertionError("网关模式不应读取公司密钥")
+
+    monkeypatch.setattr(vectors, "bailian_key", explode)
+    monkeypatch.setattr(vectors, "embed_texts", lambda key, texts, timeout: [[0.2] * vectors.DIM])
+    vec = vectors.embed_query("任何公司", "查询")
+    assert len(vec) == vectors.DIM
+    embedder = vectors.make_embedder("任何公司")
+    assert embedder(["x"]) == [[0.2] * vectors.DIM]
