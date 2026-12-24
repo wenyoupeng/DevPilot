@@ -32,11 +32,13 @@ def _metadata_region(text):
     """
     lines = text.splitlines(keepends=True)
 
-    def is_delimiter(line):
-        # YAML 分隔符必须顶格：strip 会把块标量里合法的缩进 --- 行误判为边界。
-        return line == line.lstrip() and line.rstrip() in {"---", "..."}
+    def is_delimiter(line, allow_end_marker=True):
+        # YAML 分隔符必须顶格：strip 会把块标量里合法的缩进 --- 行误判为边界；
+        # 起始符只能是 ---（... 是结束符），否则以 ... 开头的正文会被误吞。
+        markers = {"---", "..."} if allow_end_marker else {"---"}
+        return line == line.lstrip() and line.rstrip() in markers
 
-    if not lines or not is_delimiter(lines[0]):
+    if not lines or not is_delimiter(lines[0], allow_end_marker=False):
         return text
     for i in range(1, len(lines)):
         if is_delimiter(lines[i]):
