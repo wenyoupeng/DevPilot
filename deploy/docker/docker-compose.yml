@@ -128,6 +128,10 @@ services:
     networks:
       - rd-egress
       - default
+    # cache_peer 指向代理桥：单独启动 squid/magpie 时桥必须先起，
+    # 否则 never_direct 下全部出网中断
+    depends_on:
+      - proxy-bridge
 
   caddy:
     image: caddy:2-alpine
