@@ -54,6 +54,10 @@ def test_magpie_base_normalization(value, expected):
         "http://evil.com",
         "http://magpie.internal",
         "http://172.18.0.5",
+        "http://3232235521",
+        "http://0xc0a80001",
+        "http://10",
+        "http://2130706433",
     ],
 )
 def test_magpie_base_rejects_non_loopback_or_malformed(value):

@@ -39,20 +39,19 @@ def normalize_base(value):
         ):
             raise ValueError("无效地址")
         host = parsed.hostname.lower()
-        if host != "localhost" and not _SERVICE_NAME.fullmatch(host):
+        # inet_aton 语义下纯数字/十六进制单标签是合法 IP 简写
+        # （"3232235521"=192.168.0.1、"0xc0a80001"、"10"=0.0.0.10），
+        # 系统解析器会当 IP 直连而 ipaddress 模块拒认——不算服务名
+        numeric_shorthand = re.fullmatch(r"[0-9]+", host) or re.fullmatch(
+            r"0[xX][0-9a-fA-F]+", host
+        )
+        service_name = _SERVICE_NAME.fullmatch(host) and not numeric_shorthand
+        if host != "localhost" and not service_name:
             try:
                 ip = ipaddress.ip_address(host)
             except ValueError:
                 raise ValueError("loopback only") from None
             if not ip.is_loopback:
-                raise ValueError("loopback only")
-        elif host != "localhost" and _SERVICE_NAME.fullmatch(host):
-            # 数字单标签（如 "10"）是合法的 IPv4 简写形式，不能当服务名放过
-            try:
-                ip = ipaddress.ip_address(host)
-            except ValueError:
-                ip = None
-            if ip is not None and not ip.is_loopback:
                 raise ValueError("loopback only")
         authority = ("[" + host + "]" if ":" in host else host) + (
             (":" + str(parsed.port)) if parsed.port else ""
