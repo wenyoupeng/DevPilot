@@ -138,3 +138,20 @@ def test_knowledge_node_completes_after_review_ingest(monkeypatch):
     assert result.evidence["knowledge_path"].startswith("项目/demo/研发经验/")
     assert submissions and published[0][2] == 7
     assert "<!-- prepared -->" in published[0][1]
+
+
+def test_rd_draft_submit_supports_full_access_platform_admin(tmp_path, monkeypatch):
+    auth, project_id, inbox, state = auth_fixture(tmp_path)
+    submitter = KnowledgeDraftSubmitter(auth, inbox, state)
+    task = {"id": "c" * 32, "company": COMPANY, "actor": "platform_admin"}
+
+    # 默认职责分离:管理员不具公司成员资格,提交被拒
+    try:
+        submitter.submit(task, candidate("c" * 32), project_id)
+        raise AssertionError("应当拒绝平台管理员")
+    except ValueError:
+        pass
+
+    monkeypatch.setenv("DEVPILOT_ADMIN_FULL_ACCESS", "1")
+    result = submitter.submit(task, candidate("c" * 32), project_id)
+    assert result["path"].startswith("项目/demo/研发经验/")

@@ -879,3 +879,25 @@ async def test_memory_candidates_are_reviewed_through_employee_route(rd_app):
         detail = (await browser.get(RD + "employees/" + employee["id"])).json()
         assert detail["memory"]["accepted_items"] == []
         assert detail["memory"]["semantic"]["sources"][1]["count"] == 0
+
+
+async def test_rd_workspace_opens_for_full_access_platform_admin(rd_app, monkeypatch):
+    web, _, _, project_id = rd_app
+    async with client(web) as browser:
+        await login(browser, "rd_platform")
+        assert (await browser.get(RD + "employees")).status_code == 403
+        monkeypatch.setenv("DEVPILOT_ADMIN_FULL_ACCESS", "1")
+        response = await browser.get(RD + "employees")
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "employees": [],
+            "projects": [{"id": project_id, "name": "演示项目"}],
+        }
+        # header 缺失时 query 指定非 personal 公司仍然拒绝
+        del browser.headers["X-Knowledge-Path"]
+        assert (
+            await browser.get(RD + "employees", params={"knowledge_path": "acme-travel"})
+        ).status_code == 403
+        browser.headers["X-Knowledge-Path"] = quote(PERSONAL)
+        monkeypatch.delenv("DEVPILOT_ADMIN_FULL_ACCESS")
+        assert (await browser.get(RD + "employees")).status_code == 403

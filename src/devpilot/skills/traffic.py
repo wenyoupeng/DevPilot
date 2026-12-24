@@ -61,33 +61,46 @@ class SkillTraffic:
             if held_company:
                 company_slot.release()
 
+    async def _session_identity(self, scope, request):
+        if scope["method"] == "POST" and request.headers.get("origin") != self.wrapped.origin:
+            return "", "", False, JSONResponse({"error": "来源验证失败"}, 403)
+        session = await run_in_threadpool(
+            self.wrapped.store.session, request.cookies.get(self.wrapped.cookie)
+        )
+        if not session:
+            return "", "", False, JSONResponse({"error": "请先登录"}, 401)
+        from devpilot.config import admin_full_access
+
+        if session["role"] == "admin" and not admin_full_access():
+            return "", "", False, JSONResponse({"error": "平台管理员不能访问公司业务"}, 403)
+        if scope["method"] == "POST" and not hmac.compare_digest(
+            request.headers.get("x-csrf-token", ""), session["csrf"]
+        ):
+            return "", "", False, JSONResponse({"error": "会话验证失败"}, 403)
+        actor = session["username"]
+        actor_is_admin = session["role"] == "admin"
+        company = unquote(request.headers.get("x-knowledge-path", "")) or request.query_params.get(
+            "knowledge_path", ""
+        )
+        if not company:
+            choices = (
+                self.wrapped.store.companies()
+                if actor_is_admin
+                else self.wrapped.store.companies(actor)
+            )
+            if len(choices) != 1:
+                return "", "", False, JSONResponse({"error": "请明确选择公司"}, 400)
+            company = choices[0]["name"]
+        return company, actor, actor_is_admin, None
+
     async def _authenticate(self, scope):
         request = Request(scope)
         if request.headers.get("host") != urlsplit(self.wrapped.origin).netloc:
             return "", JSONResponse({"error": "Invalid host"}, 421)
         if scope["path"].startswith("/api/admin/"):
-            if scope["method"] == "POST" and request.headers.get("origin") != self.wrapped.origin:
-                return "", JSONResponse({"error": "来源验证失败"}, 403)
-            session = await run_in_threadpool(
-                self.wrapped.store.session, request.cookies.get(self.wrapped.cookie)
-            )
-            if not session:
-                return "", JSONResponse({"error": "请先登录"}, 401)
-            if session["role"] == "admin":
-                return "", JSONResponse({"error": "平台管理员不能访问公司业务"}, 403)
-            if scope["method"] == "POST" and not hmac.compare_digest(
-                request.headers.get("x-csrf-token", ""), session["csrf"]
-            ):
-                return "", JSONResponse({"error": "会话验证失败"}, 403)
-            actor = session["username"]
-            company = unquote(
-                request.headers.get("x-knowledge-path", "")
-            ) or request.query_params.get("knowledge_path", "")
-            if not company:
-                choices = self.wrapped.store.companies(actor)
-                if len(choices) != 1:
-                    return "", JSONResponse({"error": "请明确选择公司"}, 400)
-                company = choices[0]["name"]
+            company, actor, actor_is_admin, error = await self._session_identity(scope, request)
+            if error is not None:
+                return "", error
         else:
             authorization = request.headers.get("authorization", "")
             identity = (
@@ -98,8 +111,14 @@ class SkillTraffic:
             if not identity or identity["id"].startswith("legacy-"):
                 return "", JSONResponse({"error": "unauthorized"}, 401)
             company, actor = identity["company"], identity["actor"]
+            actor_is_admin = False
         try:
-            await run_in_threadpool(self.wrapped.store.company, actor, company)
+            if actor_is_admin:
+                registered = await run_in_threadpool(self.wrapped.store.companies)
+                if company not in {c["name"] for c in registered}:
+                    raise ValueError("公司未登记")
+            else:
+                await run_in_threadpool(self.wrapped.store.company, actor, company)
         except ValueError:
             return "", JSONResponse({"error": "公司未授权"}, 403)
         return company, None

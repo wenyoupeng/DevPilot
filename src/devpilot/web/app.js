@@ -48,8 +48,9 @@ function showLogin(){disposeAI();disposeSkills();disposeContent();if(typeof disp
 function allowedViews(){
  if(session.user.role==='guest')return ['ai','library','employees'];
  const all=Object.keys(labels).filter(x=>x!=='rd');
- let views=session.user.role==='admin'?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','glossary','ai']:session.user.role==='owner'?all.filter(x=>!['models','proxy','retrieval','todos'].includes(x)):all.filter(x=>!['models','proxy','retrieval','users','eval','todos'].includes(x));
- if(session.user.role==='owner'&&(session.user.company||currentCompany)===(session.rd_company||'personal'))views.push('rd','rd-settings');
+ const fullAdmin=session.user.role==='admin'&&session.admin_full_access;
+ let views=session.user.role==='admin'&&!fullAdmin?['overview','users','models','retrieval','proxy','events','settings','prompts','todos','glossary','ai']:fullAdmin?all:session.user.role==='owner'?all.filter(x=>!['models','proxy','retrieval','todos'].includes(x)):all.filter(x=>!['models','proxy','retrieval','users','eval','todos'].includes(x));
+ if((session.user.role==='owner'||fullAdmin)&&(session.user.company||currentCompany)===(session.rd_company||'personal'))views.push('rd','rd-settings');
  return views;
 }
 function guestBannerRefresh(){const b=$('#guest-banner');if(!b||!session||session.user.role!=='guest')return;api('guest/status').then(data=>{const n=$('#guest-remaining');if(n&&data.guest)n.textContent=String(data.guest.remaining);}).catch(()=>{});}
@@ -77,7 +78,7 @@ async function enter(){
  if(platform){
   select=el('select');select.id='company-select';select.setAttribute('aria-label','配置目标公司');
   for(const c of roster.all_companies){const o=el('option','',c.name);o.value=c.name;select.append(o);}
-  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(typeof disposeRD==='function')disposeRD();if(typeof navOnCompanyChange==='function')navOnCompanyChange();if(['models','retrieval','ai'].includes(currentView))navigate(currentView,{mode:'replace'});};$('.topbar').prepend(select);
+  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(typeof disposeRD==='function')disposeRD();if(typeof navOnCompanyChange==='function')navOnCompanyChange();navigate(currentView,{mode:'replace'});};$('.topbar').prepend(select);
  }
  const allowed=allowedViews();if(!allowed.includes(currentView))currentView=platform?'overview':'ai';
  $('.avatar').textContent=session.user.username.slice(0,1).toUpperCase();$('#login').hidden=true;$('#dashboard').hidden=false;$('#identity').textContent=session.user.username;
@@ -93,8 +94,8 @@ async function navigate(view,opts={}){
  if(opts.mode==='pop'){}else if(opts.mode==='replace')history.replaceState(null,'','/admin/?'+urlParams);else history.pushState(null,'','/admin/?'+urlParams);
  navLastUrl=location.href;
  disposeAI();disposeSkills();disposeContent();if(typeof disposeRD==='function')disposeRD();const epoch=++navigationEpoch;currentView=view;$('#workspace-company').textContent=currentCompany;$('#company-icon').textContent=currentCompany.slice(0,1);$('#company-footer').textContent='DevPilot · '+currentCompany+'知识库';storageSet(sessionStorage,'devpilot-view',view);document.body.classList.remove('nav-open');$('#mobile-nav').setAttribute('aria-expanded','false');$('main').classList.toggle('chat-page',view==='ai');
- const displayCompany=session.user.role==='admin'?'平台管理':currentCompany;
- $('#workspace-company').textContent=displayCompany;$('#company-icon').textContent=displayCompany.slice(0,1);$('#company-select')?.toggleAttribute('hidden',!['models','retrieval','ai'].includes(view));
+ const displayCompany=session.user.role==='admin'&&!session.admin_full_access?'平台管理':currentCompany;
+ $('#workspace-company').textContent=displayCompany;$('#company-icon').textContent=displayCompany.slice(0,1);$('#company-select')?.toggleAttribute('hidden',!session.admin_full_access&&!['models','retrieval','ai'].includes(view));
   const [title,description]=view==='rd'?RD_PAGE_LABEL:view==='rd-settings'?['平台配置','设置研发组的执行范围与运行参数。']:labels[view];$('#breadcrumb').textContent=title;$('#page-title').textContent=title;$('#page-description').textContent=view==='library'?'浏览'+currentCompany+'知识库中的经验与文档。':description;$('.workspace>div').firstChild.textContent=displayCompany;$('.workspace-icon').textContent=displayCompany.slice(0,1);$('.main-footer>span').textContent='DevPilot · '+displayCompany;
   const navCat=['rd','rd-settings'].includes(view)?'create':NAV_ITEMS.find(i=>i.view===view)?.cat||'';$('#breadcrumb-cat').textContent=NAV_CATEGORIES.find(c=>c.id===navCat)?.label||(navCat?'账号':'工作空间');
  if(typeof navOnNavigate==='function')navOnNavigate(view);

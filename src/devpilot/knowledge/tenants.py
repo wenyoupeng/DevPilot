@@ -70,7 +70,14 @@ class Tenants:
         if self.legacy_check() and company == DEFAULT and os.environ.get("KB_LEGACY_BEARER") == "1":
             info = next(c for c in self.store.companies() if c["name"] == DEFAULT)
         else:
-            info = self.store.company(owner, company)
+            try:
+                info = self.store.company(owner, company)
+            except ValueError:
+                from devpilot.config import admin_full_access
+
+                if not (admin_full_access() and self.store.platform_admin(owner)):
+                    raise
+                info = self.store.company_registered(company)
         kb = self._registered_library(company, info)
         return company, info, kb
 
