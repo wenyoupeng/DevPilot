@@ -25,6 +25,9 @@ SCHEMA = {"type": "object", "required": ["markdown"]}
         ("http://[::1]:3425", "http://[::1]:3425"),
         ("http://127.0.0.99:1", "http://127.0.0.99:1"),
         ("http://127.0.0.1:3425/gateway/v1", "http://127.0.0.1:3425/gateway"),
+        ("http://llm-gateway:3000", "http://llm-gateway:3000"),
+        ("http://magpie:3425/v1", "http://magpie:3425"),
+        ("https://magpie:3425", "https://magpie:3425"),
     ],
 )
 def test_magpie_base_normalization(value, expected):
@@ -48,6 +51,9 @@ def test_magpie_base_normalization(value, expected):
         "http://127.0.0.1:3425/../etc",
         "x" * 300,
         "http://localhost.evil.com",
+        "http://evil.com",
+        "http://magpie.internal",
+        "http://172.18.0.5",
     ],
 )
 def test_magpie_base_rejects_non_loopback_or_malformed(value):
