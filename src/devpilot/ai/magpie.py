@@ -1,8 +1,18 @@
-"""Loopback-only endpoint for the co-located magpie inference gateway."""
+"""Loopback-or-service-name endpoint for the co-located inference gateway.
+
+信任边界推导：裸机时代网关无鉴权、明文 HTTP，回环即信任边界；
+容器化部署中 compose 内网是内核强制隔离的等价边界。单标签主机名
+（无点，如 `llm-gateway`）无法被公网 DNS 解析，只会命中 docker DNS
+或本地解析，因此它精确表达了"容器内网服务"这一意图；而带点的域名
+与私有 IP 仍被拒绝——192.168.x 可能是局域网任何设备，越出了内核
+强制边界。网关引入鉴权后该约束是纵深防御而非唯一防线。
+"""
 
 import ipaddress
 import re
 from urllib.parse import urlsplit, urlunsplit
+
+_SERVICE_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def normalize_base(value):
@@ -29,7 +39,14 @@ def normalize_base(value):
         ):
             raise ValueError("无效地址")
         host = parsed.hostname.lower()
-        if host != "localhost":
+        # inet_aton 语义下纯数字/十六进制单标签是合法 IP 简写
+        # （"3232235521"=192.168.0.1、"0xc0a80001"、"10"=0.0.0.10），
+        # 系统解析器会当 IP 直连而 ipaddress 模块拒认——不算服务名
+        numeric_shorthand = re.fullmatch(r"[0-9]+", host) or re.fullmatch(
+            r"0[xX][0-9a-fA-F]+", host
+        )
+        service_name = _SERVICE_NAME.fullmatch(host) and not numeric_shorthand
+        if host != "localhost" and not service_name:
             try:
                 ip = ipaddress.ip_address(host)
             except ValueError:
@@ -46,7 +63,7 @@ def normalize_base(value):
     except ValueError as error:
         if str(error) == "loopback only":
             raise ValueError(
-                "Magpie 网关只允许本机回环地址（127.0.0.0/8、::1 或 localhost）"
+                "Magpie 网关只允许回环地址（127.0.0.0/8、::1、localhost）或容器内网服务名（无点单标签）"
             ) from None
         raise ValueError(
             "Magpie 网关地址必须是 http/https 回环地址，不含账号、查询参数或片段"
