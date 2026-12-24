@@ -260,6 +260,18 @@ def _score_fused(fused, content_terms, qcf, dense_only_floor, cfg):
 DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
 
 
+def _metadata_region(text):
+    """frontmatter 存在时只在其中提取元数据，避免正文代码示例里的同名字段被误读。
+
+    无 frontmatter 的文档维持历史行为（全文首匹配），不破坏存量。
+    """
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            return text[:end]
+    return text
+
+
 def _is_deprecated(status):
     return (status or "").strip().casefold() in {s.casefold() for s in DEPRECATED_STATUSES}
 
@@ -371,16 +383,17 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         lines = text.splitlines()
         start = max(1, min(h["start"], len(lines)))
         end = min(len(lines), max(h["end"], start) + 2)
-        status = re.search(r"^status:\s*(.+)$", text, re.M)
+        meta = _metadata_region(text)
+        status = re.search(r"^status:\s*(.+)$", meta, re.M)
         status_value = status[1].strip() if status else "未标记"
         deprecated = _is_deprecated(status_value)
         if deprecated and not include_deprecated:
             deprecated_dropped += 1
             continue
         published = indexed_times.get(h["path"])
-        superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
-        applies_match = re.search(r"^applies_to:\s*(.+)$", text, re.M)
-        valid_match = re.search(r"^valid_until:\s*(.+)$", text, re.M)
+        superseded_match = re.search(r"^superseded_by:\s*(.+)$", meta, re.M)
+        applies_match = re.search(r"^applies_to:\s*(.+)$", meta, re.M)
+        valid_match = re.search(r"^valid_until:\s*(.+)$", meta, re.M)
         matches.append(
             {
                 "coverage": c["coverage"],

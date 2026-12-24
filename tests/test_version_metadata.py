@@ -65,3 +65,43 @@ def test_missing_version_fields_default_empty(tmp_path):
     assert result is not None
     assert result["applies_to"] == ""
     assert result["valid_until"] == ""
+
+
+def test_body_code_example_does_not_inject_metadata(tmp_path):
+    content = "---\nstatus: 已解决\n---\n排查步骤\n\n示例配置：\n\n```yaml\napplies_to: v9.9 伪造\nvalid_until: 1999-01-01\nsuperseded_by: 伪造路径\n```\n"
+    db = sqlite3.connect(tmp_path / "s3.sqlite3")
+    db.execute("CREATE TABLE docs(path TEXT PRIMARY KEY,sha TEXT,content TEXT)")
+    db.execute(
+        "INSERT INTO docs VALUES(?,?,?)",
+        ("项目/A/接口报错排查.md", hashlib.sha256(content.encode()).hexdigest(), content),
+    )
+    result = _score(db)
+    assert result is not None
+    assert result["applies_to"] == ""
+    assert result["valid_until"] == ""
+    assert result["superseded_by"] == ""
+
+
+def test_deprecated_drop_is_counted_in_cfg(tmp_path):
+    content = "---\nstatus: 已废止\n---\n旧排查步骤 接口报错\n"
+    db = sqlite3.connect(tmp_path / "s4.sqlite3")
+    db.execute("CREATE TABLE docs(path TEXT PRIMARY KEY,sha TEXT,content TEXT)")
+    db.execute(
+        "INSERT INTO docs VALUES(?,?,?)",
+        ("项目/A/接口报错排查.md", hashlib.sha256(content.encode()).hexdigest(), content),
+    )
+    cfg = dict(CFG)
+    result = _score_candidate(
+        "项目/A/接口报错排查.md",
+        0,
+        db,
+        {"项目/A/接口报错排查.md"},
+        "",
+        "",
+        ["接口", "报错"],
+        ["接口", "报错"],
+        "接口报错",
+        cfg,
+    )
+    assert result is None
+    assert cfg["deprecated_dropped"] == 1
