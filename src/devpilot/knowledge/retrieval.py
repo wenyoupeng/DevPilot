@@ -349,9 +349,7 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
     if rerank_on and scored:
         cand = scored[: cfg["rerank_candidates"]]
         try:
-            key = vectors.bailian_key(company)
-            if not key:
-                raise vectors.BailianUnavailable("未配置百炼 API Key")
+            key = vectors.rerank_key(company)
             t0 = time.time()
             scores = vectors.rerank_texts(
                 key, query, [c["hit"].get("text", "")[:2000] for c in cand], cfg["rerank_timeout_s"]
