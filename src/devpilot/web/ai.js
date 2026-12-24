@@ -23,7 +23,7 @@ async function renderAI(root){
  const heading=el('div','chat-heading'),title=el('h2','','新会话'),subtitle=el('p','','从知识库中寻找依据');title.tabIndex=-1;heading.append(title,subtitle);
  const toolbarActions=el('div','chat-toolbar-actions'),service=el('span','chat-service');service.append(el('span','dot'),el('span','','正在连接'));
  toolbarActions.append(service,iconButton('plus','开始新会话',()=>openConversation('')));
- if(isAdmin){const settingsButton=iconButton('settings','AI 引擎设置',()=>navigate('models'));toolbarActions.append(settingsButton);}toolbar.append(toggle,heading,toolbarActions);
+ if(isAdmin){const settingsButton=iconButton('settings','LLM 网关设置',()=>navigate('models'));toolbarActions.append(settingsButton);}toolbar.append(toggle,heading,toolbarActions);
  const scrollWrap=el('div','chat-scroll-wrap'),transcript=el('div','chat-transcript');transcript.tabIndex=0;transcript.setAttribute('aria-label','对话消息');
  const latest=button('回到最新',()=>scrollBottom(true),'chat-scroll-latest');latest.prepend(icon('down',14));latest.hidden=true;scrollWrap.append(transcript,latest);
 

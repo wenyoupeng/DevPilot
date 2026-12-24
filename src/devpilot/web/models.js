@@ -9,12 +9,12 @@ async function renderModels(root){
  let whitelist=[...(config.magpie_models||[])],defaultModel=config.magpie_model||'';
  const form=el('form','model-console'),head=el('div','model-console-head');
  head.append(el('div','model-console-mark','AI'),el('div','model-console-heading'));
- head.lastChild.append(el('h2','','模型配置'),el('p','muted','选择当前公司使用的引擎和模型，新任务会使用保存后的配置。'));
+ head.lastChild.append(el('h2','','LLM 网关配置'),el('p','muted','网关连接所有公司共用，公司只需勾选可用模型，新任务会使用保存后的配置。'));
  const shell=el('section','model-console-panel'),grid=el('div','model-console-grid');
- const provider=el('select');provider.name='provider';Object.entries(names).forEach(([id,name])=>{const o=el('option','',name);o.value=id;provider.append(o);});provider.value=config.provider;
- const engineLabel=el('label','model-console-field','引擎');engineLabel.append(provider);
+ // 网关时代引擎固定为网关:厂商差异由 new-api 控制面吸收,业务侧不再暴露引擎概念
+ const provider=el('select');provider.name='provider';const magpieOnly=el('option','','LLM 网关');magpieOnly.value='magpie';provider.append(magpieOnly);provider.value='magpie';provider.hidden=true;
  const modelLabel=el('label','model-console-field','模型'),model=el('select');model.name='model';modelLabel.append(model);
- const modelHint=el('p','model-console-help');modelLabel.append(modelHint);grid.append(engineLabel,modelLabel);
+ const modelHint=el('p','model-console-help');modelLabel.append(modelHint);
  const customWrap=el('label','model-console-field model-custom','自定义模型标识'),custom=el('input');custom.maxLength=80;custom.placeholder='例如 glm-4.7-flash 或 devin/swe-2';customWrap.append(custom);customWrap.hidden=true;
  const whitelistPanel=el('div','whitelist-panel'),whitelistHead=el('div','whitelist-head');whitelistHead.append(el('span','','启用模型'),badge('当前公司','gray'),el('span','muted',currentCompany));
  const whitelistHint=el('p','model-console-help','勾选后，公司成员在问答页只能从这些模型中选择；标记“默认”的是未手动选择时使用的模型。');
@@ -22,9 +22,9 @@ async function renderModels(root){
  const whitelistList=el('div','whitelist-list');whitelistList.setAttribute('role','group');whitelistList.setAttribute('aria-label','启用模型列表');
  const whitelistError=el('p','model-console-help');whitelistError.setAttribute('role','alert');
  whitelistPanel.append(whitelistHead,whitelistHint,whitelistSearch,whitelistList,whitelistError);whitelistPanel.hidden=true;
- const magpieWrap=el('div','model-console-grid'),magpieAddressWrap=el('label','model-console-field','Magpie 网关地址'),magpieAddress=el('input');magpieAddress.type='url';magpieAddress.maxLength=256;magpieAddress.placeholder='http://127.0.0.1:3425';magpieAddress.value=config.magpie_base_url||'http://127.0.0.1:3425';magpieAddressWrap.append(magpieAddress,el('span','model-console-help','仅允许本机回环地址（127.0.0.1、::1 或 localhost），与 worker 同机部署的 magpie 网关。'));
+ const magpieWrap=el('div','model-console-grid'),magpieAddressWrap=el('label','model-console-field','LLM 网关地址'),magpieAddress=el('input');magpieAddress.type='url';magpieAddress.maxLength=256;magpieAddress.placeholder='http://llm-gateway:3000';magpieAddress.value=config.magpie_base_url||'http://llm-gateway:3000';magpieAddressWrap.append(magpieAddress,el('span','model-console-help','仅允许本机回环地址（127.0.0.1、::1 或 localhost）或容器内网服务名（如 llm-gateway）。'));
  const styleWrap=el('label','model-console-field','接口风格'),style=el('select');style.name='api_style';[['openai','OpenAI 兼容'],['anthropic','Anthropic 兼容']].forEach(([id,name])=>{const o=el('option','',name);o.value=id;style.append(o);});style.value=config.magpie_api_style||'openai';styleWrap.append(style);
- magpieWrap.prepend(el('div','model-console-scope','网关连接与 Key · 所有公司共用'));magpieWrap.append(magpieAddressWrap,styleWrap);magpieWrap.hidden=true;
+ magpieWrap.prepend(el('div','model-console-scope','LLM 网关连接与 Key · 所有公司共用'));magpieWrap.append(magpieAddressWrap);magpieWrap.hidden=true;
  const addressWrap=el('label','model-console-field model-custom','API 地址'),address=el('input');address.type='url';address.maxLength=256;address.placeholder='https://example.com/v1';address.value=config.custom_base_url||'';addressWrap.append(address,el('span','model-console-help','填写服务的 API 根地址，通常以 /v1 结尾。'));addressWrap.hidden=true;
  const credential=el('div','model-console-credential'),keyLabel=el('label','model-console-field','API Key'),key=el('input');key.type='password';key.autocomplete='new-password';key.maxLength=512;key.placeholder='输入新 Key，留空使用已保存的 Key';keyLabel.append(key);
  const keyStatus=el('p','model-console-help'),clear=el('input');clear.type='checkbox';const clearLabel=el('label','model-console-check');clearLabel.append(clear,document.createTextNode('保存时清除已保存的 Key'));credential.append(keyLabel,keyStatus,clearLabel);
@@ -44,7 +44,7 @@ async function renderModels(root){
    const group=row.id.includes('/')?row.id.split('/')[0]:'其他';
    if(!groups.has(group))groups.set(group,[]);groups.get(group).push(row);shown++;
   }
-  if(!all.length){whitelistList.append(el('p','empty',entry.error?('模型目录不可用：'+entry.error+'，请检查 Magpie 网关后刷新。'):'尚未读取模型目录，请点击“刷新模型列表”。'));return;}
+  if(!all.length){whitelistList.append(el('p','empty',entry.error?('模型目录不可用：'+entry.error+'，请检查 LLM 网关后刷新。'):'尚未读取模型目录，请点击“刷新模型列表”。'));return;}
   if(!shown){whitelistList.append(el('p','empty','没有匹配的模型，换个关键词试试。'));return;}
   for(const [group,items] of groups){
    whitelistList.append(el('div','whitelist-group',group));
@@ -126,10 +126,10 @@ async function renderModels(root){
  const advanced=el('details','model-advanced'),summary=el('summary','','高级设置'),advancedBody=el('div','model-advanced-body');
  const retries=el('select');[0,1,2].forEach(n=>{const o=el('option','',n+' 次');o.value=String(n);retries.append(o);});retries.value=String(config.retries);const retryLabel=el('label','model-console-field','临时错误重试');retryLabel.append(retries);
  const fallbackLabel=el('label','model-console-check'),fallback=el('input');fallback.type='checkbox';fallback.checked=!!config.fallback_enabled;fallback.onchange=markDirty;
- fallbackLabel.append(fallback,document.createTextNode('所选模型不存在时，自动回退到默认模型（仅 Magpie 引擎生效）'));
- advancedBody.append(retryLabel,fallbackLabel);advanced.append(summary,advancedBody);
+ fallbackLabel.append(fallback,document.createTextNode('所选模型不存在时，自动回退到默认模型'));
+ advancedBody.append(styleWrap,retryLabel,fallbackLabel);advanced.append(summary,advancedBody);
  const save=el('button','primary','保存配置');save.type='submit';const footer=el('div','model-console-footer'),saveStatus=el('p','model-console-save-status');saveStatus.setAttribute('role','status');footer.append(save,saveStatus);form.append(head,shell,advanced,footer);root.append(form);
- function visibility(){const id=provider.value,isApi=Object.hasOwn(draftKeys,id),isMagpie=id==='magpie';credential.hidden=!isApi;addressWrap.hidden=id!=='custom';address.required=id==='custom';address.disabled=id!=='custom';magpieWrap.hidden=!isMagpie;modelLabel.hidden=isMagpie;customWrap.hidden=isMagpie||customWrap.hidden;whitelistPanel.hidden=!isMagpie;test.hidden=!isApi;discover.textContent=isMagpie?'刷新模型列表':(id==='zhipu'?'刷新候选模型':'读取模型');if(isApi){key.value=draftKeys[id];clear.checked=cleared[id];keyStatus.textContent=(clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key '+(config[id+'_key_hint']||'')+'；留空继续使用。':'尚未保存 Key。'))+(isMagpie?' 网关默认 Key 为 magpie；Key 与网关地址所有公司共用。':'')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');}if(isMagpie){renderWhitelist();whitelistError.textContent='';whitelistError.className='model-console-help';}else{fillModels(id);}}
+ function visibility(){const id=provider.value,isApi=Object.hasOwn(draftKeys,id),isMagpie=id==='magpie';credential.hidden=!isApi;addressWrap.hidden=id!=='custom';address.required=id==='custom';address.disabled=id!=='custom';magpieWrap.hidden=!isMagpie;modelLabel.hidden=isMagpie;customWrap.hidden=isMagpie||customWrap.hidden;whitelistPanel.hidden=!isMagpie;test.hidden=!isApi;discover.textContent=isMagpie?'刷新模型列表':(id==='zhipu'?'刷新候选模型':'读取模型');if(isApi){key.value=draftKeys[id];clear.checked=cleared[id];keyStatus.textContent=(clear.checked?'保存后将清除 Key。':(config[id+'_key_configured']?'已保存 Key '+(config[id+'_key_hint']||'')+'；留空继续使用。':'尚未保存 Key。'))+(isMagpie?' 网关 Key 与网关地址所有公司共用。':'')+(id==='zhipu'?' 请选择智谱标准 API Key，Coding Plan Key 不适用。':'');}if(isMagpie){renderWhitelist();whitelistError.textContent='';whitelistError.className='model-console-help';}else{fillModels(id);}}
  provider.onchange=()=>{invalidate();visibility();};
  model.onchange=()=>{invalidate();if(model.value==='__custom__'){custom.value=values[provider.value];customWrap.hidden=false;custom.disabled=false;custom.focus();}else{values[provider.value]=model.value;customWrap.hidden=true;custom.disabled=true;}};
  custom.oninput=()=>{values[provider.value]=custom.value.trim();invalidate();};
@@ -145,5 +145,5 @@ async function renderModels(root){
   if(!whitelist.includes(defaultModel)){whitelistError.className='model-console-help is-error';whitelistError.textContent='默认模型必须在启用列表中。';return;}
  }else if(!pattern.test(chosen)){saveStatus.className='error';saveStatus.textContent='请选择或输入有效模型标识。';return;}
  whitelistError.textContent='';whitelistError.className='model-console-help';values[id]=chosen;save.disabled=true;saveStatus.className='model-console-save-status';saveStatus.textContent='正在保存…';
- try{const body={provider:id,retries:Number(retries.value),fallback_enabled:fallback.checked,expected_config_revision:config.config_revision,custom_base_url:address.value.trim(),magpie_base_url:magpieAddress.value.trim(),magpie_api_style:style.value};Object.entries(values).forEach(([name,value])=>body[name+'_model']=value);if(id==='magpie')body.magpie_models=[...whitelist];Object.keys(draftKeys).forEach(name=>{if(draftKeys[name])body[name+'_api_key']=draftKeys[name];if(cleared[name])body['clear_'+name+'_key']=true;});const updated=await api('ai/settings',body);if(!live())return;Object.assign(config,updated);whitelist=[...(updated.magpie_models||whitelist)];defaultModel=updated.magpie_model||defaultModel;Object.keys(draftKeys).forEach(name=>{draftKeys[name]='';cleared[name]=false;});window.modelsDirty=false;visibility();invalidate();window.modelsDirty=false;saveStatus.textContent='已保存，新任务将使用 '+names[id]+' / '+chosen+'。';toast('模型配置已保存');}catch(e){if(live()){saveStatus.className='error';saveStatus.textContent=e.message;}}finally{save.disabled=false;}};
+ try{const body={provider:id,retries:Number(retries.value),fallback_enabled:fallback.checked,expected_config_revision:config.config_revision,custom_base_url:address.value.trim(),magpie_base_url:magpieAddress.value.trim(),magpie_api_style:style.value};Object.entries(values).forEach(([name,value])=>body[name+'_model']=value);if(id==='magpie')body.magpie_models=[...whitelist];Object.keys(draftKeys).forEach(name=>{if(draftKeys[name])body[name+'_api_key']=draftKeys[name];if(cleared[name])body['clear_'+name+'_key']=true;});const updated=await api('ai/settings',body);if(!live())return;Object.assign(config,updated);whitelist=[...(updated.magpie_models||whitelist)];defaultModel=updated.magpie_model||defaultModel;Object.keys(draftKeys).forEach(name=>{draftKeys[name]='';cleared[name]=false;});window.modelsDirty=false;visibility();invalidate();window.modelsDirty=false;saveStatus.textContent='已保存，新任务将使用 LLM 网关 / '+chosen+'。';toast('模型配置已保存');}catch(e){if(live()){saveStatus.className='error';saveStatus.textContent=e.message;}}finally{save.disabled=false;}};
 }

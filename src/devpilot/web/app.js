@@ -20,7 +20,7 @@ const NAV_ITEMS=[
   {id:'employees',view:'employees',cat:'create',label:'数字工作室',icon:'users',kw:['员工','数字工作室','研发组','employee'],fav:true},
  {id:'overview',view:'overview',cat:'service',label:'服务概览',icon:'grid',kw:['概览','状态','overview','运行'],fav:true},
  {id:'eval',view:'eval',cat:'service',label:'评测结果',icon:'check',kw:['评测','eval','指标','通过率'],fav:true},
- {id:'models',view:'models',cat:'service',label:'模型配置',icon:'settings',kw:['模型','model','配置','引擎'],fav:true},
+ {id:'models',view:'models',cat:'service',label:'LLM 网关',icon:'settings',kw:['模型','model','配置','网关','llm'],fav:true},
  {id:'proxy',view:'proxy',cat:'service',label:'代理线路',icon:'link',kw:['代理','proxy','线路','订阅'],fav:true},
  {id:'tools',view:'tools',cat:'service',label:'工具目录',icon:'tools',kw:['工具','tool','mcp','测试'],fav:true},
  {id:'connection',view:'connection',cat:'service',label:'客户端接入',icon:'link',kw:['接入','客户端','client','codex','cursor','安装'],fav:true},
@@ -32,7 +32,7 @@ const NAV_ITEMS=[
 const NAV_VIEWS=new Set([...NAV_ITEMS.map(i=>i.view).filter(Boolean),'rd','rd-settings']);
 let session=null, overview=null, currentView=NAV_VIEWS.has(new URLSearchParams(location.search).get('view'))?new URLSearchParams(location.search).get('view'):(NAV_VIEWS.has(storageGet(sessionStorage,'devpilot-view'))?storageGet(sessionStorage,'devpilot-view'):'overview'), busy=false, navigationEpoch=0;
 let navLastUrl=location.href||'';
-const labels={prompts:['Prompt 广场','公共、公司与私有提示词，直接修改、一键复制。'],todos:['我的待办','先记下想法，再逐步推进。'],skills:['Skills','把可复用的方法，发布为有版本的公司技能。'],'skill-factory':['Skill Factory','与 AI 制作技能，检查文件变化，再交付给本地执行。'],employees:['数字工作室','点一位同事，给他派活、看进度或调整配置。'],models:['模型配置','统一选择知识问答与评测使用的引擎和模型。'],retrieval:['检索配置','调整各公司知识检索的模式与打分参数。'],proxy:['代理线路','查看服务器线路状态、延迟和订阅。'],eval:['评测结果','从指标变化，找到值得核对的每一道题。'],ai:['知识问答','让经验成为依据，让记录成为方法。'],overview:['服务概览','你的知识服务运行状态，一目了然。'],tools:['工具目录与测试','查看 MCP 能力，直接验证每个工具的返回结果。'],library:['知识库','浏览当前公司知识库中的经验与文档。'],glossary:['名词速查','检索与知识库术语的大白话对照，以及它们在项目里的落点。'],events:['调用记录','查看调用结果和本人的检索明细。'],users:['账号与公司','管理账号、公司访问和 MCP 专用 Key。'],connection:['客户端接入','将知识服务接入你的 Codex、Cursor 等客户端。'],settings:['账号设置','管理当前账号的登录密码。']};
+const labels={prompts:['Prompt 广场','公共、公司与私有提示词，直接修改、一键复制。'],todos:['我的待办','先记下想法，再逐步推进。'],skills:['Skills','把可复用的方法，发布为有版本的公司技能。'],'skill-factory':['Skill Factory','与 AI 制作技能，检查文件变化，再交付给本地执行。'],employees:['数字工作室','点一位同事，给他派活、看进度或调整配置。'],models:['LLM 网关配置','网关连接与 Key 所有公司共用，公司勾选可用模型。'],retrieval:['检索配置','调整各公司知识检索的模式与打分参数。'],proxy:['代理线路','查看服务器线路状态、延迟和订阅。'],eval:['评测结果','从指标变化，找到值得核对的每一道题。'],ai:['知识问答','让经验成为依据，让记录成为方法。'],overview:['服务概览','你的知识服务运行状态，一目了然。'],tools:['工具目录与测试','查看 MCP 能力，直接验证每个工具的返回结果。'],library:['知识库','浏览当前公司知识库中的经验与文档。'],glossary:['名词速查','检索与知识库术语的大白话对照，以及它们在项目里的落点。'],events:['调用记录','查看调用结果和本人的检索明细。'],users:['账号与公司','管理账号、公司访问和 MCP 专用 Key。'],connection:['客户端接入','将知识服务接入你的 Codex、Cursor 等客户端。'],settings:['账号设置','管理当前账号的登录密码。']};
 const RD_PAGE_LABEL=['研发组','按项目管理员工、任务、检查与交付状态。'];
 const toolTitles={kb_list:'浏览知识库',kb_resolve_project:'定位项目',kb_search:'检索知识',kb_read:'读取文档',kb_preview_save:'预览知识记录',kb_confirm_save:'确认提交知识',kb_save:'提交新知识',kb_propose_update:'提交修改建议',kb_sync_status:'查看同步状态',kb_ai_ask:'知识问答',kb_ai_report:'生成报告',kb_ai_result:'查看问答结果'};
 const toolTitle=name=>toolTitles[name]||name;
