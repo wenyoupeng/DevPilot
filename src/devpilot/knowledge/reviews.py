@@ -252,7 +252,14 @@ def detail(tenants, owner, company, ident):
         from devpilot.knowledge.retrieval import company_config
 
         related = (
-            scoped.search(query, limit=5, project=project, config=company_config(company))
+            scoped.search(
+                query,
+                limit=5,
+                project=project,
+                # 审核对比正是需要看到废止文档的场景：不启用 include_deprecated
+                # 会让审核人永远不知道库里有一篇已废止的相似经验。
+                config={**company_config(company), "include_deprecated": True},
+            )
             if query
             else {"matches": [], "incomplete": False}
         )
