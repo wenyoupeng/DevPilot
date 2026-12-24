@@ -192,6 +192,17 @@ def bailian_key(company):
         return ""
 
 
+def gateway_endpoint():
+    """部署级 LLM 网关推理入口：配置后 embedding/rerank 经网关代理，
+    厂商密钥只托管在网关渠道，本进程不再需要解密任何密钥。
+    返回 (base, token)；未配置返回 ('', '')，调用方回落到厂商直连。"""
+    base = os.environ.get("KB_GATEWAY_BASE_URL", "").strip().rstrip("/")
+    token = os.environ.get("KB_GATEWAY_API_KEY", "").strip()
+    if base and token:
+        return base, token
+    return "", ""
+
+
 def _post(url, payload, key, timeout):
     import httpx
 
@@ -204,8 +215,13 @@ def _post(url, payload, key, timeout):
 
 def embed_texts(key, texts, timeout=3.0):
     """Bailian text-embedding-v4, batches of 10, OpenAI-compatible response.
-    One retry per batch for transient network failures."""
+    One retry per batch for transient network failures.
+    配置网关时经网关代理，key 参数被网关令牌取代。"""
     import httpx
+
+    base, token = gateway_endpoint()
+    url = base + "/embeddings" if base else EMBED_URL
+    key = token or key
 
     out = []
     for i in range(0, len(texts), 10):
@@ -217,7 +233,7 @@ def embed_texts(key, texts, timeout=3.0):
         }
         for attempt in (1, 2):
             try:
-                data = _post(EMBED_URL, payload, key, timeout)
+                data = _post(url, payload, key, timeout)
                 break
             except (httpx.TimeoutException, httpx.NetworkError):
                 if attempt == 2:
@@ -229,21 +245,38 @@ def embed_texts(key, texts, timeout=3.0):
 
 
 def rerank_texts(key, query, documents, timeout=3.0):
-    """gte-rerank-v2; returns relevance scores aligned with documents."""
+    """gte-rerank-v2; returns relevance scores aligned with documents.
+    网关模式走 OpenAI 风格的 /rerank 中继，直连模式用 DashScope 原生协议。"""
     if not documents:
         return []
-    data = _post(
-        RERANK_URL,
-        {
-            "model": RERANK_MODEL,
-            "input": {"query": query, "documents": documents},
-            "parameters": {"top_n": len(documents), "return_documents": False},
-        },
-        key,
-        timeout,
-    )
+    base, token = gateway_endpoint()
+    if base:
+        data = _post(
+            base + "/rerank",
+            {
+                "model": RERANK_MODEL,
+                "query": query,
+                "documents": documents,
+                "top_n": len(documents),
+            },
+            token,
+            timeout,
+        )
+        rows = data.get("results") or []
+    else:
+        data = _post(
+            RERANK_URL,
+            {
+                "model": RERANK_MODEL,
+                "input": {"query": query, "documents": documents},
+                "parameters": {"top_n": len(documents), "return_documents": False},
+            },
+            key,
+            timeout,
+        )
+        rows = data["output"]["results"]
     scores = [0.0] * len(documents)
-    for row in data["output"]["results"]:
+    for row in rows:
         scores[row["index"]] = row["relevance_score"]
     return scores
 
@@ -255,9 +288,10 @@ _qv_cache: dict[tuple[str, str], tuple[list[float], float]] = {}
 def embed_query(company, query, timeout=3.0):
     """Query embedding with a small per-company LRU cache; '' key -> unavailable."""
     key = bailian_key(company)
-    if not key:
+    base, _token = gateway_endpoint()
+    if not key and not base:
         raise BailianUnavailable("未配置百炼 API Key")
-    stamp = hashlib.sha256(key.encode()).hexdigest()[:12] + "|" + query
+    stamp = hashlib.sha256((key or base).encode()).hexdigest()[:12] + "|" + query
     with _qv_lock:
         hit = _qv_cache.get((company, stamp))
         if hit and time.time() - hit[1] < 300:
@@ -479,7 +513,7 @@ class VectorStore:
 
 def make_embedder(company, timeout=30.0):
     key = bailian_key(company)
-    if not key:
+    if not key and not gateway_endpoint()[0]:
         raise BailianUnavailable("未配置百炼 API Key")
     return lambda texts: embed_texts(key, texts, timeout)
 
