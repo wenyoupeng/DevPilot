@@ -90,6 +90,24 @@ services:
     group_add:
       - "${DOCKER_GID:-999}"
 
+  # magpie 订阅网关：DevPilot 默认 provider 的上游。
+  # 二进制与凭据不进 git，部署前置备置见 deploy/docker/magpie/README.md。
+  # 上游订阅 API 在境外，容器经 squid 单点上联链出网。
+  magpie:
+    build:
+      context: ./magpie
+    restart: unless-stopped
+    environment:
+      HTTP_PROXY: "http://squid:3128"
+      HTTPS_PROXY: "http://squid:3128"
+      ALL_PROXY: "http://squid:3128"
+    volumes:
+      - /opt/magpie/home:/data
+    ports:
+      - "127.0.0.1:3425:3425"
+    depends_on:
+      - squid
+
   # 宿主代理桥：sing-box 监听宿主回环 127.0.0.1:7890，容器网络不可达，
   # 用 host 网络的 sidecar 在 docker0 网桥地址上暴露转发，供 squid 作上级代理。
   # 托管在 compose 内而非宿主裸进程——否则重启后 never_direct 会中断全部出网。

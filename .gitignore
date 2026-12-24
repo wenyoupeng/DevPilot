@@ -71,3 +71,4 @@ sheet.png
 # Private working artifacts never intended for the public snapshot
 JobWorker/deploy-runtime-root.sh
 docs/研发组初版spec.md
+deploy/docker/magpie/magpie
