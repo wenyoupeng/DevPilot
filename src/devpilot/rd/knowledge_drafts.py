@@ -38,7 +38,14 @@ class KnowledgeDraftSubmitter:
         actor = task["actor"]
         project = self._project_name(self.auth, actor, company, project_id)
         path = f"项目/{project}/研发经验/研发任务-{task['id']}.md"
-        info = self.auth.company(actor, company)
+        try:
+            info = self.auth.company(actor, company)
+        except ValueError:
+            from devpilot.config import admin_full_access
+
+            if not (admin_full_access() and self.auth.platform_admin(actor)):
+                raise
+            info = self.auth.company_registered(company)
         content = Tenants.prepare(info, path, candidate["content"], time.time())
         Tenants.validate(info, path, content)
         receipt = hashlib.sha256(
