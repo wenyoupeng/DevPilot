@@ -277,8 +277,12 @@ def detail(tenants, owner, company, ident):
                 "applies_to": x.get("applies_to", ""),
                 "valid_until": x.get("valid_until", ""),
             }
-            for x in related["matches"]
-            if x["path"] != data["original_path"]
+            # 生效中的文档优先占用对比位：废止文档是上下文，活跃文档才是冲突裁决对象，
+            # 否则高分的废止文档会挤占全部五个对比位。
+            for x in sorted(
+                (x for x in related["matches"] if x["path"] != data["original_path"]),
+                key=lambda x: bool(x.get("deprecated")),
+            )
         ],
         "search_incomplete": related.get("incomplete", False),
         "notice": "相似结果仅供审核参考，不代表重复、根因一致或已验证；原始提交未被修改。",
