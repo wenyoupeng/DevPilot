@@ -10,6 +10,8 @@ async function renderModels(root){
  const form=el('form','model-console'),head=el('div','model-console-head');
  head.append(el('div','model-console-mark','AI'),el('div','model-console-heading'));
  head.lastChild.append(el('h2','','LLM 网关配置'),el('p','muted','网关连接所有公司共用，公司只需勾选可用模型，新任务会使用保存后的配置。'));
+ // 迁移显式化:仍用直连引擎的公司,保存即切到网关——必须一眼看到,静默迁移是事故
+ if(config.provider&&config.provider!=='magpie'){const notice=el('p','model-console-help');notice.setAttribute('role','alert');notice.style.color='var(--bad,#b3261e)';notice.textContent='当前公司使用 '+(names[config.provider]||config.provider)+' 直连引擎；在此页保存后将切换为 LLM 网关（直连引擎已不再可选择）。';head.append(notice);}
  const shell=el('section','model-console-panel'),grid=el('div','model-console-grid');
  // 网关时代引擎固定为网关:厂商差异由 new-api 控制面吸收,业务侧不再暴露引擎概念
  const provider=el('select');provider.name='provider';const magpieOnly=el('option','','LLM 网关');magpieOnly.value='magpie';provider.append(magpieOnly);provider.value='magpie';provider.hidden=true;
