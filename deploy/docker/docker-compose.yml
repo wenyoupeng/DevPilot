@@ -90,12 +90,23 @@ services:
     group_add:
       - "${DOCKER_GID:-999}"
 
+  # 宿主代理桥：sing-box 监听宿主回环 127.0.0.1:7890，容器网络不可达，
+  # 用 host 网络的 sidecar 在 docker0 网桥地址上暴露转发，供 squid 作上级代理。
+  # 托管在 compose 内而非宿主裸进程——否则重启后 never_direct 会中断全部出网。
+  proxy-bridge:
+    image: alpine/socat:latest
+    restart: unless-stopped
+    network_mode: host
+    command: ["tcp4-listen:17890,bind=172.17.0.1,fork,reuseaddr", "tcp4:127.0.0.1:7890"]
+
   # rd 隔离容器的出网代理：rd-egress 是 internal 网络（无直连），
   # squid 同时挂 rd-egress 和默认桥接，把受控出站提供给隔离容器。
   # 新服务器境外直连，不再需要 mihomo/socat 那套翻wall链。
   squid:
     image: ubuntu/squid:latest
     restart: unless-stopped
+    volumes:
+      - ./squid/squid.conf:/etc/squid/squid.conf:ro
     networks:
       - rd-egress
       - default
