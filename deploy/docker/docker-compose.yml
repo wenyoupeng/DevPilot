@@ -96,6 +96,8 @@ services:
   squid:
     image: ubuntu/squid:latest
     restart: unless-stopped
+    volumes:
+      - ./squid/squid.conf:/etc/squid/squid.conf:ro
     networks:
       - rd-egress
       - default
