@@ -260,7 +260,16 @@ def detail(tenants, owner, company, ident):
         related = {"matches": [], "incomplete": True}
     data["assessment"] = {
         "related_notes": [
-            {"path": x["path"], "line": x["line"], "excerpt": x["excerpt"]}
+            {
+                "path": x["path"],
+                "line": x["line"],
+                "excerpt": x["excerpt"],
+                "published_at": x.get("published_at"),
+                "deprecated": x.get("deprecated", False),
+                "superseded_by": x.get("superseded_by", ""),
+                "applies_to": x.get("applies_to", ""),
+                "valid_until": x.get("valid_until", ""),
+            }
             for x in related["matches"]
             if x["path"] != data["original_path"]
         ],

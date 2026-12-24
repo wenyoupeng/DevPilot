@@ -379,6 +379,8 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
             continue
         published = indexed_times.get(h["path"])
         superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
+        applies_match = re.search(r"^applies_to:\s*(.+)$", text, re.M)
+        valid_match = re.search(r"^valid_until:\s*(.+)$", text, re.M)
         matches.append(
             {
                 "coverage": c["coverage"],
@@ -394,6 +396,8 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                 "status": status_value,
                 "deprecated": deprecated,
                 "superseded_by": superseded_match[1].strip() if superseded_match else "",
+                "applies_to": applies_match[1].strip() if applies_match else "",
+                "valid_until": valid_match[1].strip() if valid_match else "",
                 "published_at": published,
                 "matched_terms": [
                     t

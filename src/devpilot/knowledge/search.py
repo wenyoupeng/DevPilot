@@ -62,6 +62,8 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
     if deprecated and not cfg.get("include_deprecated"):
         return None
     superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
+    applies_match = re.search(r"^applies_to:\s*(.+)$", text, re.M)
+    valid_match = re.search(r"^valid_until:\s*(.+)$", text, re.M)
     title_hit = query.casefold() in name.casefold()
     haystack = (name + " " + text).casefold()
     coverage = (
@@ -93,6 +95,8 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
         "status": status[1] if status else "未标记",
         "deprecated": deprecated,
         "superseded_by": superseded_match[1].strip() if superseded_match else "",
+        "applies_to": applies_match[1].strip() if applies_match else "",
+        "valid_until": valid_match[1].strip() if valid_match else "",
         "matched_terms": [t for t in terms if t in (name + " " + text).casefold()][:12],
         "reason": "标题匹配" if title_hit else "全文相关性匹配",
         "verified": verified,

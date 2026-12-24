@@ -1,0 +1,67 @@
+import hashlib
+import sqlite3
+
+from devpilot.knowledge.search import _score_candidate
+
+DOC = """---
+status: 已解决
+applies_to: v2.x 接口
+valid_until: 2027-01-01
+---
+接口报错排查步骤
+"""
+
+
+def _db(tmp_path, content=DOC):
+    db = sqlite3.connect(tmp_path / "s.sqlite3")
+    db.execute("CREATE TABLE docs(path TEXT PRIMARY KEY,sha TEXT,content TEXT)")
+    db.execute(
+        "INSERT INTO docs VALUES(?,?,?)",
+        ("项目/A/接口报错排查.md", hashlib.sha256(content.encode()).hexdigest(), content),
+    )
+    return db
+
+
+CFG = {
+    "include_deprecated": False,
+    "title_bonus": 1.0,
+    "resolved_bonus": 1.0,
+    "coverage_weight": 1.0,
+    "identifier_bonus": 1.0,
+}
+
+
+def _score(db):
+    return _score_candidate(
+        "项目/A/接口报错排查.md",
+        0,
+        db,
+        {"项目/A/接口报错排查.md"},
+        "",
+        "",
+        ["接口", "报错"],
+        ["接口", "报错"],
+        "接口报错",
+        CFG,
+    )
+
+
+def test_applies_to_and_valid_until_pass_through(tmp_path):
+    result = _score(_db(tmp_path))
+    assert result is not None
+    assert result["applies_to"] == "v2.x 接口"
+    assert result["valid_until"] == "2027-01-01"
+
+
+def test_missing_version_fields_default_empty(tmp_path):
+    content = "---\nstatus: 已解决\n---\n排查步骤\n"
+    db = sqlite3.connect(tmp_path / "s2.sqlite3")
+    db.execute("CREATE TABLE docs(path TEXT PRIMARY KEY,sha TEXT,content TEXT)")
+    db.execute(
+        "INSERT INTO docs VALUES(?,?,?)",
+        ("项目/A/接口报错排查.md", hashlib.sha256(content.encode()).hexdigest(), content),
+    )
+    result = _score(db)
+    assert result is not None
+    assert result["applies_to"] == ""
+    assert result["valid_until"] == ""
