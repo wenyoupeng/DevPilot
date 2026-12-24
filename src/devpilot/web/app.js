@@ -78,7 +78,7 @@ async function enter(){
  if(platform){
   select=el('select');select.id='company-select';select.setAttribute('aria-label','配置目标公司');
   for(const c of roster.all_companies){const o=el('option','',c.name);o.value=c.name;select.append(o);}
-  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(typeof disposeRD==='function')disposeRD();if(typeof navOnCompanyChange==='function')navOnCompanyChange();if(['models','retrieval','ai'].includes(currentView))navigate(currentView,{mode:'replace'});};$('.topbar').prepend(select);
+  currentCompany=select.value;select.onchange=()=>{currentCompany=select.value;if(typeof disposeRD==='function')disposeRD();if(typeof navOnCompanyChange==='function')navOnCompanyChange();navigate(currentView,{mode:'replace'});};$('.topbar').prepend(select);
  }
  const allowed=allowedViews();if(!allowed.includes(currentView))currentView=platform?'overview':'ai';
  $('.avatar').textContent=session.user.username.slice(0,1).toUpperCase();$('#login').hidden=true;$('#dashboard').hidden=false;$('#identity').textContent=session.user.username;
