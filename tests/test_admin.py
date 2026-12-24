@@ -296,6 +296,13 @@ async def test_admin_full_access_flag_unlocks_company_business(accounts, monkeyp
         assert session.json()["admin_full_access"] is True
         allowed = await c.get("/api/admin/connection", headers={**headers_base, **company_header})
         assert allowed.status_code == 200
+        # 知识检索不再因会员资格缺失败(评审修复:tenants.scope 回落)
+        kb = await c.post(
+            "/api/admin/tool",
+            headers={**headers_base, **company_header, "X-CSRF-Token": r.json()["csrf"]},
+            json={"name": "kb_search", "arguments": {"query": "验收"}},
+        )
+        assert kb.status_code == 200, kb.text
         monkeypatch.delenv("DEVPILOT_ADMIN_FULL_ACCESS")
         denied_again = await c.get(
             "/api/admin/connection", headers={**headers_base, **company_header}

@@ -261,10 +261,11 @@ def authorize_rd_project(auth, company, actor, project_id):
 
 
 def rd_api(auth, request, company, user, action, body, post, skills=None):
-    if (
-        company != PERSONAL_COMPANY
-        or user["company"] != PERSONAL_COMPANY
-        or user["role"] != "owner"
+    from devpilot.config import admin_full_access
+
+    full_admin = admin_full_access() and user["role"] == "admin"
+    if company != PERSONAL_COMPANY or (
+        not full_admin and (user["company"] != PERSONAL_COMPANY or user["role"] != "owner")
     ):
         return JSONResponse({"error": "研发组目前仅对「personal」负责人开放"}, 403)
     actor = user["username"]

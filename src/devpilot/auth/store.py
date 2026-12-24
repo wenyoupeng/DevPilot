@@ -378,6 +378,29 @@ class AuthStore:
             "projects": json.loads(row["projects"]),
         }
 
+    def platform_admin(self, username):
+        with self.db() as db:
+            row = db.execute(
+                "SELECT 1 FROM users WHERE username=? AND role='admin' AND company IS NULL AND enabled=1 AND identity_version=1",
+                (username,),
+            ).fetchone()
+        return row is not None
+
+    def company_registered(self, name):
+        """Membership-free company lookup, reserved for full-access platform admins."""
+        from devpilot.knowledge.tenants import segment
+
+        segment(name)
+        with self.db() as db:
+            row = db.execute("SELECT projects FROM companies WHERE name=?", (name,)).fetchone()
+        if not row:
+            raise ValueError("公司未登记")
+        return {
+            "name": name,
+            "company_id": self.company_id(name),
+            "projects": json.loads(row["projects"]),
+        }
+
     @staticmethod
     def company_id(name):
         return hashlib.sha256(name.encode()).hexdigest()[:16]
@@ -433,6 +456,28 @@ class AuthStore:
     def registered_git_projects(self, username, company):
         """Read the owner's current projects with a configured Git remote."""
         with self.db() as db:
+            user_row = db.execute(
+                "SELECT role, company, enabled FROM users WHERE username=? AND identity_version=1 AND deleted IS NULL",
+                (username,),
+            ).fetchone()
+            if user_row and user_row["role"] == "admin" and user_row["enabled"]:
+                from devpilot.config import admin_full_access
+
+                if admin_full_access():
+                    rows = db.execute(
+                        """SELECT p.project_id, p.project, c.projects
+                        FROM companies c JOIN git_projects p ON p.company=c.name
+                        WHERE c.name=?
+                            AND EXISTS (SELECT 1 FROM git_project_aliases a
+                                WHERE a.company=p.company AND a.project=p.project)
+                        ORDER BY p.project""",
+                        (company,),
+                    ).fetchall()
+                    return [
+                        {"id": row["project_id"], "name": row["project"]}
+                        for row in rows
+                        if row["project"] in json.loads(row["projects"]).values()
+                    ]
             rows = db.execute(
                 """SELECT p.project_id, p.project, c.projects
                 FROM users u JOIN companies c ON c.name=u.company
