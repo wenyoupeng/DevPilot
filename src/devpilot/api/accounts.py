@@ -167,6 +167,14 @@ async def _create_user(web, user, body, store):
     return JSONResponse({"id": uid})
 
 
+def _admin_business_gate(action):
+    from devpilot.config import admin_full_access
+
+    if action in ADMIN_COMPANY_ACTIONS or admin_full_access():
+        return None
+    return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
+
+
 async def account_api(web, request, user, action, body, post):
     store = web.store
     manager = user["role"] in ("admin", "owner")
@@ -202,6 +210,4 @@ async def account_api(web, request, user, action, body, post):
         return await _proxy_action(action, body, post)
     if action in ("ai/settings", "ai/models", "ai/connection", "ai/chat-test"):
         return await _ai_api(web, request, user, action, body, post, store)
-    if action in ADMIN_COMPANY_ACTIONS:
-        return None
-    return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
+    return _admin_business_gate(action)

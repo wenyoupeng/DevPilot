@@ -104,6 +104,11 @@ def guest_mode():
     return os.environ.get("DEMO_GUEST_MODE", "").strip().lower() in {"1", "true", "yes"}
 
 
+def admin_full_access():
+    """Platform admins enter company workspaces only when explicitly enabled; read live."""
+    return os.environ.get("DEVPILOT_ADMIN_FULL_ACCESS", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _positive_int(name, default):
     try:
         value = int(os.environ.get(name, ""))

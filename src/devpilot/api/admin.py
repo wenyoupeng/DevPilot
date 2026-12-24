@@ -487,7 +487,9 @@ class AdminWeb:
             return JSONResponse({"error": "代理设置仅对平台管理员开放"}, 403)
         if action in ("ai/settings", "ai/models", "ai/connection"):
             return JSONResponse({"error": "模型配置仅对平台管理员开放"}, 403)
-        if platform_admin and action not in ADMIN_COMPANY_ACTIONS:
+        from devpilot.config import admin_full_access
+
+        if platform_admin and action not in ADMIN_COMPANY_ACTIONS and not admin_full_access():
             return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
         return None
 
@@ -629,7 +631,7 @@ class AdminWeb:
         return JSONResponse({"error": "请先登录"}, 401)
 
     async def _session_payload(self, request, session):
-        from devpilot.config import guest_mode
+        from devpilot.config import admin_full_access, guest_mode
 
         payload = {
             "configured": self.store.configured(),
@@ -637,6 +639,7 @@ class AdminWeb:
             "csrf": session["csrf"] if session else None,
             "guest_mode": guest_mode(),
             "rd_company": personal_company(),
+            "admin_full_access": admin_full_access(),
         }
         if not session and guest_mode():
             from devpilot.api.guest import identity as guest_identity
@@ -660,7 +663,9 @@ class AdminWeb:
                 raise ValueError("请明确选择公司")
             company = choices[0]["name"]
         if platform_admin:
-            if action not in ADMIN_COMPANY_ACTIONS:
+            from devpilot.config import admin_full_access
+
+            if action not in ADMIN_COMPANY_ACTIONS and not admin_full_access():
                 return JSONResponse({"error": "平台管理员不能访问公司业务，请使用公司账号"}, 403)
             company_info = next((c for c in self.store.companies() if c["name"] == company), None)
             if not company_info:
@@ -693,6 +698,8 @@ class AdminWeb:
         return authorized_job, visible_job
 
     async def _login(self, request, body):
+        from devpilot.config import admin_full_access
+
         ip, now = request.client.host if request.client else "unknown", time.monotonic()
         self.attempts = {k: v for k, v in self.attempts.items() if v[-1] > now - 600}
         if len(self.attempts) >= 1000 and ip not in self.attempts:
@@ -712,6 +719,7 @@ class AdminWeb:
                 "user": logged["user"],
                 "csrf": logged["csrf"],
                 "rd_company": personal_company(),
+                "admin_full_access": admin_full_access(),
             }
         )
         response.set_cookie(

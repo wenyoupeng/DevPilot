@@ -275,3 +275,29 @@ def test_index_scripts_allowed_by_asset_whitelist():
     )
     missing = [name for name in refs if not (pkg / "web" / name).exists()]
     assert not missing, f"index.html references assets that do not exist: {missing}"
+
+
+@pytest.mark.asyncio
+async def test_admin_full_access_flag_unlocks_company_business(accounts, monkeypatch):
+    headers_base = {"Origin": ORIGIN}
+    service = accounts[0]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=service.app), base_url=ORIGIN
+    ) as c:
+        r = await login(c, username="qa_platform")
+        assert r.status_code == 200
+        assert r.json()["admin_full_access"] is False
+        company_header = {"X-Knowledge-Path": "acme-travel"}
+        # 默认职责分离:平台管理员业务接口被拒
+        denied = await c.get("/api/admin/connection", headers={**headers_base, **company_header})
+        assert denied.status_code == 403
+        monkeypatch.setenv("DEVPILOT_ADMIN_FULL_ACCESS", "1")
+        session = await c.get("/api/admin/session", headers=headers_base)
+        assert session.json()["admin_full_access"] is True
+        allowed = await c.get("/api/admin/connection", headers={**headers_base, **company_header})
+        assert allowed.status_code == 200
+        monkeypatch.delenv("DEVPILOT_ADMIN_FULL_ACCESS")
+        denied_again = await c.get(
+            "/api/admin/connection", headers={**headers_base, **company_header}
+        )
+        assert denied_again.status_code == 403
