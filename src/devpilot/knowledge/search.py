@@ -31,10 +31,15 @@ def _metadata_region(text):
     无 frontmatter 的文档维持历史行为（全文首匹配），不破坏存量。
     """
     lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
+
+    def is_delimiter(line):
+        # YAML 分隔符必须顶格：strip 会把块标量里合法的缩进 --- 行误判为边界。
+        return line == line.lstrip() and line.rstrip() in {"---", "..."}
+
+    if not lines or not is_delimiter(lines[0]):
         return text
     for i in range(1, len(lines)):
-        if lines[i].strip() in {"---", "..."}:
+        if is_delimiter(lines[i]):
             return "".join(lines[:i])
     return text
 
