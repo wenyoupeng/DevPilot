@@ -252,7 +252,14 @@ def detail(tenants, owner, company, ident):
         from devpilot.knowledge.retrieval import company_config
 
         related = (
-            scoped.search(query, limit=5, project=project, config=company_config(company))
+            scoped.search(
+                query,
+                limit=5,
+                project=project,
+                # 审核对比正是需要看到废止文档的场景：不启用 include_deprecated
+                # 会让审核人永远不知道库里有一篇已废止的相似经验。
+                config={**company_config(company), "include_deprecated": True},
+            )
             if query
             else {"matches": [], "incomplete": False}
         )
@@ -260,9 +267,22 @@ def detail(tenants, owner, company, ident):
         related = {"matches": [], "incomplete": True}
     data["assessment"] = {
         "related_notes": [
-            {"path": x["path"], "line": x["line"], "excerpt": x["excerpt"]}
-            for x in related["matches"]
-            if x["path"] != data["original_path"]
+            {
+                "path": x["path"],
+                "line": x["line"],
+                "excerpt": x["excerpt"],
+                "published_at": x.get("published_at"),
+                "deprecated": x.get("deprecated", False),
+                "superseded_by": x.get("superseded_by", ""),
+                "applies_to": x.get("applies_to", ""),
+                "valid_until": x.get("valid_until", ""),
+            }
+            # 生效中的文档优先占用对比位：废止文档是上下文，活跃文档才是冲突裁决对象，
+            # 否则高分的废止文档会挤占全部五个对比位。
+            for x in sorted(
+                (x for x in related["matches"] if x["path"] != data["original_path"]),
+                key=lambda x: bool(x.get("deprecated")),
+            )
         ],
         "search_incomplete": related.get("incomplete", False),
         "notice": "相似结果仅供审核参考，不代表重复、根因一致或已验证；原始提交未被修改。",

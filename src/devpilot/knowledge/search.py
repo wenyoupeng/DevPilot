@@ -23,6 +23,29 @@ def tokens(text):
 DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
 
 
+def _metadata_region(text):
+    """frontmatter 存在时只在其中提取元数据，避免正文代码示例里的同名字段被误读。
+
+    判定遵循静态站点生成器惯例：首行必须恰为 ---（四连字符 ---- 是
+    Markdown 分隔线不是 frontmatter），结束符必须是独占一行的 ---。
+    无 frontmatter 的文档维持历史行为（全文首匹配），不破坏存量。
+    """
+    lines = text.splitlines(keepends=True)
+
+    def is_delimiter(line, allow_end_marker=True):
+        # YAML 分隔符必须顶格：strip 会把块标量里合法的缩进 --- 行误判为边界；
+        # 起始符只能是 ---（... 是结束符），否则以 ... 开头的正文会被误吞。
+        markers = {"---", "..."} if allow_end_marker else {"---"}
+        return line == line.lstrip() and line.rstrip() in markers
+
+    if not lines or not is_delimiter(lines[0], allow_end_marker=False):
+        return text
+    for i in range(1, len(lines)):
+        if is_delimiter(lines[i]):
+            return "".join(lines[:i])
+    return text
+
+
 def _is_deprecated(status):
     return (status or "").strip().casefold() in {s.casefold() for s in DEPRECATED_STATUSES}
 
@@ -56,12 +79,17 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
     _, index = max(strength, default=(0, 0))
     start = max(0, index - 1)
     end = min(len(lines), index + 3)
-    status = re.search(r"^status:\s*(.+)$", text, re.M)
+    meta = _metadata_region(text)
+    status = re.search(r"^status:\s*(.+)$", meta, re.M)
     verified = bool(status and status[1].strip() in {"已解决", "resolved", "verified"})
     deprecated = _is_deprecated(status[1] if status else "")
     if deprecated and not cfg.get("include_deprecated"):
+        # cfg 是 search() 每次调用新建的合并字典，可安全用作调用级计数通道。
+        cfg["deprecated_dropped"] = cfg.get("deprecated_dropped", 0) + 1
         return None
-    superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
+    superseded_match = re.search(r"^superseded_by:\s*(.+)$", meta, re.M)
+    applies_match = re.search(r"^applies_to:\s*(.+)$", meta, re.M)
+    valid_match = re.search(r"^valid_until:\s*(.+)$", meta, re.M)
     title_hit = query.casefold() in name.casefold()
     haystack = (name + " " + text).casefold()
     coverage = (
@@ -93,6 +121,8 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
         "status": status[1] if status else "未标记",
         "deprecated": deprecated,
         "superseded_by": superseded_match[1].strip() if superseded_match else "",
+        "applies_to": applies_match[1].strip() if applies_match else "",
+        "valid_until": valid_match[1].strip() if valid_match else "",
         "matched_terms": [t for t in terms if t in (name + " " + text).casefold()][:12],
         "reason": "标题匹配" if title_hit else "全文相关性匹配",
         "verified": verified,
@@ -228,6 +258,7 @@ def search(kb, query, limit=None, project="", doc_type="", cfg=None):
                 pass
         return {
             "matches": matches[:limit],
+            "deprecated_dropped": cfg.get("deprecated_dropped", 0),
             "scanned_notes": len(seen),
             "bounded_search": True,
             "incomplete": incomplete,

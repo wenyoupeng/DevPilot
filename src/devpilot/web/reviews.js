@@ -123,7 +123,7 @@ async function open(id,generation,company){
       }
     }
     box.append(el('h3',data.mode==='create'?'新增内容':'新旧差异'),el('pre',data.diff||'内容无差异'),el('h3','建议发布的完整内容'),markdown(data.content));
-    if(data.assessment){box.append(el('h3','相关知识'),el('p',data.assessment.notice));for(const item of data.assessment.related_notes)box.append(el('pre',item.path+' · 第 '+item.line+' 行\n'+item.excerpt));if(data.assessment.search_incomplete)box.append(el('p','相关知识搜索范围不完整，请进一步核对。'));}
+    if(data.assessment){box.append(el('h3','相关知识'),el('p',data.assessment.notice));for(const item of data.assessment.related_notes){const meta=[];if(item.published_at)meta.push('发布 '+new Date(item.published_at*1000).toLocaleDateString());if(item.deprecated)meta.push('⚠ 已废止'+(item.superseded_by?' → '+item.superseded_by:''));if(item.applies_to)meta.push('适用 '+item.applies_to);if(item.valid_until)meta.push('有效至 '+item.valid_until);if(meta.length){const note=nel('p',item.deprecated?'deprecated-note':'',item.path+' · '+meta.join(' · '));box.append(note);}else box.append(el('p',item.path));box.append(el('pre','第 '+item.line+' 行\n'+item.excerpt));}if(data.assessment.search_incomplete)box.append(el('p','相关知识搜索范围不完整，请进一步核对。'));}
   }catch(error){if(current())message(error.message,true);}
 }
 $('company').onchange=()=>{state.company=$('company').value;refresh();};

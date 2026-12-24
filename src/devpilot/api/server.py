@@ -429,8 +429,11 @@ async def kb_confirm_save(
                 "status": "not_submitted",
                 "notice": "用户未同意，本次未提交；同一阶段不要重复询问。",
             }
-        return await run_in_threadpool(
-            tenants.save, principal.get(), company, path, content, preview_id, expected_sha256
+        return cast(
+            dict[str, Any],
+            await run_in_threadpool(
+                tenants.save, principal.get(), company, path, content, preview_id, expected_sha256
+            ),
         )
     except FileNotFoundError:
         raise ToolError("文档不存在，请重新读取并预览。") from None

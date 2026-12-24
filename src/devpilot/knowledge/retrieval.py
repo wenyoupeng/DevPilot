@@ -260,6 +260,29 @@ def _score_fused(fused, content_terms, qcf, dense_only_floor, cfg):
 DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
 
 
+def _metadata_region(text):
+    """frontmatter 存在时只在其中提取元数据，避免正文代码示例里的同名字段被误读。
+
+    判定遵循静态站点生成器惯例：首行必须恰为 ---（四连字符 ---- 是
+    Markdown 分隔线不是 frontmatter），结束符必须是独占一行的 ---。
+    无 frontmatter 的文档维持历史行为（全文首匹配），不破坏存量。
+    """
+    lines = text.splitlines(keepends=True)
+
+    def is_delimiter(line, allow_end_marker=True):
+        # YAML 分隔符必须顶格：strip 会把块标量里合法的缩进 --- 行误判为边界；
+        # 起始符只能是 ---（... 是结束符），否则以 ... 开头的正文会被误吞。
+        markers = {"---", "..."} if allow_end_marker else {"---"}
+        return line == line.lstrip() and line.rstrip() in markers
+
+    if not lines or not is_delimiter(lines[0], allow_end_marker=False):
+        return text
+    for i in range(1, len(lines)):
+        if is_delimiter(lines[i]):
+            return "".join(lines[:i])
+    return text
+
+
 def _is_deprecated(status):
     return (status or "").strip().casefold() in {s.casefold() for s in DEPRECATED_STATUSES}
 
@@ -371,14 +394,17 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         lines = text.splitlines()
         start = max(1, min(h["start"], len(lines)))
         end = min(len(lines), max(h["end"], start) + 2)
-        status = re.search(r"^status:\s*(.+)$", text, re.M)
+        meta = _metadata_region(text)
+        status = re.search(r"^status:\s*(.+)$", meta, re.M)
         status_value = status[1].strip() if status else "未标记"
         deprecated = _is_deprecated(status_value)
         if deprecated and not include_deprecated:
             deprecated_dropped += 1
             continue
         published = indexed_times.get(h["path"])
-        superseded_match = re.search(r"^superseded_by:\s*(.+)$", text, re.M)
+        superseded_match = re.search(r"^superseded_by:\s*(.+)$", meta, re.M)
+        applies_match = re.search(r"^applies_to:\s*(.+)$", meta, re.M)
+        valid_match = re.search(r"^valid_until:\s*(.+)$", meta, re.M)
         matches.append(
             {
                 "coverage": c["coverage"],
@@ -394,6 +420,8 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
                 "status": status_value,
                 "deprecated": deprecated,
                 "superseded_by": superseded_match[1].strip() if superseded_match else "",
+                "applies_to": applies_match[1].strip() if applies_match else "",
+                "valid_until": valid_match[1].strip() if valid_match else "",
                 "published_at": published,
                 "matched_terms": [
                     t
