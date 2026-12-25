@@ -358,8 +358,10 @@ class _Evidence:
             # 引用只认模型真正看到的行：excerpt 被截断时按实际行数收口，
             # 不能用服务端声称的 end_line 放行未返回的范围。
             lines = m["excerpt"].split("\n")
-            # 截断标注行（…[…]）是系统提示不是原文，不计入可引用范围。
-            while lines and lines[-1].startswith("…["):
+            # 截断标注行是系统提示不是原文，不计入可引用范围。只认
+            # truncated_excerpt 标志精确剥离一行——按字符串前缀猜会误杀
+            # 以"…["开头的真实原文行。
+            if m.get("truncated_excerpt") and lines:
                 lines.pop()
             self.blocks.append(
                 {
@@ -400,7 +402,9 @@ class _Evidence:
                 and isinstance(payload.get("start_line"), int)
             ):
                 lines = content.split("\n")
-                while lines and lines[-1].startswith("…["):
+                # kb_read 的 truncated 还覆盖长行语义（那时无标注行），
+                # 只剥离与 _shape 追加文本精确一致的末行。
+                if lines and lines[-1] == "…[因长度截断]":
                     lines.pop()
                 self.blocks.append(
                     {

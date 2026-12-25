@@ -225,9 +225,47 @@ def test_evidence_excludes_truncation_marker_lines():
             "excerpt": "第一行\n第二行\n…[结构单元共3000字未完整返回，完整内容见 kb_read 行1-50]",
             "start_line": 10,
             "sha256": "x",
+            "truncated_excerpt": True,
         }
     ]
     ev._register_matches(matches)
     block = ev.blocks[0]
     assert block["end_line"] == 11  # 两行原文,不是三行
     assert len(block["lines"]) == 2
+
+
+def test_evidence_keeps_original_line_starting_with_marker_prefix():
+    # 评审第四轮回归：原文行以"…["开头且未截断时不得误剥
+    from devpilot.ai.agent import _Evidence
+
+    ev = _Evidence()
+    matches = [
+        {
+            "path": "a.md",
+            "excerpt": "第一行\n…[这是原文自己的内容]",
+            "start_line": 10,
+            "sha256": "x",
+            "truncated_excerpt": False,
+        }
+    ]
+    ev._register_matches(matches)
+    assert len(ev.blocks[0]["lines"]) == 2  # 一行不少
+    assert ev.blocks[0]["end_line"] == 11
+
+
+def test_evidence_strips_marker_only_when_truncated():
+    from devpilot.ai.agent import _Evidence
+
+    ev = _Evidence()
+    matches = [
+        {
+            "path": "a.md",
+            "excerpt": "第一行\n…[结构单元共3000字未完整返回，完整内容见 kb_read 行1-50]",
+            "start_line": 10,
+            "sha256": "x",
+            "truncated_excerpt": True,
+        }
+    ]
+    ev._register_matches(matches)
+    assert len(ev.blocks[0]["lines"]) == 1
+    assert ev.blocks[0]["end_line"] == 10
