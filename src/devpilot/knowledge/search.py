@@ -112,7 +112,9 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
     # 词法路径与混合路径共用结构感知摘录和目录：降级不该意味着退回腰斩表格的旧行为。
     from devpilot.knowledge.retrieval import doc_outline, structural_excerpt
 
-    excerpt, ex_start, ex_end, ex_truncated, ex_kinds = structural_excerpt(lines, start + 1, end)
+    excerpt, ex_start, ex_end, ex_truncated, ex_kinds = structural_excerpt(
+        lines, start + 1, end, hit_line=index + 1
+    )
     return {
         "coverage": round(coverage, 3),
         "path": name,

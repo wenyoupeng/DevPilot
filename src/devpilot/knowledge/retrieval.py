@@ -296,23 +296,57 @@ def _unit_spans(lines):
     return spans
 
 
-def structural_excerpt(lines, start, end):
+def _align_window(spans, lo, hi, hit0):
+    """把摘录窗口与原子单元对齐：命中在单元内则扩展覆盖整单元，
+    命中在单元外则修剪掉窗口两端被部分覆盖的单元。迭代到不动点。
+    hit0 为 None（chunk 命中）时一律按重叠扩展。返回 (lo, hi, kinds)。"""
+    kinds = set()
+    for _pass in range(4):  # 扩展可能牵连出新单元，4 次足够收敛
+        changed = False
+        for us, ue, kind in spans:
+            if us >= hi or ue <= lo:
+                continue
+            inside = hit0 is None or us <= hit0 < ue
+            fully_covered = us >= lo and ue <= hi
+            if fully_covered:
+                if inside:
+                    kinds.add(kind)
+                continue
+            if inside:
+                if us < lo:
+                    lo, changed = us, True
+                if ue > hi:
+                    hi, changed = ue, True
+                kinds.add(kind)
+            else:
+                if us < lo < ue:
+                    lo, changed = ue, True
+                if us < hi < ue:
+                    hi, changed = us, True
+        if not changed:
+            break
+    return lo, hi, kinds
+
+
+def structural_excerpt(lines, start, end, hit_line=None):
     """按结构单元边界组装摘录，start/end 为 1-based（end 语义同切片上界）。
 
-    命中落在围栏或表格内时扩展到完整单元：半截表格的误导性大于没有，
-    单元不可分割。单元超过 EXCERPT_UNIT_CAP 时返回头部样例并标注精读
-    行号，绝不静默截断。普通段落没有强边界，维持按行截取加 900 字封顶。
-    返回 (excerpt, out_start, out_end, truncated, kinds)，out_start 是
-    excerpt 第一行在原文中的真实行号，调用方必须用它对齐引用。
+    命中行落在围栏或表格内时扩展到完整单元：半截表格的误导性大于没有，
+    单元不可分割。扩展只认"命中在单元内"——窗口边缘 merely 蹭到单元的
+    闭合标记不会吞进整个长块；命中不在单元内时，窗口两端被部分覆盖的
+    单元直接修剪掉，宁可少给也不多给半截。单元超过 EXCERPT_UNIT_CAP 时
+    返回头部样例并标注精读行号，绝不静默截断。普通段落没有强边界，
+    维持按行截取加 900 字封顶。hit_line 缺省时（chunk 命中）按窗口重叠
+    判定。返回 (excerpt, out_start, out_end, truncated, kinds)，out_start
+    是 excerpt 第一行在原文中的真实行号，调用方必须用它对齐引用。
     """
     lo, hi = start - 1, end
-    kinds = set()
-    for us, ue, kind in _unit_spans(lines):
-        if us < hi and ue > lo:
-            lo, hi = min(lo, us), max(hi, ue)
-            kinds.add(kind)
+    hit0 = hit_line - 1 if hit_line else None
+    lo, hi, kinds = _align_window(_unit_spans(lines), lo, hi, hit0)
+    if hi <= lo:  # 极端修剪后为空，退回原始窗口按段落处理
+        lo, hi, kinds = start - 1, end, set()
     if not kinds:
-        return "\n".join(lines[start - 1 : end])[:EXCERPT_CAP], start, end, False, []
+        return "\n".join(lines[lo:hi])[:EXCERPT_CAP], lo + 1, hi, False, []
     text = "\n".join(lines[lo:hi])
     truncated = False
     if len(text) > EXCERPT_UNIT_CAP:
