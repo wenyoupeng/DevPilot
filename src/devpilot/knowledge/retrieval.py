@@ -309,8 +309,9 @@ def _align_window(spans, lo, hi, hit0):
             inside = hit0 is None or us <= hit0 < ue
             fully_covered = us >= lo and ue <= hi
             if fully_covered:
-                if inside:
-                    kinds.add(kind)
+                # 完整落在窗口内的单元无论命中与否都计类型——否则混合内容会
+                # 走段落 900 字路径，把这张完整的表静默腰斩还标未截断。
+                kinds.add(kind)
                 continue
             if inside:
                 if us < lo:
