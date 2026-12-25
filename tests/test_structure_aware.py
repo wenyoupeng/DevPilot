@@ -145,3 +145,57 @@ def test_kb_budget_field_is_valid_json_in_payload():
     text = json.dumps(r.payload, ensure_ascii=False)
     assert "kb_budget" in text
     assert "remaining" in text
+
+
+def test_hit_after_long_fence_not_swallowed():
+    # 命中紧跟在长代码块后：窗口蹭到闭合围栏不应吞进整个块（评审 0002 回归）
+    fence_body = "\n".join(f"line{i}" for i in range(60))
+    text = f"```bash\n{fence_body}\n```\n命中行在这里\n"
+    lines = text.splitlines()
+    hit = len(lines)  # 最后一行
+    excerpt, _s, _e, _t, kinds = structural_excerpt(lines, hit - 1, hit + 1, hit_line=hit)
+    assert kinds == []  # 不扩展进围栏
+    assert "命中行在这里" in excerpt
+    assert "line30" not in excerpt  # 长块内容没被吞进来
+
+
+def test_window_edge_partial_table_trimmed_when_hit_outside():
+    # 命中在表外的段落,窗口尾部蹭到表格前几行:修剪掉半截表而不是给出（评审语义）
+    text = "说明段落命中\n\n| 参数 | 值 |\n| a | 1 |\n| b | 2 |\n"
+    lines = text.splitlines()
+    excerpt, _s, _e, _t, _k = structural_excerpt(lines, 1, 4, hit_line=1)
+    assert "| b | 2 |" not in excerpt  # 半截表不出现
+    assert "说明段落命中" in excerpt
+
+
+def test_shape_preserves_full_structure_excerpt():
+    # 评审 0003 回归：_shape 不再盲截 800 字，完整表格原样到达模型
+    from devpilot.ai.agent import _shape
+
+    table_excerpt = "| 参数 | 值 |\n" + "".join(f"| r{i} | v{i} |\n" for i in range(80))
+    assert len(table_excerpt) > 800
+    result = {
+        "matches": [
+            {
+                "path": "a.md",
+                "excerpt": table_excerpt,
+                "start_line": 10,
+                "end_line": 62,
+                "truncated_excerpt": False,
+                "unit_types": ["table"],
+            }
+        ]
+    }
+    shaped = _shape("kb_search", result, 12000)
+    assert shaped["matches"][0]["excerpt"] == table_excerpt  # 一字未动
+
+
+def test_hit_inside_table_still_expands_with_hit_line():
+    # hit_line 模式：命中行在表内时仍扩展出整表
+    lines = _lines()
+    hit_line = next(i for i, ln in enumerate(lines, 1) if "队列容量" in ln)
+    excerpt, _s, _e, _t, kinds = structural_excerpt(
+        lines, hit_line - 1, hit_line + 2, hit_line=hit_line
+    )
+    assert kinds == ["table"]
+    assert "熔断阈值" in excerpt
