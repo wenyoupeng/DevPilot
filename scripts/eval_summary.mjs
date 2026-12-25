@@ -31,7 +31,15 @@ const rows = results.map((r) => {
   const id = r.testCase?.id || r.testCase?.vars?.id || r.testCase?.metadata?.id || r.vars?.id || '';
   const latency = r.latencyMs ?? r.latency_ms ?? null;
   const reason = r.gradingResult?.reason || r.failureReason || '';
-  return { success, desc, id, latency, reason };
+  const query = r.vars?.query || r.testCase?.vars?.query || '';
+  const scores = r.namedScores || {};
+  const matches = r.response?.output?.structured?.matches || [];
+  const top3 = matches.slice(0, 3).map((m) => m?.path || '?');
+  const expected = r.vars?.expected_path || r.testCase?.vars?.expected_path || '';
+  return {
+    success, desc, id, latency, reason, query, expected, top3,
+    hit1: scores.hit_at_1, hit3: scores.hit_at_3, toolOk: scores.tool_ok,
+  };
 });
 
 const passed = rows.filter((r) => r.success).length;
@@ -51,15 +59,34 @@ const lines = [
   '',
 ];
 
+const esc = (x) => String(x).replaceAll('|', '\\|');
+const short = (x, n) => {
+  const t = String(x).split('/').pop() || String(x);
+  return t.length > n ? t.slice(0, n) + '…' : t;
+};
+
+lines.push(
+  '### 逐题明细',
+  '',
+  '| 用例 | 问题 | 期望文档 | 实际前三命中 | hit@1 | hit@3 |',
+  '|---|---|---|---|---|---|',
+);
+for (const r of rows) {
+  const top = r.top3.length ? r.top3.map((p) => short(p, 28)).join('<br>') : '(无命中)';
+  const h1 = r.hit1 === 1 ? '✅' : r.hit1 === 0 ? '❌' : '-';
+  const h3 = r.hit3 === 1 ? '✅' : r.hit3 === 0 ? '❌' : '-';
+  lines.push(
+    `| ${r.id || '-'} | ${esc(short(r.query, 30))} | ${esc(short(r.expected, 30))} | ${esc(top)} | ${h1} | ${h3} |`,
+  );
+}
+lines.push('');
+
 if (failed.length > 0) {
-  lines.push('### 失败用例', '', '| 用例 | 描述 | 原因 |', '|---|---|---|');
+  lines.push('### 失败原因', '');
   for (const f of failed.slice(0, 20)) {
-    const reason = String(f.reason).replaceAll('|', '\\|').slice(0, 140);
-    lines.push(`| ${f.id || '-'} | ${String(f.desc).slice(0, 60)} | ${reason} |`);
+    lines.push(`- **${f.id || f.desc}**：${String(f.reason).slice(0, 140)}`);
   }
   lines.push('');
-} else {
-  lines.push('全部用例通过。详细数据见 artifact 中的 eval-result.json。', '');
 }
 
 console.log(lines.join('\n'));
