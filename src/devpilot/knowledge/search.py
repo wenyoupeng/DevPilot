@@ -116,7 +116,7 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
     return {
         "coverage": round(coverage, 3),
         "path": name,
-        "line": ex_start,
+        "line": index + 1,  # 命中行语义独立于摘录覆盖范围
         "start_line": ex_start,
         "end_line": ex_end,
         "excerpt": excerpt,
