@@ -358,6 +358,9 @@ class _Evidence:
             # 引用只认模型真正看到的行：excerpt 被截断时按实际行数收口，
             # 不能用服务端声称的 end_line 放行未返回的范围。
             lines = m["excerpt"].split("\n")
+            # 截断标注行（…[…]）是系统提示不是原文，不计入可引用范围。
+            while lines and lines[-1].startswith("…["):
+                lines.pop()
             self.blocks.append(
                 {
                     "path": m["path"],
@@ -397,6 +400,8 @@ class _Evidence:
                 and isinstance(payload.get("start_line"), int)
             ):
                 lines = content.split("\n")
+                while lines and lines[-1].startswith("…["):
+                    lines.pop()
                 self.blocks.append(
                     {
                         "path": payload["path"],
