@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// 解析 promptfoo 评测输出 JSON，渲染 Markdown 摘要（CI Step Summary 用）。
+// --assert-pass 模式下存在失败用例或结果缺失时以退出码 1 收尾。
+import { readFileSync } from 'node:fs';
+
+const [file, ...flags] = process.argv.slice(2);
+const assertPass = flags.includes('--assert-pass');
+
+function load(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
+const data = file ? load(file) : null;
+const results = data?.results?.results ?? data?.results ?? null;
+
+if (!Array.isArray(results) || results.length === 0) {
+  console.log('## 检索评测\n\n❌ 结果文件缺失或为空，评测未能正常执行。\n');
+  if (assertPass) process.exit(1);
+  process.exit(0);
+}
+
+const rows = results.map((r) => {
+  const success = r.success === true;
+  const desc = r.testCase?.description || r.vars?.query || r.testCase?.vars?.query || '(未命名)';
+  const id = r.testCase?.vars?.id || r.testCase?.metadata?.id || r.vars?.id || '';
+  const latency = r.latencyMs ?? r.latency_ms ?? null;
+  const reason = r.gradingResult?.reason || r.failureReason || '';
+  return { success, desc, id, latency, reason };
+});
+
+const passed = rows.filter((r) => r.success).length;
+const total = rows.length;
+const rate = ((passed / total) * 100).toFixed(1);
+const failed = rows.filter((r) => !r.success);
+const latencies = rows.map((r) => r.latency).filter((x) => typeof x === 'number');
+const avgLatency = latencies.length
+  ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+  : null;
+
+const lines = [
+  '## 检索基准评测（生产）',
+  '',
+  `**${failed.length === 0 ? '✅' : '❌'} 通过率 ${passed}/${total}（${rate}%）**` +
+    (avgLatency ? ` · 平均延迟 ${avgLatency}ms` : ''),
+  '',
+];
+
+if (failed.length > 0) {
+  lines.push('### 失败用例', '', '| 用例 | 描述 | 原因 |', '|---|---|---|');
+  for (const f of failed.slice(0, 20)) {
+    const reason = String(f.reason).replaceAll('|', '\\|').slice(0, 140);
+    lines.push(`| ${f.id || '-'} | ${String(f.desc).slice(0, 60)} | ${reason} |`);
+  }
+  lines.push('');
+} else {
+  lines.push('全部用例通过。详细数据见 artifact 中的 eval-result.json。', '');
+}
+
+console.log(lines.join('\n'));
+
+if (assertPass && failed.length > 0) {
+  process.exit(1);
+}

@@ -1,0 +1,65 @@
+name: Eval Nightly
+
+# 每晚对生产知识库跑真实检索评测（promptfoo A类基准）：
+# 专用只读用途 Key 经 secrets 注入，结果写 Step Summary 并归档 artifact。
+on:
+  schedule:
+    - cron: '0 17 * * *' # UTC 17:00 = 北京时间 01:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: eval/package-lock.json
+      - name: Install promptfoo
+        working-directory: eval
+        run: npm ci
+      - name: Run retrieval benchmark against production
+        working-directory: eval
+        env:
+          DEVPILOT_MCP_AUTH: ${{ secrets.EVAL_MCP_AUTH }}
+          MCP_URL: ${{ secrets.EVAL_MCP_URL }}
+          DEVPILOT_KB_PATH: ${{ secrets.EVAL_KB_PATH }}
+          PROMPTFOO_CONFIG_DIR: ${{ runner.temp }}/promptfoo-data
+          PROMPTFOO_DISABLE_TELEMETRY: '1'
+          EVAL_BUSY_RETRIES: '6'
+        run: |
+          set +e
+          npx promptfoo eval -c promptfooconfig.yaml --output eval-result.json --no-progress-bar 2>&1 | tee promptfoo-run.log
+          code=${PIPESTATUS[0]}
+          echo "PROMPTFOO_EXIT=$code" >> "$GITHUB_ENV"
+          # 0=全过 100=有断言失败（报告正常） 其余=环境/引擎错误
+          if [ "$code" != 0 ] && [ "$code" != 100 ]; then
+            echo "::error::promptfoo 执行异常退出码 $code（环境或引擎错误，非断言失败）"
+          fi
+      - name: Build summary
+        if: always()
+        working-directory: eval
+        run: node ../scripts/eval_summary.mjs eval-result.json >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "评测结果文件缺失或格式异常，请下载 artifact 查看原始日志" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload eval artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-nightly-${{ github.run_number }}
+          path: |
+            eval/eval-result.json
+            eval/promptfoo-run.log
+          retention-days: 90
+      - name: Fail on assertion failures
+        working-directory: eval
+        env:
+          PROMPTFOO_EXIT: ${{ env.PROMPTFOO_EXIT }}
+        run: |
+          node ../scripts/eval_summary.mjs eval-result.json --assert-pass
+          if [ "$PROMPTFOO_EXIT" != 0 ] && [ "$PROMPTFOO_EXIT" != 100 ]; then exit 2; fi
+          if [ "$PROMPTFOO_EXIT" = 100 ]; then exit 1; fi

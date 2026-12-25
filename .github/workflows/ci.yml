@@ -40,4 +40,16 @@ jobs:
       - name: Run tests
         run: pytest -q
       - name: Deterministic agent quality smoke
-        run: python scripts/eval_smoke.py --output eval-smoke-report.json
+        run: python scripts/eval_smoke.py --output eval-smoke-report.json --summary-md eval-smoke-summary.md
+      - name: Publish smoke summary
+        if: always()
+        run: cat eval-smoke-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload smoke report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-smoke-report
+          path: |
+            eval-smoke-report.json
+            eval-smoke-summary.md
+          retention-days: 30
