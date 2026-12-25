@@ -28,7 +28,7 @@ if (!Array.isArray(results) || results.length === 0) {
 const rows = results.map((r) => {
   const success = r.success === true;
   const desc = r.testCase?.description || r.vars?.query || r.testCase?.vars?.query || '(未命名)';
-  const id = r.testCase?.vars?.id || r.testCase?.metadata?.id || r.vars?.id || '';
+  const id = r.testCase?.id || r.testCase?.vars?.id || r.testCase?.metadata?.id || r.vars?.id || '';
   const latency = r.latencyMs ?? r.latency_ms ?? null;
   const reason = r.gradingResult?.reason || r.failureReason || '';
   return { success, desc, id, latency, reason };
