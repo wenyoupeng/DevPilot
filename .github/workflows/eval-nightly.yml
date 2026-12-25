@@ -46,13 +46,18 @@ jobs:
         if: always()
         working-directory: eval
         run: node ../scripts/eval_summary.mjs eval-result.json >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "评测结果文件缺失或格式异常，请下载 artifact 查看原始日志" >> "$GITHUB_STEP_SUMMARY"
+      - name: Sanitize result for public artifact
+        if: always()
+        working-directory: eval
+        # 仓库公开:剥离生产语料摘录,只留元数据(用例/通过率/延迟)
+        run: node ../scripts/eval_summary.mjs eval-result.json --sanitize eval-result.sanitized.json >/dev/null || true
       - name: Upload eval artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: eval-nightly-${{ github.run_number }}
+          name: eval-nightly-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
-            eval/eval-result.json
+            eval/eval-result.sanitized.json
             eval/promptfoo-run.log
           retention-days: 90
       - name: Fail on assertion failures
@@ -60,6 +65,13 @@ jobs:
         env:
           PROMPTFOO_EXIT: ${{ env.PROMPTFOO_EXIT }}
         run: |
+          set +e
+          if [ "$PROMPTFOO_EXIT" != 0 ] && [ "$PROMPTFOO_EXIT" != 100 ]; then
+            echo "::error::promptfoo 引擎/环境错误(退出码 $PROMPTFOO_EXIT),非断言失败"
+            exit 2
+          fi
           node ../scripts/eval_summary.mjs eval-result.json --assert-pass
-          if [ "$PROMPTFOO_EXIT" != 0 ] && [ "$PROMPTFOO_EXIT" != 100 ]; then exit 2; fi
-          if [ "$PROMPTFOO_EXIT" = 100 ]; then exit 1; fi
+          if [ $? -ne 0 ] || [ "$PROMPTFOO_EXIT" = 100 ]; then
+            echo "::error::存在断言失败用例"
+            exit 1
+          fi

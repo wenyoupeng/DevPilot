@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // 解析 promptfoo 评测输出 JSON，渲染 Markdown 摘要（CI Step Summary 用）。
 // --assert-pass 模式下存在失败用例或结果缺失时以退出码 1 收尾。
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const [file, ...flags] = process.argv.slice(2);
 const assertPass = flags.includes('--assert-pass');
+const sanitizeIdx = flags.indexOf('--sanitize');
+const sanitizeOut = sanitizeIdx >= 0 ? flags[sanitizeIdx + 1] : null;
 
 function load(path) {
   try {
@@ -61,6 +63,22 @@ if (failed.length > 0) {
 }
 
 console.log(lines.join('\n'));
+
+if (sanitizeOut) {
+  // 仓库公开可见 artifact：剥离一切可能含语料原文的字段，只留元数据。
+  const slim = {
+    meta: { exportedAt: new Date().toISOString(), note: 'sanitized: 生产语料摘录已剥离' },
+    total,
+    passed,
+    results: rows.map((r) => ({
+      success: r.success,
+      id: r.id || null,
+      description: String(r.desc).slice(0, 120),
+      latencyMs: r.latency,
+    })),
+  };
+  writeFileSync(sanitizeOut, JSON.stringify(slim, null, 2));
+}
 
 if (assertPass && failed.length > 0) {
   process.exit(1);
