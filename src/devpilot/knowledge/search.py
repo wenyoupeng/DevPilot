@@ -109,13 +109,20 @@ def _score_candidate(name, rank, db, seen, project, doc_type, terms, content_ter
         + cfg["coverage_weight"] * coverage
         + cfg["identifier_bonus"] * min(ident_hits, 3)
     )
+    # 词法路径与混合路径共用结构感知摘录和目录：降级不该意味着退回腰斩表格的旧行为。
+    from devpilot.knowledge.retrieval import doc_outline, structural_excerpt
+
+    excerpt, ex_start, ex_end, ex_truncated, ex_kinds = structural_excerpt(lines, start + 1, end)
     return {
         "coverage": round(coverage, 3),
         "path": name,
-        "line": index + 1,
-        "start_line": start + 1,
-        "end_line": end,
-        "excerpt": "\n".join(lines[start:end])[:900],
+        "line": ex_start,
+        "start_line": ex_start,
+        "end_line": ex_end,
+        "excerpt": excerpt,
+        "truncated_excerpt": ex_truncated,
+        "unit_types": ex_kinds,
+        "outline": doc_outline(lines),
         "sha256": sha,
         "score": round(score, 6),
         "status": status[1] if status else "未标记",
