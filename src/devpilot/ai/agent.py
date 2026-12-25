@@ -100,6 +100,8 @@ AGENT_POLICY = """你是当前已授权公司空间的知识库助手。通过�
 回答必须用中文；基于事实说话，不要编造日期、数量或原因，证据不足就明确说明。
 引用只能来自工具实际返回的原文，格式为 [文档路径:起止行]，例如 [项目/测试项目/说明.md:3-9]。
 需要资料时调用工具；检索没有结果可以换关键词再查。
+每次工具返回都附带 kb_budget（知识库读取预算的总额/已用/剩余）；由你自主决定读到多深——
+结果不够时按返回的行号用 kb_read 精读原文，剩余预算不足时优先用已获取的信息作答。
 已有足够证据或确认无法回答时，停止调用工具，直接输出符合以下 JSON Schema 的最终回答（只输出 JSON）：
 """ + json.dumps(AGENT_ANSWER_SCHEMA, ensure_ascii=False)
 
@@ -260,13 +262,26 @@ class ToolExecutor(ToolDispatcher):
     errors get limited retries; permission errors are returned, never retried.
     """
 
-    def __init__(self, search=None, read=None, retries=1, sleep=time.sleep):
+    def __init__(self, search=None, read=None, retries=1, sleep=time.sleep, kb_budget_chars=24000):
         self.backends = {}
         if search is not None:
             self.backends["kb_search"] = search
         if read is not None:
             self.backends["kb_read"] = read
         self.retries, self.sleep = retries, sleep
+        # 知识库字符钱袋：一次任务内 kb_search/kb_read 返回内容的累计字符上限。
+        # 与轮数/调用次数预算互补——那些管"调几次"，这个管"读多少"，
+        # 把读取深度的裁量权还给模型，同时总量保持硬控。实例按任务构造，
+        # 计数器天然任务级。
+        self.kb_budget_chars = kb_budget_chars
+        self.kb_chars_used = 0
+
+    def _budget_state(self):
+        return {
+            "total": self.kb_budget_chars,
+            "used": self.kb_chars_used,
+            "remaining": max(0, self.kb_budget_chars - self.kb_chars_used),
+        }
 
     def dispatch(
         self, name: str, arguments, limit: int = DEFAULT_BUDGET["tool_result_chars"]
@@ -284,6 +299,16 @@ class ToolExecutor(ToolDispatcher):
         args, invalid = _arguments(name, arguments)
         if invalid is not None:
             return ToolExecutionResult(invalid, "error", {}, "invalid_arguments")
+        if self.kb_chars_used >= self.kb_budget_chars:
+            return ToolExecutionResult(
+                _error(
+                    "kb_budget_exhausted",
+                    "知识库读取预算已耗尽，请基于已获取的信息作答，不要再调用检索工具",
+                ),
+                "error",
+                args,
+                "kb_budget_exhausted",
+            )
         for attempt in range(self.retries + 1):
             try:
                 result = backend(**args)
@@ -293,7 +318,14 @@ class ToolExecutor(ToolDispatcher):
                     self.sleep(1)
                     continue
                 return ToolExecutionResult(payload, "error", args, code)
-            return ToolExecutionResult(_shape(name, result, limit), "ok", args, None)
+            # 裁剪上限预留 kb_budget 标注的空间，保证最终包裹仍不超 limit。
+            shaped = _shape(name, result, max(1000, limit - 150))
+            cost = len(json.dumps(shaped, ensure_ascii=False))
+            self.kb_chars_used += cost
+            if isinstance(shaped, dict) and "error" not in shaped:
+                shaped = dict(shaped, kb_budget=self._budget_state())
+                self.kb_chars_used += len(json.dumps(shaped["kb_budget"], ensure_ascii=False))
+            return ToolExecutionResult(shaped, "ok", args, None)
         raise RuntimeError("工具重试次数配置无效")
 
 

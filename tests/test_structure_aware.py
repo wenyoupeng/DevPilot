@@ -1,0 +1,132 @@
+"""结构感知摘录、文档目录与知识库预算的单元测试。"""
+
+import json
+
+from devpilot.ai.agent import ToolExecutor
+from devpilot.knowledge.retrieval import doc_outline, structural_excerpt
+
+DOC = """# 故障复盘
+
+## 处置步骤
+
+1. 严禁重启
+2. 开启降级开关
+
+## 限流阈值对照表
+
+| 参数 | v1.x | v2.x |
+| 线程池 | 50 | 200 |
+| 队列容量 | 500 | 2000 |
+| 熔断阈值 | 30% | 50% |
+
+## 验证命令
+
+```bash
+curl -s http://localhost:8080/health
+watch -n 2 curl
+```
+"""
+
+
+def _lines():
+    return DOC.splitlines()
+
+
+def test_paragraph_hit_keeps_legacy_behavior():
+    lines = _lines()
+    # 命中第 5-6 行（处置步骤列表），不在任何结构单元内
+    excerpt, start, _end, truncated, kinds = structural_excerpt(lines, 5, 7)
+    assert kinds == []
+    assert truncated is False
+    assert start == 5
+    assert "严禁重启" in excerpt
+    assert len(excerpt) <= 900
+
+
+def test_table_hit_expands_to_full_table():
+    lines = _lines()
+    # 命中表格中间一行（第 13 行），应扩展到整张表（12-16 行）
+    hit_line = next(i for i, ln in enumerate(lines, 1) if "队列容量" in ln)
+    excerpt, start, end, _truncated, kinds = structural_excerpt(lines, hit_line, hit_line + 1)
+    assert kinds == ["table"]
+    assert "| 参数 | v1.x | v2.x |" in excerpt
+    assert "熔断阈值" in excerpt  # 表尾也在，没腰斩
+    assert start < hit_line
+    assert end > hit_line
+
+
+def test_fence_hit_expands_to_full_block():
+    lines = _lines()
+    hit_line = next(i for i, ln in enumerate(lines, 1) if "watch -n" in ln)
+    excerpt, _start, _end, _truncated, kinds = structural_excerpt(lines, hit_line, hit_line + 1)
+    assert kinds == ["fence"]
+    assert excerpt.startswith("```bash") or "```bash" in excerpt
+    assert excerpt.rstrip().endswith("```")
+
+
+def test_oversized_unit_truncated_with_read_hint():
+    big_table = "| 参数 | 值 |\n" + "".join(f"| k{i} | v{i} |\n" for i in range(200))
+    lines = ("# 文档\n\n" + big_table).splitlines()
+    hit = next(i for i, ln in enumerate(lines, 1) if "| k100 |" in ln)
+    excerpt, start, _end, truncated, kinds = structural_excerpt(lines, hit, hit + 1)
+    assert truncated is True
+    assert kinds == ["table"]
+    assert "kb_read" in excerpt  # 标注了精读路径而不是静默腰斩
+    assert f"行{start}-" in excerpt
+
+
+def test_outline_lists_headings_with_lines():
+    outline = doc_outline(_lines())
+    titles = [o["title"] for o in outline]
+    assert "处置步骤" in titles
+    assert "限流阈值对照表" in titles
+    assert "验证命令" in titles
+    line_map = {o["title"]: o["line"] for o in outline}
+    assert line_map["处置步骤"] < line_map["限流阈值对照表"] < line_map["验证命令"]
+
+
+def test_outline_skips_headings_inside_fences():
+    text = "# 真标题\n\n```markdown\n# 假标题\n```\n\n## 二级\n"
+    titles = [o["title"] for o in doc_outline(text.splitlines())]
+    assert "假标题" not in titles
+    assert "真标题" in titles
+
+
+def _fake_search(**kwargs):
+    return {"matches": [{"path": "a.md", "excerpt": "x" * 100, "start_line": 1}], "ok": True}
+
+
+def _fake_read(**kwargs):
+    return {"path": "a.md", "content": "y" * 200, "start_line": 1}
+
+
+def test_kb_budget_annotates_and_accumulates():
+    ex = ToolExecutor(search=_fake_search, read=_fake_read, sleep=lambda s: None)
+    r1 = ex.dispatch("kb_search", {"query": "q"})
+    assert r1.status == "ok"
+    assert "kb_budget" in r1.payload
+    used1 = r1.payload["kb_budget"]["used"]
+    assert used1 > 0
+    assert r1.payload["kb_budget"]["remaining"] == 24000 - used1
+    r2 = ex.dispatch("kb_read", {"path": "a.md"})
+    assert r2.payload["kb_budget"]["used"] > used1
+
+
+def test_kb_budget_exhaustion_hard_refuses():
+    ex = ToolExecutor(
+        search=_fake_search, read=_fake_read, sleep=lambda s: None, kb_budget_chars=10
+    )
+    r1 = ex.dispatch("kb_search", {"query": "q"})
+    assert r1.status == "ok"  # 第一次允许（预算从零开始）
+    r2 = ex.dispatch("kb_read", {"path": "a.md"})
+    assert r2.status == "error"
+    assert r2.error_code == "kb_budget_exhausted"
+    assert r2.payload["error"]["code"] == "kb_budget_exhausted"
+
+
+def test_kb_budget_field_is_valid_json_in_payload():
+    ex = ToolExecutor(search=_fake_search, read=_fake_read, sleep=lambda s: None)
+    r = ex.dispatch("kb_search", {"query": "q"})
+    text = json.dumps(r.payload, ensure_ascii=False)
+    assert "kb_budget" in text
+    assert "remaining" in text
