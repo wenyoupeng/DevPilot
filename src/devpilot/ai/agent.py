@@ -234,19 +234,19 @@ def _shape(name, result, limit):
     elif name == "kb_search":
         matches = result.get("matches")
         if isinstance(matches, list):
-            clipped = [
-                dict(m, excerpt=m["excerpt"][:800] + "…")
-                if isinstance(m, dict)
-                and isinstance(m.get("excerpt"), str)
-                and len(m["excerpt"]) > 800
-                else m
-                for m in matches
-            ]
-            result = dict(result, matches=clipped)
+            # 摘录长度已由检索层按结构单元封顶（段落 900/单元 1600），这里不再
+            # 无差别截断——盲截会腰斩完整表格且让 end_line/truncated 元数据撒谎。
+            # 总量防线是下面的整包丢弃循环。
+            result = dict(result)
+            clipped = list(matches)
             omitted = 0
-            while len(clipped) > 1 and len(json.dumps(result, ensure_ascii=False)) > limit:
+            while (
+                len(clipped) > 1
+                and len(json.dumps(dict(result, matches=clipped), ensure_ascii=False)) > limit
+            ):
                 clipped.pop()
                 omitted += 1
+            result["matches"] = clipped
             if omitted:
                 result["omitted_for_budget"] = omitted
     return result
