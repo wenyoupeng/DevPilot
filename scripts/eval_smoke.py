@@ -176,15 +176,44 @@ def run_suite():
     }
 
 
+def summary_markdown(report):
+    """渲染 GitHub Step Summary 用的 Markdown 表格。"""
+    lines = [
+        "## 评测 Smoke 结果",
+        "",
+        f"**{'✅ 全部通过' if report['passed'] else '❌ 存在失败用例'}** · 耗时 {report['duration_ms']}ms",
+        "",
+        "| 用例 | 名称 | 结果 |",
+        "|---|---|---|",
+    ]
+    for case in report["cases"]:
+        mark = "✅" if case["passed"] else "❌"
+        lines.append(f"| `{case['id']}` | {case['name']} | {mark} |")
+    failed = [c for c in report["cases"] if not c["passed"]]
+    if failed:
+        lines += ["", "### 失败详情", ""]
+        for case in failed:
+            lines.append(f"**{case['id']}**")
+            lines.append("```json")
+            lines.append(json.dumps(case["details"], ensure_ascii=False, indent=2))
+            lines.append("```")
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run deterministic CI smoke checks.")
     parser.add_argument("--output", help="可选：把完整 JSON 报告写入指定文件")
+    parser.add_argument(
+        "--summary-md", help="可选：把 Markdown 摘要写入指定文件（CI Step Summary 用）"
+    )
     args = parser.parse_args()
     report = run_suite()
     if args.output:
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if args.summary_md:
+        Path(args.summary_md).write_text(summary_markdown(report), encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["passed"] else 1
 
