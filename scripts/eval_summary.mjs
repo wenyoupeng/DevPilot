@@ -61,7 +61,9 @@ const lines = [
 
 const esc = (x) => String(x).replaceAll('|', '\\|');
 const short = (x, n) => {
-  const t = String(x).split('/').pop() || String(x);
+  // 保留末两段路径(项目/文件名),区分不同项目下的同名文档
+  const parts = String(x).split('/').filter(Boolean);
+  const t = parts.length >= 2 ? parts.slice(-2).join('/') : String(x);
   return t.length > n ? t.slice(0, n) + '…' : t;
 };
 
@@ -72,11 +74,11 @@ lines.push(
   '|---|---|---|---|---|---|',
 );
 for (const r of rows) {
-  const top = r.top3.length ? r.top3.map((p) => short(p, 28)).join('<br>') : '(无命中)';
+  const top = r.top3.length ? r.top3.map((p) => short(p, 40)).join('<br>') : '(无命中)';
   const h1 = r.hit1 === 1 ? '✅' : r.hit1 === 0 ? '❌' : '-';
   const h3 = r.hit3 === 1 ? '✅' : r.hit3 === 0 ? '❌' : '-';
   lines.push(
-    `| ${r.id || '-'} | ${esc(short(r.query, 30))} | ${esc(short(r.expected, 30))} | ${esc(top)} | ${h1} | ${h3} |`,
+    `| ${r.id || '-'} | ${esc(short(r.query, 30))} | ${esc(short(r.expected, 40))} | ${esc(top)} | ${h1} | ${h3} |`,
   );
 }
 lines.push('');
