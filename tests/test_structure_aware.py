@@ -113,15 +113,30 @@ def test_kb_budget_annotates_and_accumulates():
 
 
 def test_kb_budget_exhaustion_hard_refuses():
+    # 预算 2100：第一次调用后剩余跌破 2000 地板，第二次被硬拒
     ex = ToolExecutor(
-        search=_fake_search, read=_fake_read, sleep=lambda s: None, kb_budget_chars=10
+        search=_fake_search, read=_fake_read, sleep=lambda s: None, kb_budget_chars=2100
     )
     r1 = ex.dispatch("kb_search", {"query": "q"})
-    assert r1.status == "ok"  # 第一次允许（预算从零开始）
+    assert r1.status == "ok"
     r2 = ex.dispatch("kb_read", {"path": "a.md"})
     assert r2.status == "error"
     assert r2.error_code == "kb_budget_exhausted"
     assert r2.payload["error"]["code"] == "kb_budget_exhausted"
+
+
+def test_kb_budget_last_call_shaped_within_remaining():
+    # 剩余预算小于单次上限时，结果按剩余预算塑形，总量不显著突破预算
+    big_read = {"path": "a.md", "content": "z" * 20000, "start_line": 1}
+    ex = ToolExecutor(
+        search=_fake_search, read=lambda **kw: big_read, sleep=lambda s: None, kb_budget_chars=6000
+    )
+    r = ex.dispatch("kb_read", {"path": "a.md"})
+    assert r.status == "ok"
+    assert len(r.payload["content"]) <= 4520  # 按剩余预算塑形(含截断标注)而不是单次上限
+    assert ex.kb_chars_used <= 6000 + 200  # 近似硬顶：仅信封级轻微超出
+    r2 = ex.dispatch("kb_read", {"path": "a.md"})
+    assert r2.error_code == "kb_budget_exhausted"
 
 
 def test_kb_budget_field_is_valid_json_in_payload():

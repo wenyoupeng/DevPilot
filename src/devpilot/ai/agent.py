@@ -299,7 +299,10 @@ class ToolExecutor(ToolDispatcher):
         args, invalid = _arguments(name, arguments)
         if invalid is not None:
             return ToolExecutionResult(invalid, "error", {}, "invalid_arguments")
-        if self.kb_chars_used >= self.kb_budget_chars:
+        remaining = self.kb_budget_chars - self.kb_chars_used
+        if remaining < 2000:
+            # 剩余装不下任何有意义的结果时提前硬拒；否则结果按剩余预算塑形，
+            # 总量不会显著突破预算上限。
             return ToolExecutionResult(
                 _error(
                     "kb_budget_exhausted",
@@ -318,8 +321,10 @@ class ToolExecutor(ToolDispatcher):
                     self.sleep(1)
                     continue
                 return ToolExecutionResult(payload, "error", args, code)
-            # 裁剪上限预留 kb_budget 标注的空间，保证最终包裹仍不超 limit。
-            shaped = _shape(name, result, max(1000, limit - 150))
+            # 裁剪上限取单次上限与剩余预算的较小者，并预留 kb_budget 标注的
+            # 空间：最后一次调用不会再突破总预算。下限 2000 保证 _shape 的
+            # content 裁剪（limit-1500）不出现负数区间。
+            shaped = _shape(name, result, max(2000, min(limit - 150, remaining)))
             cost = len(json.dumps(shaped, ensure_ascii=False))
             self.kb_chars_used += cost
             if isinstance(shaped, dict) and "error" not in shaped:
