@@ -100,6 +100,8 @@ AGENT_POLICY = """你是当前已授权公司空间的知识库助手。通过�
 回答必须用中文；基于事实说话，不要编造日期、数量或原因，证据不足就明确说明。
 引用只能来自工具实际返回的原文，格式为 [文档路径:起止行]，例如 [项目/测试项目/说明.md:3-9]。
 需要资料时调用工具；检索没有结果可以换关键词再查。
+每次工具返回都附带 kb_budget（知识库读取预算的总额/已用/剩余）；由你自主决定读到多深——
+结果不够时按返回的行号用 kb_read 精读原文，剩余预算不足时优先用已获取的信息作答。
 已有足够证据或确认无法回答时，停止调用工具，直接输出符合以下 JSON Schema 的最终回答（只输出 JSON）：
 """ + json.dumps(AGENT_ANSWER_SCHEMA, ensure_ascii=False)
 
@@ -232,19 +234,19 @@ def _shape(name, result, limit):
     elif name == "kb_search":
         matches = result.get("matches")
         if isinstance(matches, list):
-            clipped = [
-                dict(m, excerpt=m["excerpt"][:800] + "…")
-                if isinstance(m, dict)
-                and isinstance(m.get("excerpt"), str)
-                and len(m["excerpt"]) > 800
-                else m
-                for m in matches
-            ]
-            result = dict(result, matches=clipped)
+            # 摘录长度已由检索层按结构单元封顶（段落 900/单元 1600），这里不再
+            # 无差别截断——盲截会腰斩完整表格且让 end_line/truncated 元数据撒谎。
+            # 总量防线是下面的整包丢弃循环。
+            result = dict(result)
+            clipped = list(matches)
             omitted = 0
-            while len(clipped) > 1 and len(json.dumps(result, ensure_ascii=False)) > limit:
+            while (
+                len(clipped) > 1
+                and len(json.dumps(dict(result, matches=clipped), ensure_ascii=False)) > limit
+            ):
                 clipped.pop()
                 omitted += 1
+            result["matches"] = clipped
             if omitted:
                 result["omitted_for_budget"] = omitted
     return result
@@ -260,13 +262,26 @@ class ToolExecutor(ToolDispatcher):
     errors get limited retries; permission errors are returned, never retried.
     """
 
-    def __init__(self, search=None, read=None, retries=1, sleep=time.sleep):
+    def __init__(self, search=None, read=None, retries=1, sleep=time.sleep, kb_budget_chars=24000):
         self.backends = {}
         if search is not None:
             self.backends["kb_search"] = search
         if read is not None:
             self.backends["kb_read"] = read
         self.retries, self.sleep = retries, sleep
+        # 知识库字符钱袋：一次任务内 kb_search/kb_read 返回内容的累计字符上限。
+        # 与轮数/调用次数预算互补——那些管"调几次"，这个管"读多少"，
+        # 把读取深度的裁量权还给模型，同时总量保持硬控。实例按任务构造，
+        # 计数器天然任务级。
+        self.kb_budget_chars = kb_budget_chars
+        self.kb_chars_used = 0
+
+    def _budget_state(self):
+        return {
+            "total": self.kb_budget_chars,
+            "used": self.kb_chars_used,
+            "remaining": max(0, self.kb_budget_chars - self.kb_chars_used),
+        }
 
     def dispatch(
         self, name: str, arguments, limit: int = DEFAULT_BUDGET["tool_result_chars"]
@@ -284,6 +299,19 @@ class ToolExecutor(ToolDispatcher):
         args, invalid = _arguments(name, arguments)
         if invalid is not None:
             return ToolExecutionResult(invalid, "error", {}, "invalid_arguments")
+        remaining = self.kb_budget_chars - self.kb_chars_used
+        if remaining < 2000:
+            # 剩余装不下任何有意义的结果时提前硬拒；否则结果按剩余预算塑形，
+            # 总量不会显著突破预算上限。
+            return ToolExecutionResult(
+                _error(
+                    "kb_budget_exhausted",
+                    "知识库读取预算已耗尽，请基于已获取的信息作答，不要再调用检索工具",
+                ),
+                "error",
+                args,
+                "kb_budget_exhausted",
+            )
         for attempt in range(self.retries + 1):
             try:
                 result = backend(**args)
@@ -293,7 +321,16 @@ class ToolExecutor(ToolDispatcher):
                     self.sleep(1)
                     continue
                 return ToolExecutionResult(payload, "error", args, code)
-            return ToolExecutionResult(_shape(name, result, limit), "ok", args, None)
+            # 裁剪上限取单次上限与剩余预算的较小者，并预留 kb_budget 标注的
+            # 空间：最后一次调用不会再突破总预算。下限 2000 保证 _shape 的
+            # content 裁剪（limit-1500）不出现负数区间。
+            shaped = _shape(name, result, max(2000, min(limit - 150, remaining)))
+            cost = len(json.dumps(shaped, ensure_ascii=False))
+            self.kb_chars_used += cost
+            if isinstance(shaped, dict) and "error" not in shaped:
+                shaped = dict(shaped, kb_budget=self._budget_state())
+                self.kb_chars_used += len(json.dumps(shaped["kb_budget"], ensure_ascii=False))
+            return ToolExecutionResult(shaped, "ok", args, None)
         raise RuntimeError("工具重试次数配置无效")
 
 
@@ -321,6 +358,11 @@ class _Evidence:
             # 引用只认模型真正看到的行：excerpt 被截断时按实际行数收口，
             # 不能用服务端声称的 end_line 放行未返回的范围。
             lines = m["excerpt"].split("\n")
+            # 截断标注行是系统提示不是原文，不计入可引用范围。只认
+            # truncated_excerpt 标志精确剥离一行——按字符串前缀猜会误杀
+            # 以"…["开头的真实原文行。
+            if m.get("truncated_excerpt") and lines:
+                lines.pop()
             self.blocks.append(
                 {
                     "path": m["path"],
@@ -360,6 +402,10 @@ class _Evidence:
                 and isinstance(payload.get("start_line"), int)
             ):
                 lines = content.split("\n")
+                # kb_read 的 truncated 还覆盖长行语义（那时无标注行），
+                # 只剥离与 _shape 追加文本精确一致的末行。
+                if lines and lines[-1] == "…[因长度截断]":
+                    lines.pop()
                 self.blocks.append(
                     {
                         "path": payload["path"],

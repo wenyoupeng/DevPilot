@@ -259,6 +259,129 @@ def _score_fused(fused, content_terms, qcf, dense_only_floor, cfg):
 
 DEPRECATED_STATUSES = {"已废止", "已废弃", "deprecated", "superseded"}
 
+EXCERPT_CAP = 900
+EXCERPT_UNIT_CAP = 1600
+OUTLINE_LIMIT = 40
+
+
+def _unit_spans(lines):
+    """扫描原子结构单元(代码围栏/表格)的行范围，返回 0-based 半开区间列表。
+
+    与 chunking._units 同一套判定规则：围栏以 ``` 或 ~~~ 成对界定，
+    表格是连续的 | 开头行。检索侧重新扫描而不是依赖入库账本，因为摘录
+    永远以磁盘原文为准，原文才是结构的事实源。
+    """
+    from devpilot.knowledge.chunking import FENCE
+
+    spans = []
+    i, n = 0, len(lines)
+    while i < n:
+        s = lines[i].strip()
+        if FENCE.match(s):
+            j = i + 1
+            while j < n and not FENCE.match(lines[j].strip()):
+                j += 1
+            j = min(n, j + 1)
+            spans.append((i, j, "fence"))
+            i = j
+            continue
+        if s.startswith("|"):
+            j = i + 1
+            while j < n and lines[j].strip().startswith("|"):
+                j += 1
+            spans.append((i, j, "table"))
+            i = j
+            continue
+        i += 1
+    return spans
+
+
+def _align_window(spans, lo, hi, hit0):
+    """把摘录窗口与原子单元对齐：命中在单元内则扩展覆盖整单元，
+    命中在单元外则修剪掉窗口两端被部分覆盖的单元。迭代到不动点。
+    hit0 为 None（chunk 命中）时一律按重叠扩展。返回 (lo, hi, kinds)。"""
+    kinds = set()
+    for _pass in range(4):  # 扩展可能牵连出新单元，4 次足够收敛
+        changed = False
+        for us, ue, kind in spans:
+            if us >= hi or ue <= lo:
+                continue
+            inside = hit0 is None or us <= hit0 < ue
+            fully_covered = us >= lo and ue <= hi
+            if fully_covered:
+                # 完整落在窗口内的单元无论命中与否都计类型——否则混合内容会
+                # 走段落 900 字路径，把这张完整的表静默腰斩还标未截断。
+                kinds.add(kind)
+                continue
+            if inside:
+                if us < lo:
+                    lo, changed = us, True
+                if ue > hi:
+                    hi, changed = ue, True
+                kinds.add(kind)
+            else:
+                if us < lo < ue:
+                    lo, changed = ue, True
+                if us < hi < ue:
+                    hi, changed = us, True
+        if not changed:
+            break
+    return lo, hi, kinds
+
+
+def structural_excerpt(lines, start, end, hit_line=None):
+    """按结构单元边界组装摘录，start/end 为 1-based（end 语义同切片上界）。
+
+    命中行落在围栏或表格内时扩展到完整单元：半截表格的误导性大于没有，
+    单元不可分割。扩展只认"命中在单元内"——窗口边缘 merely 蹭到单元的
+    闭合标记不会吞进整个长块；命中不在单元内时，窗口两端被部分覆盖的
+    单元直接修剪掉，宁可少给也不多给半截。单元超过 EXCERPT_UNIT_CAP 时
+    返回头部样例并标注精读行号，绝不静默截断。普通段落没有强边界，
+    维持按行截取加 900 字封顶。hit_line 缺省时（chunk 命中）按窗口重叠
+    判定。返回 (excerpt, out_start, out_end, truncated, kinds)，out_start
+    是 excerpt 第一行在原文中的真实行号，调用方必须用它对齐引用。
+    """
+    lo, hi = start - 1, end
+    hit0 = hit_line - 1 if hit_line else None
+    lo, hi, kinds = _align_window(_unit_spans(lines), lo, hi, hit0)
+    if hi <= lo:  # 极端修剪后为空，退回原始窗口按段落处理
+        lo, hi, kinds = start - 1, end, set()
+    if not kinds:
+        return "\n".join(lines[lo:hi])[:EXCERPT_CAP], lo + 1, hi, False, []
+    text = "\n".join(lines[lo:hi])
+    truncated = False
+    if len(text) > EXCERPT_UNIT_CAP:
+        truncated = True
+        total = len(text)
+        text = text[:EXCERPT_UNIT_CAP] + (
+            f"\n…[结构单元共{total}字未完整返回，完整内容见 kb_read 行{lo + 1}-{hi}]"
+        )
+    return text, lo + 1, hi, truncated, sorted(kinds)
+
+
+def doc_outline(lines, limit=OUTLINE_LIMIT):
+    """提取文档章节目录（行号+标题），跳过围栏内的伪标题。
+
+    目录是跨章节断裂的低成本补偿：命中块返回时附上全文档结构，
+    消费方 Agent 自己判断是否需要按行号补读其他章节。
+    """
+    from devpilot.knowledge.chunking import FENCE, HEADING
+
+    out, fence = [], False
+    for i, line in enumerate(lines, 1):
+        s = line.strip()
+        if FENCE.match(s):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        m = HEADING.match(s)
+        if m:
+            out.append({"line": i, "level": len(m.group(1)), "title": m.group(2).strip()[:60]})
+        if len(out) >= limit:
+            break
+    return out
+
 
 def _metadata_region(text):
     """frontmatter 存在时只在其中提取元数据，避免正文代码示例里的同名字段被误读。
@@ -403,14 +526,18 @@ def _hybrid(kb, company, query, limit, project, doc_type, cfg):
         superseded_match = re.search(r"^superseded_by:\s*(.+)$", meta, re.M)
         applies_match = re.search(r"^applies_to:\s*(.+)$", meta, re.M)
         valid_match = re.search(r"^valid_until:\s*(.+)$", meta, re.M)
+        excerpt, ex_start, ex_end, ex_truncated, ex_kinds = structural_excerpt(lines, start, end)
         matches.append(
             {
                 "coverage": c["coverage"],
                 "path": h["path"],
-                "line": start,
-                "start_line": start,
-                "end_line": min(len(lines), h["end"]),
-                "excerpt": "\n".join(lines[start - 1 : end])[:900],
+                "line": ex_start,
+                "start_line": ex_start,
+                "end_line": ex_end,
+                "excerpt": excerpt,
+                "truncated_excerpt": ex_truncated,
+                "unit_types": ex_kinds,
+                "outline": doc_outline(lines),
                 "sha256": doc_sha,
                 "score": round(c.get("rerank", c["score"]), 6),
                 # 分数量纲：精排分（0~1 相关性）和 RRF 融合分（约 0.03）不能互相比较。
