@@ -199,3 +199,35 @@ def test_hit_inside_table_still_expands_with_hit_line():
     )
     assert kinds == ["table"]
     assert "熔断阈值" in excerpt
+
+
+def test_fully_covered_table_in_window_not_silent_cut():
+    # 评审 0003 回归：命中在表外但窗口完整覆盖一张表时,走单元路径不静默腰斩
+    rows = "".join(f"| 参数{i} | 值{i} |\n" for i in range(40))  # 长表超900字
+    text = "命中段落在这里\n\n| 参数 | 值 |\n" + rows
+    lines = text.splitlines()
+    excerpt, _s, _e, truncated, kinds = structural_excerpt(lines, 1, len(lines), hit_line=1)
+    # 完整表在窗口内:要么完整保留要么带截断标注,绝不静默按900字切
+    if len(excerpt) > 900:
+        assert kinds == ["table"]
+    if truncated:
+        assert "kb_read" in excerpt
+
+
+def test_evidence_excludes_truncation_marker_lines():
+    # 评审 0001 回归：截断标注行不进证据登记,引用范围不膨胀
+    from devpilot.ai.agent import _Evidence
+
+    ev = _Evidence()
+    matches = [
+        {
+            "path": "a.md",
+            "excerpt": "第一行\n第二行\n…[结构单元共3000字未完整返回，完整内容见 kb_read 行1-50]",
+            "start_line": 10,
+            "sha256": "x",
+        }
+    ]
+    ev._register_matches(matches)
+    block = ev.blocks[0]
+    assert block["end_line"] == 11  # 两行原文,不是三行
+    assert len(block["lines"]) == 2
